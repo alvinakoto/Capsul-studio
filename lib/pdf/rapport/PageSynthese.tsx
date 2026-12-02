@@ -5,6 +5,10 @@ import { euros, pct } from '../helpers'
 import type { RapportData } from '../types'
 import { calculerDetailHonorairesCapsul } from '@/lib/calculs/communs'
 import { titreExploitation } from '../common/immeuble'
+import { Encart, encart } from '../common/Encart'
+import {
+  MENTION_COURTE_DUREE, MENTION_IMPOT, MENTION_LOYERS, MENTION_VERIFICATION_COMPROMIS, mentionFinancement,
+} from '../common/mentions'
 
 const SCENARIO_LABELS: Record<string, string> = {
   lmnp_meuble:  'LMNP Meublé',
@@ -36,7 +40,7 @@ const s = StyleSheet.create({
     paddingBottom: 7,
     borderBottom: `1pt solid ${colors.navy}`,
     marginBottom: 10,
-    marginTop: 22,
+    marginTop: 18,
   },
   secLabelFirst: { marginTop: 0 },
 
@@ -44,7 +48,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 6.5,
+    paddingVertical: 5.5,
     borderBottom: `0.5pt solid ${colors.rule}`,
   },
   rowBold: { backgroundColor: colors.paper },
@@ -55,6 +59,12 @@ const s = StyleSheet.create({
   rowValueGreen: { fontSize: 9.5, fontWeight: 700, color: colors.posGreen, textAlign: 'right' },
   rowValueRed:   { fontSize: 9.5, fontWeight: 700, color: colors.negRed,   textAlign: 'right' },
   rowValueMuted: { fontSize: 8.5, fontWeight: 300, color: colors.muted,    textAlign: 'right', fontStyle: 'italic' },
+
+  // Mentions de protection (textes : common/mentions.ts). Lignes resserrées
+  // (6,5 → 5,5) et note « Négociation envisagée » retirée (redondante avec
+  // « Prix négocié envisagé ») pour loger les encarts sans déborder.
+  encartColonne: { marginTop: 12 },
+  bande: { paddingHorizontal: sizes.marginAccent, paddingTop: 12 },
 })
 
 interface RowProps {
@@ -117,6 +127,10 @@ export default function PageSynthese({ data }: { data: RapportData }) {
   const autresFrais = project.autres_frais ?? 0
   const honorairesOverride = !!project.honoraires_override
   const detailHonoraires = calculerDetailHonorairesCapsul(project.prix_achat, project.travaux ?? 0, project.frais_agence ?? undefined)
+  // Courte durée : scénario retenu, ou un lot de l'immeuble (retenu ou comparé)
+  const courteDuree = immeuble
+    ? immeuble.saisie.lots.some((l) => l.exploitation?.type === 'courte_duree' || l.comparaison?.type === 'courte_duree')
+    : scenarioType === 'courte_duree'
 
   return (
     <Page size="A4" style={s.page}>
@@ -171,11 +185,6 @@ export default function PageSynthese({ data }: { data: RapportData }) {
           }
           {autresFrais > 0 && <Row label="Autres frais" value={euros(autresFrais)} />}
           <Row label="Prix projet total" value={euros(prixProjetTotal)} bold />
-          {negociationEnvisagee && (
-            <Text style={{ fontSize: 6, color: colors.gold, fontWeight: 600, marginTop: 4 }}>
-              Négociation envisagée
-            </Text>
-          )}
 
           <Text style={s.secLabel}>Plan de financement</Text>
           <Row label="Apport personnel" value={euros(project.apport ?? 0)} />
@@ -192,13 +201,18 @@ export default function PageSynthese({ data }: { data: RapportData }) {
               {assuranceMensuelle > 0 && <Row label="Assurance mensuelle" value={euros(assuranceMensuelle)} />}
               <Row label="Mensualité totale" value={euros(mensualiteTotale)} bold />
               <Row label="Coût total des intérêts" value={euros(coutTotalInterets)} muted />
+              <Encart titre="Financement" style={s.encartColonne}>
+                <Text style={encart.texte}>
+                  {mentionFinancement(pct(project.taux_interet_pct ?? 0), project.duree_annees ?? 20, !!project.taux_interet_estime)}
+                </Text>
+              </Encart>
             </>
           )}
         </View>
 
         <View style={s.divider} />
 
-        {/* Colonne droite — Scénario + Fiscal */}
+        {/* Colonne droite : scénario retenu */}
         <View style={s.col}>
           <Text style={[s.secLabel, s.secLabelFirst]}>Scénario retenu : {scenarioLabel}</Text>
 
@@ -238,7 +252,16 @@ export default function PageSynthese({ data }: { data: RapportData }) {
                 />
               )}
               <Row label="Rentabilité brute" value={pct(scenarioResult.rentabiliteBrutePct, 1)} />
-              <Row label="Rentabilité nette" value={pct(scenarioResult.rentabiliteNettePct, 1)} />
+              <Row label="Rentabilité nette (avant impôt)" value={pct(scenarioResult.rentabiliteNettePct, 1)} />
+              <Encart titre="Loyers estimés" style={s.encartColonne}>
+                <Text style={encart.texte}>{MENTION_LOYERS}</Text>
+                {courteDuree && (
+                  <Text style={[encart.texte, { marginTop: 4 }]}>
+                    <Text style={encart.fort}>{`${MENTION_COURTE_DUREE.tete} : `}</Text>
+                    {MENTION_COURTE_DUREE.texte}
+                  </Text>
+                )}
+              </Encart>
             </>
           ) : (
             <Text style={{ fontSize: 7, color: colors.muted, fontStyle: 'italic' }}>
@@ -246,6 +269,16 @@ export default function PageSynthese({ data }: { data: RapportData }) {
             </Text>
           )}
         </View>
+      </View>
+
+      {/* À savoir, en bas de page : vérification avant compromis et impôt */}
+      <View style={s.bande}>
+        <Encart titre="À savoir">
+          <Text style={encart.texte}>
+            <Text style={encart.fort}>{MENTION_VERIFICATION_COMPROMIS}</Text>
+            {` ${MENTION_IMPOT}`}
+          </Text>
+        </Encart>
       </View>
 
       <View style={common.footer}>

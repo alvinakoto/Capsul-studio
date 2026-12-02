@@ -29,6 +29,15 @@ export function pct(n: number | null | undefined, decimals = 2): string {
 }
 
 /**
+ * Formate un taux sans zéro inutile (2 décimales au plus).
+ * Ex: 3.6 → "3,6 %", 3.65 → "3,65 %", 4 → "4 %"
+ */
+export function taux(n: number | null | undefined): string {
+  if (n === null || n === undefined) return '—'
+  return stripNbsp(`${String(Math.round(n * 100) / 100).replace('.', ',')} %`)
+}
+
+/**
  * Formate un entier avec séparateurs FR, sans unité.
  * Ex: 179992 → "179 992"
  */

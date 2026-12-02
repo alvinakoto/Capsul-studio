@@ -5,6 +5,8 @@ import { LucideIcon } from '../common/LucideIcon'
 import { PdfBackground } from '../common/background'
 import { FicheData } from '../types'
 import { euros, pageNum } from '../helpers'
+import { Encart, encart } from '../common/Encart'
+import { MENTION_BUDGET_TRAVAUX, MENTION_DPE_VISE, NOTE_DPE_VISE } from '../common/mentions'
 
 const s = StyleSheet.create({
   page: {
@@ -78,11 +80,12 @@ const s = StyleSheet.create({
     fontWeight: 300,
     color: '#5a7a9a',
   },
+  // Notes sous les chiffres (« Estimation », DPE visé) : même bleu clair que les
+  // libellés, lisible sur le navy (étaient en italique bleu sombre, peu visibles)
   heroKpiNote: {
-    fontSize: 6,
-    fontWeight: 300,
-    fontStyle: 'italic',
-    color: '#5a7a9a',
+    fontSize: 6.5,
+    fontWeight: 500,
+    color: '#b6cbe0',
     marginTop: 5,
   },
   dpeRow: {
@@ -113,10 +116,12 @@ const s = StyleSheet.create({
     flex: 1,
     flexDirection: 'column',
   },
+  // Tuiles resserrées (18/16 → 13/11) : avec les 13 postes et un commentaire de
+  // 400 caractères, la page débordait sur une page presque vide (décembre 2026)
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: 8,
     marginTop: 4,
   },
   tile: {
@@ -125,8 +130,8 @@ const s = StyleSheet.create({
     flexShrink: 0,
     backgroundColor: colors.paper,
     borderRadius: 6,
-    paddingTop: 18,
-    paddingBottom: 16,
+    paddingTop: 13,
+    paddingBottom: 11,
     paddingHorizontal: 10,
     alignItems: 'center',
   },
@@ -142,7 +147,7 @@ const s = StyleSheet.create({
     marginTop: 'auto',
   },
   comment: {
-    marginBottom: 14,
+    marginBottom: 10,
     paddingLeft: 14,
     paddingRight: 14,
     paddingTop: 12,
@@ -166,26 +171,10 @@ const s = StyleSheet.create({
     color: colors.ink,
     lineHeight: 1.7,
   },
-  closing: {
-    paddingTop: 16,
-    paddingBottom: 14,
-    borderTopWidth: 0.5,
-    borderTopColor: colors.rule,
-    borderTopStyle: 'solid',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  closingText: {
-    flex: 1,
-    fontSize: 7,
-    fontWeight: 300,
-    color: colors.muted,
-    lineHeight: 1.6,
-  },
-  closingStrong: {
-    fontWeight: 600,
-    color: colors.navy,
+  // Collé à la marge basse de la page, comme l'encart de la page Scénario :
+  // la marge sous l'encart faisait déborder le pire cas (13 postes + commentaire)
+  encartTravaux: {
+    marginBottom: 0,
   },
 })
 
@@ -195,13 +184,21 @@ interface Props {
 }
 
 export default function PageTravaux({ data, pageNumber }: Props) {
-  const { project, travauxPostes, chargeNom } = data
+  const { project, travauxPostes } = data
   const commentaire = project.commentaire_travaux?.trim()
   const budget = project.travaux ?? 0
   const dpeActuel = project.dpe_actuel
   const dpeVise = project.dpe_apres_travaux
   const hasDpe = !!(dpeActuel || dpeVise)
   const footerLabel = [project.adresse, project.city].filter(Boolean).join(' · ')
+  // Immeuble détaillé : DPE lot par lot
+  const lots = data.immeuble?.saisie.lots ?? []
+  const avecDpeVise = !!dpeVise || lots.some((l) => l.dpeVise)
+  // Encart « À savoir » en bas de page (textes : common/mentions.ts)
+  const mentionsTravaux = [
+    budget > 0 ? MENTION_BUDGET_TRAVAUX : null,
+    avecDpeVise ? MENTION_DPE_VISE : null,
+  ].filter((m): m is string => m !== null)
 
   const kpis: React.ReactNode[] = []
 
@@ -229,7 +226,6 @@ export default function PageTravaux({ data, pageNumber }: Props) {
   )
 
   // Immeuble détaillé : lots classés F ou G (passoires) avant et après travaux
-  const lots = data.immeuble?.saisie.lots ?? []
   const lotsAvecDpe = lots.filter((l) => l.dpeActuel || l.dpeVise)
   if (lotsAvecDpe.length > 0) {
     const passoire = (c: string | null) => c === 'F' || c === 'G'
@@ -242,6 +238,7 @@ export default function PageTravaux({ data, pageNumber }: Props) {
           {`${avant} → ${apres}`}
           <Text style={s.heroKpiUnit}> {apres === 0 && avant > 0 ? 'après travaux' : avant + apres > 1 ? 'lots' : 'lot'}</Text>
         </Text>
+        {lots.some((l) => l.dpeVise) && <Text style={s.heroKpiNote}>{NOTE_DPE_VISE}</Text>}
       </View>
     )
   } else if (hasDpe) {
@@ -257,6 +254,7 @@ export default function PageTravaux({ data, pageNumber }: Props) {
             <Text style={[s.dpeBadge, { backgroundColor: DPE_BG[dpeVise] ?? colors.muted }]}>{dpeVise}</Text>
           )}
         </View>
+        {dpeVise && <Text style={s.heroKpiNote}>{NOTE_DPE_VISE}</Text>}
       </View>
     )
   }
@@ -307,14 +305,14 @@ export default function PageTravaux({ data, pageNumber }: Props) {
               <Text style={s.commentText}>{commentaire}</Text>
             </View>
           )}
-          <View style={s.closing}>
-            <LucideIcon name="house" size={14} color={colors.goldDeep} />
-            <Text style={s.closingText}>
-              <Text style={s.closingStrong}>Travaux pilotés par Capsul France</Text>
-              {' : sélection des artisans, suivi de chantier et réception. Dossier préparé par '}
-              <Text style={s.closingStrong}>{chargeNom}</Text>.
-            </Text>
-          </View>
+          {/* Remplace « Travaux pilotés par Capsul France : sélection des artisans, suivi
+              de chantier et réception », qui pouvait faire regarder Capsul comme maître
+              d'œuvre : le rôle de Capsul se décrit selon le contrat (décembre 2026) */}
+          {mentionsTravaux.length > 0 && (
+            <Encart titre="À savoir" style={s.encartTravaux}>
+              <Text style={encart.texte}>{mentionsTravaux.join(' ')}</Text>
+            </Encart>
+          )}
         </View>
       </View>
 

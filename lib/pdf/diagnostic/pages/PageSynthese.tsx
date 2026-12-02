@@ -3,6 +3,8 @@ import { Page, View, Text, StyleSheet } from '@react-pdf/renderer';
 import { DiagnosticPayload } from '../types';
 import { fmtInt, fmtPct } from '../format';
 import { VERDICT_COLORS } from '../styles';
+import { Encart, encart } from '../../common/Encart';
+import { DIAG_VERDICT } from '../../common/mentions';
 import {
   C, interiorBase, dS,
   PageHeader, PageFooter, SecLabel,
@@ -118,6 +120,10 @@ export function PageSynthese({ p }: { p: DiagnosticPayload }) {
           <Text style={[s.verdictTitle, { color: vc.text }]}>{p.verdictTitre}</Text>
           <Text style={[s.verdictMsg, { color: vc.text }]}>{p.verdictMessage}</Text>
         </View>
+
+        <Encart>
+          <Text style={encart.texte}>{DIAG_VERDICT}</Text>
+        </Encart>
 
         <SecLabel>Paramètres de simulation</SecLabel>
 

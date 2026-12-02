@@ -3,9 +3,11 @@ import { Page, View, Text, StyleSheet } from '@react-pdf/renderer'
 import { colors, sizes, common } from '../common/styles'
 import { euros, pct, pageNum } from '../helpers'
 import type { RapportData } from '../types'
+import { Encart, encart } from '../common/Encart'
+import { MENTION_ECHEANCIER } from '../common/mentions'
 
 const COL = [30, 108, 108, 108, 108]  // largeurs colonnes en pt
-const ROW_H = 22
+const ROW_H = 21  // 22 → 21 pour loger la mention d'échéancier sur 25 ans
 
 const s = StyleSheet.create({
   page: { ...common.page, paddingBottom: 40 },
@@ -14,20 +16,20 @@ const s = StyleSheet.create({
   intro: {
     flexDirection: 'row',
     gap: 0,
-    marginBottom: 22,
+    marginBottom: 10,
     borderRadius: 4,
     overflow: 'hidden',
   },
   introCell: {
     flex: 1,
     backgroundColor: colors.paper,
-    padding: 14,
+    padding: 12,
     borderRight: `0.5pt solid ${colors.rule}`,
   },
   introCellLast: {
     flex: 1,
     backgroundColor: colors.paper,
-    padding: 14,
+    padding: 12,
   },
   introLabel: { fontSize: 7, color: colors.muted, fontWeight: 300, marginBottom: 5, textTransform: 'uppercase', letterSpacing: 0.8 },
   introValue: { fontSize: 15, fontWeight: 700, color: colors.navy },
@@ -68,6 +70,8 @@ const s = StyleSheet.create({
   },
   totalLabel: { flexGrow: 0, flexShrink: 0, fontSize: 8, fontWeight: 700, color: colors.gold, textAlign: 'center' },
   totalVal:   { flex: 1, fontSize: 8, fontWeight: 700, color: colors.white, textAlign: 'right' },
+
+  encartEcheancier: { marginBottom: 10 },
 
   noDataWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   noDataTitle: { fontSize: 12, fontWeight: 700, color: colors.navy, marginBottom: 8 },
@@ -117,6 +121,12 @@ export default function PageAmortissement({ data, pageNumber }: { data: RapportD
             <Text style={s.introValue}>{euros(coutTotalInterets)}</Text>
           </View>
         </View>
+
+        {tableauAmortissement.length > 0 && (
+          <Encart style={s.encartEcheancier}>
+            <Text style={encart.texte}>{MENTION_ECHEANCIER}</Text>
+          </Encart>
+        )}
 
         {/* Tableau */}
         {tableauAmortissement.length === 0 ? (

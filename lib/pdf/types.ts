@@ -81,6 +81,7 @@ export interface FicheData {
     cfe: number | null
     scenario_type: string | null
     loyer_cible: number | null
+    nb_chambres?: number | null       // colocation : nombre de chambres (3 par défaut)
     travaux_estime: boolean | null
     frais_notaire_estime: boolean | null
     charges_copro_estime: boolean | null

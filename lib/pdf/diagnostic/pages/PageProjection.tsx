@@ -3,6 +3,7 @@ import { Page, View, Text, StyleSheet } from '@react-pdf/renderer';
 import { DiagnosticPayload } from '../types';
 import { fmtInt } from '../format';
 import { getProjectionTable, getPlusValueEstimee } from '../calculations';
+import { DIAG_EVOLUTIONS_PASSEES } from '../../common/mentions';
 import {
   C, interiorBase, dS,
   PageHeader, PageFooter, SecLabel,
@@ -133,7 +134,9 @@ export function PageProjection({ p }: { p: DiagnosticPayload }) {
             <View style={s.bilanCard}>
               <Text style={s.bilanLabel}>Capital remboursé en 5 ans</Text>
               <Text style={s.bilanValue}>{fmtInt(last.cumulCapital)} €</Text>
-              <Text style={s.bilanSub}>financé par vos locataires</Text>
+              <Text style={s.bilanSub}>
+                {last.cashFlowCumule >= 0 ? 'financé par vos locataires' : 'financé par les loyers et votre épargne'}
+              </Text>
             </View>
           )}
           <View style={s.bilanCard}>
@@ -162,7 +165,8 @@ export function PageProjection({ p }: { p: DiagnosticPayload }) {
             En France, l'immobilier résidentiel a progressé en moyenne de 2 à 3 % par an
             sur les 20 dernières années. Une appréciation de 2 %/an sur votre bien de{' '}
             {fmtInt(p.prixBien)} € représenterait {fmtInt(plusValue)} € de plus-value
-            supplémentaire à l'issue de 5 ans, sans effort additionnel de votre part.
+            supplémentaire à l'issue de 5 ans, sans effort additionnel de votre part.{' '}
+            <Text style={{ color: C.ink, fontWeight: 500 }}>{DIAG_EVOLUTIONS_PASSEES}</Text>
           </Text>
         </View>
 
