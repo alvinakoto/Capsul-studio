@@ -4,6 +4,8 @@ import { DiagnosticPayload } from '../types';
 import { fmtInt } from '../format';
 import { getDepensesAnnuelles, getTaxeMois, getAssuranceMois, getVacanceEuros } from '../calculations';
 import { VERDICT_COLORS } from '../styles';
+import { Encart, encart } from '../../common/Encart';
+import { DIAG_IMPOT } from '../../common/mentions';
 import {
   C, interiorBase, dS,
   PageHeader, PageFooter, SecLabel,
@@ -173,14 +175,11 @@ export function PageCashflow({ p }: { p: DiagnosticPayload }) {
           </View>
         </View>
 
-        <View style={dS.noteBox}>
-          <Text style={dS.noteText}>
-            Ce cash-flow est calculé avant impôt sur le revenu. Selon votre régime fiscal
-            (micro-BIC ou LMNP réel), l'imposition sur les loyers peut représenter 10 à 30 %
-            de vos recettes locatives. Consultez la page des recommandations pour les
-            optimisations fiscales adaptées à votre profil.
-          </Text>
-        </View>
+        {/* Remplace une note fiscale chiffrée (micro-BIC, LMNP réel, « 10 à 30 % »,
+            « optimisations fiscales adaptées à votre profil ») : fiscalité hors périmètre */}
+        <Encart titre="À savoir">
+          <Text style={encart.texte}>{DIAG_IMPOT}</Text>
+        </Encart>
 
       </View>
       <PageFooter p={p} />

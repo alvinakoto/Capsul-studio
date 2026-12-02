@@ -2,6 +2,8 @@ import React from 'react';
 import { Page, View, Text, Link, StyleSheet } from '@react-pdf/renderer';
 import { DiagnosticPayload } from '../types';
 import { VERDICT_COLORS } from '../styles';
+import { Encart, encart } from '../../common/Encart';
+import { DIAG_LEVIERS } from '../../common/mentions';
 import {
   C, interiorBase, dS,
   PageHeader, PageFooter, SecLabel,
@@ -106,6 +108,10 @@ export function PageLeviers({ p }: { p: DiagnosticPayload }) {
             </View>
           </View>
         ))}
+
+        <Encart>
+          <Text style={encart.texte}>{DIAG_LEVIERS}</Text>
+        </Encart>
 
         <View style={s.cta}>
           <View style={s.ctaLeft}>

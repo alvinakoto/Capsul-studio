@@ -4,6 +4,7 @@ import { colors, sizes } from '../common/styles'
 import { PdfBackground } from '../common/background'
 import { FicheData } from '../types'
 import { euros, pct } from '../helpers'
+import { NOTE_ESTIMATION } from '../common/mentions'
 
 const s = StyleSheet.create({
   page: {
@@ -168,6 +169,13 @@ const s = StyleSheet.create({
     color: '#7692ae',
     textDecoration: 'line-through',
   },
+  // « Estimation » sous un chiffre : même bleu clair que les libellés, lisible sur le navy
+  metricNoteEstimation: {
+    fontSize: 8.5,
+    fontWeight: 500,
+    letterSpacing: 0.4,
+    color: '#b6cbe0',
+  },
 })
 
 /**
@@ -216,15 +224,22 @@ export default function PageCouverture({ data }: Props) {
   const budgetTotal = data.prixProjetTotal
   const negociationEnvisagee = !!project.negociation_envisagee && !!project.prix_affiche_origine
 
-  const metrics: { label: string; value: string; unit?: string; note?: string }[] = [
+  // note : prix affiché barré (négociation) ou « Estimation » (budget et rentabilité,
+  // estimés tant que le compromis n'est pas signé)
+  const metrics: { label: string; value: string; unit?: string; note?: string; barre?: boolean }[] = [
     {
       label: negociationEnvisagee ? 'Prix négocié envisagé' : "Prix d'achat",
       value: euros(project.prix_achat, false),
       unit: '€',
       note: negociationEnvisagee ? euros(project.prix_affiche_origine) : undefined,
+      barre: true,
     },
-    { label: 'Budget total', value: euros(budgetTotal, false), unit: '€' },
-    { label: 'Rentabilité brute', value: pct(data.scenarioResult?.rentabiliteBrutePct, 1) },
+    { label: 'Budget total', value: euros(budgetTotal, false), unit: '€', note: NOTE_ESTIMATION },
+    {
+      label: 'Rentabilité brute',
+      value: pct(data.scenarioResult?.rentabiliteBrutePct, 1),
+      note: data.scenarioResult ? NOTE_ESTIMATION : undefined,
+    },
   ]
 
   return (
@@ -295,7 +310,7 @@ export default function PageCouverture({ data }: Props) {
                 {m.unit ? <Text style={[s.metricUnit, { fontSize: taille.unit }]}> {m.unit}</Text> : null}
               </Text>
               <View style={s.metricNote}>
-                {m.note ? <Text style={s.metricNoteText}>{m.note}</Text> : null}
+                {m.note ? <Text style={m.barre ? s.metricNoteText : s.metricNoteEstimation}>{m.note}</Text> : null}
               </View>
             </View>
           )

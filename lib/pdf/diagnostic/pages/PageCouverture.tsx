@@ -5,6 +5,8 @@ import { DiagnosticPayload } from '../types';
 import { fmtPct, fmtInt } from '../format';
 import { COLORS } from '../styles';
 import { PdfBackground } from '../../common/background';
+import { Encart, encart } from '../../common/Encart';
+import { DIAG_AUTOMATIQUE } from '../../common/mentions';
 
 const LOGO_PATH = path.join(process.cwd(), 'public', 'logo-capsul-pdf.jpg');
 
@@ -135,6 +137,10 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   footerDisclaimer: { fontSize: 9, color: COLORS.blanc60, lineHeight: 1.5, maxWidth: 380 },
+  // Mention « simulation automatique » : en encart sous les chiffres, plus en petit
+  // texte de pied de page (décembre 2026)
+  encartCouverture: { marginTop: 16, borderRadius: 4 },
+  encartTexte: { fontSize: 9, color: COLORS.blanc, lineHeight: 1.5 },
   footerPage: {
     fontSize: 10,
     color: COLORS.blanc60,
@@ -197,12 +203,15 @@ export function PageCouverture({ p }: { p: DiagnosticPayload }) {
             </Text>
           </View>
         </View>
+
+        <Encart titre="À savoir" sombre style={s.encartCouverture}>
+          <Text style={[encart.texte, s.encartTexte]}>{DIAG_AUTOMATIQUE}</Text>
+        </Encart>
       </View>
 
       <View style={s.footer}>
         <Text style={s.footerDisclaimer}>
-          Ce rapport est strictement personnel et confidentiel. Il ne constitue
-          pas un conseil financier ou juridique.
+          Ce rapport est strictement personnel et confidentiel.
         </Text>
         <Text style={s.footerPage}>1 / 8</Text>
       </View>

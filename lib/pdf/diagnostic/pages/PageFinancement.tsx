@@ -1,7 +1,9 @@
 import React from 'react';
 import { Page, View, Text, StyleSheet } from '@react-pdf/renderer';
 import { DiagnosticPayload } from '../types';
-import { fmtInt } from '../format';
+import { fmtInt, fmtPct } from '../format';
+import { Encart, encart } from '../../common/Encart';
+import { mentionFinancementDiagnostic } from '../../common/mentions';
 import { getAmortizationTable, getCoutGlobal, getMensualiteSplit } from '../calculations';
 import {
   C, interiorBase, dS,
@@ -200,6 +202,12 @@ export function PageFinancement({ p }: { p: DiagnosticPayload }) {
             <Text style={dS.introValue}>{fmtInt(global.totalRembourse)} €</Text>
           </View>
         </View>
+
+        <Encart titre="Financement">
+          <Text style={encart.texte}>
+            {mentionFinancementDiagnostic(`${fmtPct(p.tauxInteret)} %`, p.dureeAnnees)}
+          </Text>
+        </Encart>
 
       </View>
       <PageFooter p={p} />

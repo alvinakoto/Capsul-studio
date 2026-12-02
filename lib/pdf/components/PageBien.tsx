@@ -4,6 +4,7 @@ import { colors, sizes, common, DPE_BG } from '../common/styles'
 import { FicheData } from '../types'
 import { compositionLots } from '@/lib/data/immeuble'
 import { euros, pageNum } from '../helpers'
+import { LIBELLE_DPE_VISE } from '../common/mentions'
 
 const s = StyleSheet.create({
   page: {
@@ -149,7 +150,7 @@ export default function PageBien({ data, pageNumber }: Props) {
           { k: 'Surface', v: project.surface_m2 ? `${project.surface_m2} m²` : '—' },
           { k: 'Ville', v: project.city },
           { k: 'DPE actuel', v: project.dpe_actuel ?? null, isDpe: true },
-          { k: 'DPE visé', v: project.dpe_apres_travaux ?? null, isDpe: true },
+          { k: LIBELLE_DPE_VISE, v: project.dpe_apres_travaux ?? null, isDpe: true },
         ]),
     { k: 'Travaux prévus', v: project.travaux ? euros(project.travaux) : '—' },
     { k: 'Ameublement', v: project.mobilier ? euros(project.mobilier) : '—' },
@@ -158,6 +159,7 @@ export default function PageBien({ data, pageNumber }: Props) {
   ]
 
   const footerLabel = [project.adresse, project.city].filter(Boolean).join(' · ')
+  const description = project.description_bien?.trim() || null
   const adresseComplete = [project.adresse, project.city].filter(Boolean).join(', ')
 
   return (
@@ -192,11 +194,15 @@ export default function PageBien({ data, pageNumber }: Props) {
 
         {/* Colonne gauche */}
         <View style={s.colLeft}>
-          <Text style={common.secLabel}>Description</Text>
-          <Text style={s.descText}>
-            {project.description_bien?.trim() ||
-              `Bien situé ${project.city ? `à ${project.city}` : ''}, à proximité des commodités et des transports. Idéalement positionné pour un investissement locatif rentable dans le cadre d'une stratégie patrimoniale à long terme.`}
-          </Text>
+          {/* Description omise si le chargé ne l'a pas écrite : l'ancien texte par
+              défaut affirmait des qualités non vérifiées (commodités, transports,
+              investissement « rentable »), décembre 2026 */}
+          {description && (
+            <>
+              <Text style={common.secLabel}>Description</Text>
+              <Text style={s.descText}>{description}</Text>
+            </>
+          )}
 
           {secondaryPhotos.length > 0 && (
             <>

@@ -3,6 +3,8 @@ import { Page, View, Text, StyleSheet } from '@react-pdf/renderer'
 import { colors, sizes, common } from '../common/styles'
 import { euros, pageNum } from '../helpers'
 import type { RapportData } from '../types'
+import { Encart, encart } from '../common/Encart'
+import { MENTION_PROJECTION } from '../common/mentions'
 
 const ROW_H = 19
 const MILESTONES = [5, 10, 15, 20]
@@ -57,11 +59,11 @@ const s = StyleSheet.create({
   msReal:  { fontSize: 18,  fontWeight: 900, color: colors.navy, letterSpacing: -0.5 },
   msSub:   { fontSize: 7,   fontWeight: 300, color: colors.muted, marginTop: 3 },
 
+  // Avertissement en encart (était en 6 pt italique gris clair, peu visible)
   disclaimer: {
-    fontSize: 6, fontWeight: 300, color: '#aaa8a2',
-    lineHeight: 1.8, fontStyle: 'italic',
-    marginTop: 'auto', paddingBottom: 8,
+    marginTop: 'auto',
     paddingHorizontal: sizes.marginAccent,
+    paddingBottom: 8,
   },
 })
 
@@ -160,9 +162,11 @@ export default function PageProjection({ data, pageNumber }: { data: RapportData
         </View>
       )}
 
-      <Text style={s.disclaimer}>
-        Projections non contractuelles. Hypothèses : revalorisation +2 % réaliste / 0 % conservateur, cash-flow constant sur 20 ans, pas de fiscalité sur plus-value.
-      </Text>
+      <View style={s.disclaimer}>
+        <Encart titre="À savoir">
+          <Text style={encart.texte}>{MENTION_PROJECTION}</Text>
+        </Encart>
+      </View>
 
       <View style={common.footer}>
         <Text style={common.footerL}>{footerLabel}</Text>

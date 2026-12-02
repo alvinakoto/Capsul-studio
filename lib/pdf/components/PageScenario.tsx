@@ -3,9 +3,14 @@ import { Page, View, Text, StyleSheet } from '@react-pdf/renderer'
 import { colors, sizes, common } from '../common/styles'
 import { PdfBackground } from '../common/background'
 import { FicheData } from '../types'
-import { euros, pct, pageNum } from '../helpers'
+import { euros, pct, pageNum, taux } from '../helpers'
 import { calculerDetailHonorairesCapsul } from '@/lib/calculs/communs'
 import { libelleChargeImmeuble, titreExploitation } from '../common/immeuble'
+import { Encart, encart } from '../common/Encart'
+import {
+  BILAN_EFFORT, BILAN_EXCEDENT, MENTION_AVANT_IMPOT_BANDEAU, MENTION_COURTE_DUREE, MENTION_IMPOT,
+  MENTION_LOYERS, MENTION_VERIFICATION_COMPROMIS, mentionFinancement,
+} from '../common/mentions'
 
 const SCENARIO_LABELS: Record<string, string> = {
   lmnp_meuble:  'LMNP Meublé',
@@ -20,13 +25,15 @@ const s = StyleSheet.create({
   },
 
   // ─── Hero navy ────────────────────────────────────────────────────────────
+  // Marges resserrées (30 → 20/18) pour loger la ligne « avant impôt » et
+  // l'encart « À savoir » en bas de page sans déborder (décembre 2026).
   hero: {
     position: 'relative',
     backgroundColor: colors.navy,
     paddingLeft: sizes.marginAccent,
     paddingRight: sizes.margin,
-    paddingTop: 30,
-    paddingBottom: 30,
+    paddingTop: 20,
+    paddingBottom: 18,
   },
   heroOver: {
     fontSize: 6,
@@ -41,7 +48,7 @@ const s = StyleSheet.create({
     fontWeight: 700,
     letterSpacing: 1,
     color: colors.white,
-    marginBottom: 22,
+    marginBottom: 12,
     textTransform: 'uppercase',
   },
   heroKpis: {
@@ -85,12 +92,20 @@ const s = StyleSheet.create({
     fontWeight: 300,
     color: '#5a7a9a',
   },
+  // Mention « avant impôt » sous les chiffres : même bleu clair que les
+  // libellés du bandeau, lisible sur le navy (contraste ≈ 8:1)
+  heroNote: {
+    fontSize: 6.5,
+    fontWeight: 500,
+    color: '#b6cbe0',
+    marginTop: 10,
+  },
 
   // ─── Corps ────────────────────────────────────────────────────────────────
   body: {
     paddingLeft: sizes.marginAccent,
     paddingRight: sizes.margin,
-    paddingTop: 22,
+    paddingTop: 18,
     flex: 1,
     flexDirection: 'row',
     gap: 36,
@@ -98,13 +113,20 @@ const s = StyleSheet.create({
   col: {
     flex: 1,
   },
+  // Titres de section plus serrés que common.secLabel sur cette page, la plus chargée
+  secLabelSerre: {
+    paddingBottom: 5,
+    marginBottom: 6,
+  },
 
   // ─── Tableau ──────────────────────────────────────────────────────────────
+  // Lignes resserrées (8,5 → 5) : l'espacement gonflé en S9 pour combler le
+  // vide du bas de page sert désormais à l'encart « À savoir ».
   tableRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingTop: 8.5,
-    paddingBottom: 8.5,
+    paddingTop: 5,
+    paddingBottom: 5,
     borderBottomWidth: 0.5,
     borderBottomColor: colors.rule,
     borderBottomStyle: 'solid',
@@ -112,8 +134,8 @@ const s = StyleSheet.create({
   tableRowTotal: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingTop: 9,
-    paddingBottom: 9,
+    paddingTop: 7,
+    paddingBottom: 7,
     borderTopWidth: 1.2,
     borderTopColor: colors.navy,
     borderTopStyle: 'solid',
@@ -141,11 +163,11 @@ const s = StyleSheet.create({
 
   // ─── Cashflow block ───────────────────────────────────────────────────────
   cashBlock: {
-    marginTop: 18,
+    marginTop: 14,
     paddingLeft: 16,
     paddingRight: 16,
-    paddingTop: 18,
-    paddingBottom: 18,
+    paddingTop: 10,
+    paddingBottom: 10,
     backgroundColor: colors.paper,
     borderLeftWidth: 2.5,
     borderLeftColor: colors.gold,
@@ -184,11 +206,11 @@ const s = StyleSheet.create({
     lineHeight: 1.6,
   },
   compareBox: {
-    marginTop: 16,
+    marginTop: 12,
     paddingLeft: 16,
     paddingRight: 16,
-    paddingTop: 14,
-    paddingBottom: 14,
+    paddingTop: 9,
+    paddingBottom: 9,
     borderWidth: 1.2,
     borderColor: colors.navy,
     borderStyle: 'solid',
@@ -206,14 +228,14 @@ const s = StyleSheet.create({
     fontSize: 11,
     fontWeight: 900,
     color: colors.navy,
-    marginBottom: 10,
+    marginBottom: 7,
   },
   compareRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'baseline',
-    paddingTop: 5,
-    paddingBottom: 5,
+    paddingTop: 4,
+    paddingBottom: 4,
     borderTopWidth: 0.5,
     borderTopColor: colors.rule,
     borderTopStyle: 'solid',
@@ -229,9 +251,43 @@ const s = StyleSheet.create({
     color: colors.navy,
   },
   financementGroup: {
-    marginTop: 16,
+    marginTop: 14,
+  },
+
+  // ─── Encart « À savoir », bas de page (textes : common/mentions.ts) ───────
+  bande: {
+    paddingLeft: sizes.marginAccent,
+    paddingRight: sizes.margin,
+    paddingTop: 8,
+  },
+  bandeColonnes: {
+    flexDirection: 'row',
+    gap: 16,
+  },
+  bandeColonne: {
+    flex: 1,
+  },
+  bandeSuite: {
+    marginTop: 4,
+  },
+  bandePied: {
+    marginTop: 5,
+    paddingTop: 5,
+    borderTopWidth: 0.5,
+    borderTopColor: colors.rule,
+    borderTopStyle: 'solid',
   },
 })
+
+/** La courte durée apparaît-elle (scénario retenu, comparaison ou un lot) ? */
+function afficheCourteDuree(data: FicheData): boolean {
+  if (data.immeuble) {
+    return data.immeuble.saisie.lots.some(
+      (l) => l.exploitation?.type === 'courte_duree' || l.comparaison?.type === 'courte_duree',
+    )
+  }
+  return data.project.scenario_type === 'courte_duree' || data.comparaison?.type === 'courte_duree'
+}
 
 interface Props {
   data: FicheData
@@ -250,11 +306,12 @@ export default function PageScenario({ data, pageNumber }: Props) {
   const loyer = project.loyer_cible ?? 0
   const vacancePct = data.vacancePct
   const scenarioType = project.scenario_type ?? 'lmnp_meuble'
-  const loyerLabel =
-    scenarioType === 'colocation' ? 'Loyer / chambre' :
-    scenarioType === 'courte_duree' ? 'Prix par nuit' :
-    'Loyer mensuel brut'
-  const revenusNetsMensuel = loyer * (1 - vacancePct / 100)
+  // Colocation : loyer_cible est le loyer d'une chambre. Vacance et gestion se
+  // calculent sur toutes les chambres, comme dans le moteur (même défaut de 3
+  // chambres que la route) : sinon les lignes ne s'additionnent pas au cash-flow.
+  const nbChambres = project.nb_chambres ?? 3
+  const loyerMensuelBrut = scenarioType === 'colocation' ? loyer * nbChambres : loyer
+  const revenusNetsMensuel = loyerMensuelBrut * (1 - vacancePct / 100)
   const fraisGestionPct = project.frais_gestion_pct ?? 7
   const fraisGestionMois = scenarioType !== 'courte_duree'
     ? Math.round(revenusNetsMensuel * (fraisGestionPct / 100))
@@ -286,7 +343,13 @@ export default function PageScenario({ data, pageNumber }: Props) {
   const honorairesOverride = !!project.honoraires_override
   const detailHonoraires = calculerDetailHonorairesCapsul(project.prix_achat, travaux, project.frais_agence ?? undefined)
   const honoraires = honorairesOverride ? (project.honoraires_capsul ?? 0) : detailHonoraires.total
-  const budgetTotal = project.prix_achat + travaux + mobilier + fraisNotaire + honoraires + (project.autres_frais ?? 0)
+  const autresFrais = project.autres_frais ?? 0
+  const budgetTotal = project.prix_achat + travaux + mobilier + fraisNotaire + honoraires + autresFrais
+  const dureeAnnees = project.duree_annees ?? 20
+  const avecAssurance = (project.taux_assurance_pct ?? 0) > 0
+  // Achat comptant : pas de crédit, donc pas de mention de financement
+  const comptant = data.capitalEmprunte <= 0
+  const courteDuree = afficheCourteDuree(data)
 
   const lignesFlux: [string, string][] = immeuble
     ? immeuble.flux
@@ -297,12 +360,15 @@ export default function PageScenario({ data, pageNumber }: Props) {
         ]
       : []
     : ([
-              [loyerLabel, euros(loyer)],
+              // Prix par nuit et loyer par chambre dans le libellé : une ligne de moins
+              // en courte durée, place gagnée pour l'encart « À savoir »
               scenarioType === 'courte_duree'
-                ? [`Revenus mensuels bruts (${nuitsConservateur} nuits/mois)`, euros(revenusMensuelsBrutsCD)]
-                : null,
+                ? [`Revenus bruts (${nuitsConservateur} nuits × ${euros(loyer)}/nuit)`, euros(revenusMensuelsBrutsCD)]
+                : scenarioType === 'colocation'
+                ? [`Loyers (${nbChambres} chambres × ${euros(loyer)})`, euros(loyerMensuelBrut)]
+                : ['Loyer mensuel brut', euros(loyer)],
               scenarioType !== 'courte_duree' && vacancePct > 0
-                ? [`Vacance locative (${vacancePct} %)`, `− ${euros(Math.round(loyer * vacancePct / 100))}`]
+                ? [`Vacance locative (${vacancePct} %)`, `− ${euros(Math.round(loyerMensuelBrut * vacancePct / 100))}`]
                 : null,
               scenarioType === 'courte_duree'
                 ? [`Conciergerie (${conciergeriePct} %)`, `− ${euros(conciergerieMois)}`]
@@ -359,6 +425,7 @@ export default function PageScenario({ data, pageNumber }: Props) {
             <Text style={s.heroKpiValue}>{rentaNette !== null ? pct(rentaNette, 1) : '—'}</Text>
           </View>
         </View>
+        <Text style={s.heroNote}>{MENTION_AVANT_IMPOT_BANDEAU}</Text>
       </View>
 
       {/* Corps */}
@@ -366,8 +433,8 @@ export default function PageScenario({ data, pageNumber }: Props) {
 
         {/* Flux mensuels */}
         <View style={s.col}>
-          <Text style={common.secLabel}>Flux mensuels</Text>
-          <View style={{ marginTop: 12 }}>
+          <Text style={[common.secLabel, s.secLabelSerre]}>Flux mensuels</Text>
+          <View style={{ marginTop: 6 }}>
             {(lignesFlux).map(([k, v], i) => (
               <View key={i} style={s.tableRow}>
                 <Text style={s.tableTd}>{k}</Text>
@@ -394,13 +461,13 @@ export default function PageScenario({ data, pageNumber }: Props) {
           )}
 
           <View style={s.financementGroup}>
-          <Text style={common.secLabel}>Plan de financement</Text>
-          <View style={{ marginTop: 12 }}>
+          <Text style={[common.secLabel, s.secLabelSerre]}>Plan de financement</Text>
+          <View style={{ marginTop: 6 }}>
             {[
               ['Apport personnel', euros(project.apport ?? 0)],
               ['Capital emprunté', euros(Math.round(data.capitalEmprunte))],
-              [`Taux d'intérêt${estim(project.taux_interet_estime)}`, `${(project.taux_interet_pct ?? 0).toString().replace('.', ',')} %`],
-              ['Durée', `${project.duree_annees ?? 20} ans`],
+              // Taux et durée sur une ligne : place gagnée pour l'encart « À savoir »
+              [`Taux d'intérêt sur ${dureeAnnees} ans${estim(project.taux_interet_estime)}`, taux(project.taux_interet_pct ?? 0)],
             ].map(([k, v], i) => (
               <View key={i} style={s.tableRow}>
                 <Text style={s.tableTd}>{k}</Text>
@@ -408,7 +475,7 @@ export default function PageScenario({ data, pageNumber }: Props) {
               </View>
             ))}
             <View style={s.tableRowTotal}>
-              <Text style={s.tableTdTotalK}>Mensualité totale</Text>
+              <Text style={s.tableTdTotalK}>{avecAssurance ? 'Mensualité totale (assurance comprise)' : 'Mensualité totale'}</Text>
               <Text style={s.tableTdTotalV}>{euros(mensualite)}</Text>
             </View>
           </View>
@@ -417,8 +484,8 @@ export default function PageScenario({ data, pageNumber }: Props) {
 
         {/* Structure & bilan */}
         <View style={s.col}>
-          <Text style={common.secLabel}>Structure du projet</Text>
-          <View style={{ marginTop: 12 }}>
+          <Text style={[common.secLabel, s.secLabelSerre]}>Structure du projet</Text>
+          <View style={{ marginTop: 6 }}>
             {negociationEnvisagee && (
               <View style={s.tableRow}>
                 <Text style={s.tableTd}>Prix affiché (FAI)</Text>
@@ -443,6 +510,8 @@ export default function PageScenario({ data, pageNumber }: Props) {
               !honorairesOverride && travaux > 0
                 ? ['Honoraires sur travaux (6 %)', euros(detailHonoraires.travaux)]
                 : null,
+              // Compté dans l'investissement total : la ligne doit apparaître pour que le tableau s'additionne
+              autresFrais > 0 ? ['Autres frais', euros(autresFrais)] : null,
             ].filter(Boolean) as [string, string][]).map(([k, v], i) => (
               <View key={i} style={s.tableRow}>
                 <Text style={s.tableTd}>{k}</Text>
@@ -453,11 +522,6 @@ export default function PageScenario({ data, pageNumber }: Props) {
               <Text style={s.tableTdTotalK}>Investissement total</Text>
               <Text style={s.tableTdTotalV}>{euros(Math.round(budgetTotal))}</Text>
             </View>
-            {negociationEnvisagee && (
-              <Text style={{ fontSize: 6, color: colors.gold, fontWeight: 600, marginTop: 4 }}>
-                Négociation envisagée
-              </Text>
-            )}
           </View>
 
           <View style={s.cashBlock}>
@@ -467,11 +531,7 @@ export default function PageScenario({ data, pageNumber }: Props) {
                 <Text style={cashflow >= 0 ? s.cashValuePos : s.cashValueNeg}>
                   {cashflow >= 0 ? 'Autofinancé' : `Effort de ${euros(Math.abs(Math.round(cashflow)))}/mois`}
                 </Text>
-                <Text style={s.cashNote}>
-                  {cashflow >= 0
-                    ? 'Le bien génère un excédent de trésorerie après charges et mensualité de crédit.'
-                    : 'L\'effort mensuel reste limité et compensé par la constitution patrimoniale.'}
-                </Text>
+                <Text style={s.cashNote}>{cashflow >= 0 ? BILAN_EXCEDENT : BILAN_EFFORT}</Text>
                 {immeuble && sc?.cashflowOptimiste !== undefined && (
                   <Text style={[s.cashNote, { marginTop: 4 }]}>
                     {`Courte durée, hypothèse optimiste : cash-flow de ${sc.cashflowOptimiste >= 0 ? '+' : '− '}${euros(Math.abs(Math.round(sc.cashflowOptimiste)))}/mois`}
@@ -509,6 +569,36 @@ export default function PageScenario({ data, pageNumber }: Props) {
           )}
         </View>
 
+      </View>
+
+      {/* À savoir : mentions de protection, en bas de page (textes : common/mentions.ts) */}
+      <View style={s.bande}>
+        <Encart titre="À savoir sur ces chiffres">
+          <View style={s.bandeColonnes}>
+            <Text style={[encart.texte, s.bandeColonne]}>
+              <Text style={encart.fort}>Loyers. </Text>
+              {MENTION_LOYERS}
+            </Text>
+            {!comptant && (
+              <Text style={[encart.texte, s.bandeColonne]}>
+                <Text style={encart.fort}>Financement. </Text>
+                {mentionFinancement(taux(project.taux_interet_pct ?? 0), dureeAnnees, !!project.taux_interet_estime)}
+              </Text>
+            )}
+          </View>
+          {courteDuree && (
+            <Text style={[encart.texte, s.bandeSuite]}>
+              <Text style={encart.fort}>{`${MENTION_COURTE_DUREE.tete} : `}</Text>
+              {MENTION_COURTE_DUREE.texte}
+            </Text>
+          )}
+          <View style={s.bandePied}>
+            <Text style={encart.texte}>
+              <Text style={encart.fort}>{MENTION_VERIFICATION_COMPROMIS}</Text>
+              {` ${MENTION_IMPOT}`}
+            </Text>
+          </View>
+        </Encart>
       </View>
 
       {/* Footer */}

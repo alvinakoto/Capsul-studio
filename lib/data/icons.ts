@@ -138,6 +138,13 @@ export const ICONS = {
     ['path', { d: 'M7 7h10v10' }],
     ['path', { d: 'M7 17 17 7' }],
   ],
+
+  // ─── Mentions des PDF (encart « À savoir ») ───────────────────────────────
+  info: [
+    ['circle', { cx: '12', cy: '12', r: '10' }],
+    ['path', { d: 'M12 16v-4' }],
+    ['path', { d: 'M12 8h.01' }],
+  ],
 } as const satisfies Record<string, IconNode>
 
 export type IconName = keyof typeof ICONS
