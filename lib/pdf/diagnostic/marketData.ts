@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { createClient } from '@supabase/supabase-js';
 import { EcartClass, MarketData } from './types';
 import { trouverDiagnostic } from '@/lib/data/villesDiagnostic';
@@ -6,10 +8,14 @@ import { fmtInt } from './format';
 /**
  * Données de marché par ville pour le PDF diagnostic.
  *
- * Deux sources, chacune unique pour ce qu'elle porte :
- *   - les textes (emoji, tension, stratégie, rendement net) : lib/data/villesDiagnostic.ts ;
+ * Trois sources, chacune unique pour ce qu'elle porte :
+ *   - les textes (tension, stratégie, rendement net) : lib/data/villesDiagnostic.ts ;
  *   - les chiffres (prix au m², rendement brut) : le catalogue `villes` en base,
- *     le même que la fiche commerciale.
+ *     le même que la fiche commerciale ;
+ *   - la photo : public/rapport/villes/<slug>.jpg, copie allégée de la photo du
+ *     catalogue (la clé anonyme de la route ne lit pas `photo_path`, cf.
+ *     chargerMarketData). Une nouvelle ville de diagnostic demande d'y déposer
+ *     sa photo, sinon le rapport s'affiche sans.
  * Une ville n'est « connue » ici que si elle a des textes de diagnostic ; sinon on
  * retombe sur les moyennes nationales, comme avant. Le matching reste par
  * sous-chaîne, insensible à la casse (Liquid `contains`).
@@ -26,7 +32,13 @@ export interface MarcheVille {
 
 function formatPrixRange(min: number | null, max: number | null): string {
   if (min === null || max === null) return '—';
-  return `${fmtInt(min)} – ${fmtInt(max)} €/m2`;
+  return `${fmtInt(min)} – ${fmtInt(max)} €/m²`;
+}
+
+/** Photo de bandeau de la ville pour le rapport, null si absente. */
+export function photoVille(slug: string): string | null {
+  const candidate = path.join(process.cwd(), 'public', 'rapport', 'villes', `${slug}.jpg`);
+  return fs.existsSync(candidate) ? candidate : null;
 }
 
 /** Assemble les données de marché à partir des textes du diagnostic et des chiffres du catalogue. */
@@ -38,7 +50,8 @@ export function getMarketData(villeProjet: string, marche: MarcheVille | null): 
   return {
     villeConnue: true,
     villeNom: marche.nom,
-    villeEmoji: diagnostic.emoji,
+    villeSlug: entree.slug,
+    villePhoto: photoVille(entree.slug),
     villeDesc: diagnostic.desc,
     villeTension: diagnostic.tension,
     villeTensionDesc: diagnostic.tensionDesc,
@@ -96,13 +109,4 @@ export function classifyEcart(valeur: number, marche: number): {
   if (ecart > 0.3) return { classe: 'superieur', label: 'Au-dessus' };
   if (ecart < -0.3) return { classe: 'inferieur', label: 'En dessous' };
   return { classe: 'egal', label: 'Dans la moyenne' };
-}
-
-export function classifyTaux(tauxInteret: number): {
-  classe: EcartClass;
-  label: string;
-} {
-  if (tauxInteret <= 3.8) return { classe: 'superieur', label: 'Bon taux' };
-  if (tauxInteret <= 4.5) return { classe: 'egal', label: 'Taux correct' };
-  return { classe: 'inferieur', label: 'Taux élevé' };
 }

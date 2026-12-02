@@ -25,14 +25,14 @@ export interface DiagnosticPayloadRaw {
   cashFlowMensuel: number | string;
   cashFlowAnnuel: number | string;
 
-  // Verdict (déjà décidé côté Framer)
+  // Verdict (décidé côté Framer, au tutoiement : le rapport v2 n'affiche que son propre titre)
   verdictNiveau: VerdictNiveau;
   verdictTitre: string;
   verdictMessage: string;
 
   // Financement
   mensualiteTotale: number | string;
-  coutTotalAcquisition: number | string;
+  coutTotalAcquisition: number | string; // prix + travaux, hors frais de notaire (= crédit + apport)
   capitalEmprunte: number | string;
   fraisNotaire: number | string;
   coutTotalCredit: number | string;
@@ -87,25 +87,37 @@ export type DiagnosticPayload = {
     : DiagnosticPayloadRaw[K];
 };
 
-export interface AmortYearRow {
+/** Une année de crédit, d'après l'échéancier mois par mois. */
+export interface AnneeCredit {
   annee: number;
-  capitalRembourse: number;
-  interetsPayes: number;
-  capitalRestantDu: number;
+  capital: number;
+  interets: number;
+  restantDu: number;
 }
 
-export interface ProjectionYearRow {
-  annee: number;
-  cumulCapital: number;
-  pctCapital: number;
-  cashFlowCumule: number;
-  patrimoineNet: number;
+/** Une marche de la cascade « Où va votre loyer » : montant signé, par mois. */
+export interface MarcheCascade {
+  libelle: string;
+  detail?: string;
+  montant: number;
+  type: 'depart' | 'retrait' | 'resultat';
+}
+
+/** Un point de la projection « Dans le temps ». */
+export interface Jalon {
+  annee: number; // année du crédit (5, 10…)
+  calendrier: number; // année civile
+  possede: number; // coût d'achat (travaux compris) moins le capital restant dû
+  verse: number; // sorti de votre poche : apport, frais de notaire et effort cumulé
+  excedent: number; // excédents cumulés quand le cash-flow est positif
+  restantDu: number;
 }
 
 export interface MarketData {
   villeConnue: boolean;
   villeNom?: string;
-  villeEmoji?: string;
+  villeSlug?: string;
+  villePhoto?: string | null; // chemin local de la photo (public/villes/<slug>.jpg)
   villeDesc?: string;
   villeTension?: string;
   villeTensionDesc?: string;

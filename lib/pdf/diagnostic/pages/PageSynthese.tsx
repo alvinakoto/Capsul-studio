@@ -1,150 +1,127 @@
-import React from 'react';
-import { Page, View, Text, StyleSheet } from '@react-pdf/renderer';
-import { DiagnosticPayload } from '../types';
-import { fmtInt, fmtPct } from '../format';
-import { VERDICT_COLORS } from '../styles';
-import { Encart, encart } from '../../common/Encart';
-import { DIAG_VERDICT } from '../../common/mentions';
-import {
-  C, interiorBase, dS,
-  PageHeader, PageFooter, SecLabel,
-} from './PageChrome';
+import React from 'react'
+import { Page, View, Text } from '@react-pdf/renderer'
+import { PdfBackground } from '@/lib/pdf/common/background'
+import { DIAG_AUTOMATIQUE, DIAG_VERDICT } from '@/lib/pdf/common/mentions'
+import { classifyEcart } from '../marketData'
+import { C, s } from '../styles'
+import { BarresHorizontales, Chrome, Ligne, Mention, Phrase, bloc, type Morceau } from '../composants'
+import { eur, fmtInt, fmtPct, pct } from '../format'
+import type { EntreeSommaire, Rapport } from '../rapport'
 
-const s = StyleSheet.create({
-  // KPI hero
-  kpiRow: { flexDirection: 'row', gap: 10 },
-  kpiMain: {
-    flex: 2,
-    backgroundColor: C.navy,
-    borderRadius: 3,
-    paddingTop: 18, paddingBottom: 18, paddingLeft: 20, paddingRight: 20,
-  },
-  kpiLabel: {
-    fontSize: 6, fontWeight: 700, letterSpacing: 1.2,
-    color: C.goldLight, textTransform: 'uppercase', marginBottom: 8,
-  },
-  kpiValue: { fontSize: 30, fontWeight: 700, color: C.white, marginBottom: 4 },
-  kpiSub: { fontSize: 7.5, color: C.goldLight, fontWeight: 300 },
+// « L'essentiel » : le verdict en une phrase, ce qu'il veut dire, les hypothèses
+// saisies et le sommaire. Tout le rapport tient sur cette page.
 
-  kpiSide: { flex: 3, flexDirection: 'column', gap: 8 },
-  kpiCard: {
-    backgroundColor: C.paper,
-    borderRadius: 3,
-    paddingTop: 10, paddingBottom: 10, paddingLeft: 12, paddingRight: 12,
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    borderBottom: `0.5pt solid ${C.rule}`,
-  },
-  kpiCardLabel: { fontSize: 7, color: C.muted, fontWeight: 300 },
-  kpiCardValue: { fontSize: 13, fontWeight: 700, color: C.navy },
+export function PageSynthese({ r, num, sommaire }: { r: Rapport; num: number; sommaire: EntreeSommaire[] }) {
+  const { p, market } = r
+  const cf = r.cashFlow
 
-  // Verdict
-  verdictBox: {
-    paddingTop: 10, paddingBottom: 10, paddingLeft: 14, paddingRight: 14,
-    borderLeftWidth: 3,
-  },
-  verdictTitle: { fontSize: 10, fontWeight: 700, color: C.ink, marginBottom: 4 },
-  verdictMsg: { fontSize: 8, color: C.muted, fontWeight: 300, lineHeight: 1.55 },
+  // Ce que cela veut dire (montants de la cascade : ils s'additionnent au cash-flow)
+  let explication: Morceau[]
+  if (p.loyerMensuel <= 0) {
+    explication = [
+      "Aucun loyer n'a été indiqué dans le simulateur : les charges et la mensualité,",
+      bloc(`${eur(-cf)},`),
+      'reposent entièrement sur votre épargne. Refaites la simulation avec le loyer visé pour obtenir des chiffres parlants.',
+    ]
+  } else {
+    const sorties: Morceau[] = r.avecCredit
+      ? ['la mensualité de crédit,', bloc(`${eur(r.mensualiteAffichee)},`), 'et les charges,', bloc(`${eur(r.chargesAffichees)}.`)]
+      : ['les charges,', bloc(`${eur(r.chargesAffichees)}.`)]
+    explication = cf < 0
+      ? ['Chaque mois, le loyer net de vacance,', bloc(`${eur(r.loyerNet)},`), 'ne couvre pas', ...sorties, 'Il manque', bloc(eur(-cf)), 'à apporter de votre poche.']
+      : ['Chaque mois, le loyer net de vacance,', bloc(`${eur(r.loyerNet)},`), 'couvre', ...sorties, 'Il vous reste', bloc(eur(cf)), 'par mois.']
+  }
 
-  // Params grid
-  paramsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 0 },
-  paramCell: {
-    width: '33.33%',
-    paddingTop: 8, paddingBottom: 8, paddingRight: 12,
-    borderBottom: `0.5pt solid ${C.rule}`,
-  },
-  paramLabel: { fontSize: 6, color: C.muted, fontWeight: 300, marginBottom: 3, textTransform: 'uppercase', letterSpacing: 0.6 },
-  paramValue: { fontSize: 10, fontWeight: 700, color: C.navy },
-});
+  const capital = r.avecCredit && p.capitalMois > 0
+  const barres = [
+    cf < 0
+      ? { label: 'Votre effort mensuel', valeur: -cf, couleur: C.negRed, texte: eur(-cf) }
+      : { label: 'Votre excédent mensuel', valeur: cf, couleur: C.posGreen, texte: eur(cf) },
+    ...(capital ? [{ label: 'Capital remboursé (1er mois)', valeur: p.capitalMois, couleur: C.navy, texte: eur(p.capitalMois) }] : []),
+  ]
 
-export function PageSynthese({ p }: { p: DiagnosticPayload }) {
-  const vc = VERDICT_COLORS[p.verdictNiveau] ?? VERDICT_COLORS.neutre;
-  const cfPos = p.cashFlowMensuel >= 0;
+  const ecart = classifyEcart(p.rentabiliteBrute, market.marcheRdtBrut).classe
+  const position = ecart === 'superieur' ? 'au-dessus de' : ecart === 'inferieur' ? 'en dessous de' : 'dans'
+  const reference = market.villeConnue && market.villeNom ? `la moyenne observée à ${market.villeNom},` : 'la moyenne nationale,'
+
+  const hypotheses: [string, string][] = [
+    ['Prix du bien', eur(p.prixBien)],
+    ...(r.travaux > 0 ? ([['Travaux', eur(r.travaux)]] as [string, string][]) : []),
+    ['Apport personnel', eur(p.apport)],
+    ['Loyer mensuel', p.loyerMensuel > 0 ? eur(p.loyerMensuel) : 'Non renseigné'],
+    ['Crédit', r.avecCredit ? `${fmtInt(p.dureeAnnees)} ans à ${fmtPct(p.tauxInteret)} %` : 'Achat comptant'],
+    ['Taxe foncière', `${eur(p.taxeFonciere)} par an`],
+    ['Charges de copropriété', `${eur(p.chargesCoproMensuelles)} par mois`],
+  ]
 
   return (
-    <Page size="A4" style={interiorBase.page}>
-      <PageHeader section="Synthèse exécutive" page={2} />
-      <View style={interiorBase.content}>
+    <Page size="A4" style={s.page}>
+      <Chrome section="L'essentiel" num={num} prenom={r.prenom} date={r.date} />
 
-        <SecLabel>Métriques clés</SecLabel>
+      <View style={s.band}>
+        <PdfBackground variant="bande" />
+        <Text style={s.bandEyebrow}>{"Ce qu'il faut retenir"}</Text>
+        <Phrase
+          morceaux={[...r.verdict.debut, bloc(r.verdict.chiffre, { color: C.gold }), r.verdict.fin]}
+          style={{ fontSize: 22, fontWeight: 900, color: C.white, letterSpacing: -0.4, lineHeight: 1.2 }}
+          mb={10}
+        />
+        <Text style={{ fontSize: 7.5, color: C.bleu, lineHeight: 1.45, maxWidth: 420 }}>{DIAG_VERDICT}</Text>
+      </View>
 
-        <View style={s.kpiRow}>
-          <View style={s.kpiMain}>
-            <Text style={s.kpiLabel}>Cash-flow mensuel</Text>
-            <Text style={[s.kpiValue, { color: cfPos ? '#7ee8a2' : '#f5a5a5' }]}>
-              {fmtInt(p.cashFlowMensuel)} €
-            </Text>
-            <Text style={s.kpiSub}>
-              soit {fmtInt(p.cashFlowAnnuel)} € sur 12 mois
-            </Text>
-          </View>
-          <View style={s.kpiSide}>
-            <View style={s.kpiCard}>
-              <Text style={s.kpiCardLabel}>Rentabilité brute</Text>
-              <Text style={s.kpiCardValue}>{fmtPct(p.rentabiliteBrute)} %</Text>
-            </View>
-            <View style={s.kpiCard}>
-              <Text style={s.kpiCardLabel}>Rentabilité nette</Text>
-              <Text style={s.kpiCardValue}>{fmtPct(p.rentabiliteNette)} %</Text>
-            </View>
-            <View style={s.kpiCard}>
-              <Text style={s.kpiCardLabel}>Mensualité totale</Text>
-              <Text style={s.kpiCardValue}>{fmtInt(p.mensualiteTotale)} €/mois</Text>
-            </View>
-          </View>
+      <View style={[s.body, { flexDirection: 'row', paddingTop: 24 }]}>
+        <View style={{ width: 290, marginRight: 28 }}>
+          <Text style={s.rubrique}>Ce que cela veut dire</Text>
+          <Phrase style={s.texte} morceaux={explication} mb={10} />
+          <BarresHorizontales lignes={barres} />
+          {capital ? (
+            <Phrase
+              style={s.texte}
+              mb={10}
+              morceaux={
+                cf < 0
+                  ? ["Cet effort n'est pas perdu : dès le premier mois, votre mensualité rembourse", bloc(eur(p.capitalMois)), 'de capital. Chaque mois, la part du bien qui vous appartient augmente.']
+                  : ['En plus, votre mensualité rembourse', bloc(eur(p.capitalMois)), 'de capital dès le premier mois : la part du bien qui vous appartient augmente chaque mois.']
+              }
+            />
+          ) : null}
+          <Phrase
+            style={s.texte}
+            morceaux={['Avec', bloc(pct(p.rentabiliteBrute)), 'de rentabilité brute, votre projet se situe', position, reference, bloc(`${pct(market.marcheRdtBrut)}.`)]}
+          />
         </View>
-
-        <SecLabel>Financement</SecLabel>
-
-        <View style={dS.introRow}>
-          <View style={dS.introCell}>
-            <Text style={dS.introLabel}>Coût total acquisition</Text>
-            <Text style={dS.introValue}>{fmtInt(p.coutTotalAcquisition)} €</Text>
-          </View>
-          <View style={dS.introCell}>
-            <Text style={dS.introLabel}>Capital emprunté</Text>
-            <Text style={dS.introValue}>{fmtInt(p.capitalEmprunte)} €</Text>
-          </View>
-          <View style={dS.introCell}>
-            <Text style={dS.introLabel}>Frais de notaire</Text>
-            <Text style={dS.introValue}>{fmtInt(p.fraisNotaire)} €</Text>
-          </View>
-          <View style={dS.introCellLast}>
-            <Text style={dS.introLabel}>Coût total du crédit</Text>
-            <Text style={dS.introValue}>{fmtInt(p.coutTotalCredit)} €</Text>
-          </View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.rubrique}>Vos hypothèses</Text>
+          {hypotheses.map(([label, valeur]) => (
+            <Ligne key={label} label={label} valeur={valeur} />
+          ))}
+          <Text style={[s.petit, { marginTop: 8 }]}>
+            {`Saisies sur notre simulateur le ${r.date}. Frais de notaire estimés à ${eur(p.fraisNotaire)}.`}
+          </Text>
         </View>
+      </View>
 
-        <SecLabel>Verdict</SecLabel>
-
-        <View style={[s.verdictBox, { backgroundColor: vc.bg, borderLeftColor: vc.border }]}>
-          <Text style={[s.verdictTitle, { color: vc.text }]}>{p.verdictTitre}</Text>
-          <Text style={[s.verdictMsg, { color: vc.text }]}>{p.verdictMessage}</Text>
-        </View>
-
-        <Encart>
-          <Text style={encart.texte}>{DIAG_VERDICT}</Text>
-        </Encart>
-
-        <SecLabel>Paramètres de simulation</SecLabel>
-
-        <View style={s.paramsGrid}>
-          {[
-            { label: 'Prix du bien', value: `${fmtInt(p.prixBien)} €` },
-            { label: 'Apport personnel', value: `${fmtInt(p.apport)} €` },
-            { label: 'Durée du crédit', value: `${fmtInt(p.dureeAnnees)} ans` },
-            { label: "Taux d'intérêt", value: `${fmtPct(p.tauxInteret)} %` },
-            { label: 'Loyer mensuel', value: `${fmtInt(p.loyerMensuel)} €` },
-            { label: 'Taxe foncière', value: `${fmtInt(p.taxeFonciere)} €/an` },
-          ].map((item) => (
-            <View key={item.label} style={s.paramCell}>
-              <Text style={s.paramLabel}>{item.label}</Text>
-              <Text style={s.paramValue}>{item.value}</Text>
+      <View style={[s.body, { paddingTop: 30 }]} wrap={false}>
+        <Text style={s.rubrique}>Dans ce rapport</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {sommaire.map((e) => (
+            <View key={e.num} style={{ width: '50%', flexDirection: 'row', paddingTop: 9, paddingBottom: 9, paddingRight: 16 }}>
+              <View style={{ width: 32 }}>
+                <View style={{ width: 14, height: 1.5, backgroundColor: C.orBarre, marginBottom: 4, marginTop: 2 }} />
+                <Text style={{ fontSize: 11, fontWeight: 900, color: C.navy }}>{String(e.num).padStart(2, '0')}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 10, fontWeight: 700, color: C.navy, marginTop: 4 }}>{e.titre}</Text>
+                <Text style={{ fontSize: 8, color: C.muted, marginTop: 2, lineHeight: 1.4 }}>{e.desc}</Text>
+              </View>
             </View>
           ))}
         </View>
-
       </View>
-      <PageFooter p={p} />
+
+      <View style={s.bas}>
+        <Mention>{DIAG_AUTOMATIQUE}</Mention>
+      </View>
     </Page>
-  );
+  )
 }

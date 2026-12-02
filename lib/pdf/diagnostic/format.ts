@@ -24,3 +24,15 @@ export function toNumber(value: number | string | undefined | null): number | nu
   const n = typeof value === 'number' ? value : parseFloat(String(value).replace(',', '.'));
   return Number.isNaN(n) ? null : n;
 }
+
+// Formats du rapport. Montserrat n'a pas d'espace insécable : un montant cité dans
+// une phrase passe par `bloc()` (composants.tsx) pour ne jamais être coupé.
+
+/** « 121 650 € » */
+export const eur = (n: number) => `${fmtInt(n)} €`;
+/** « 8,9 % » */
+export const pct = (n: number) => `${fmtPct(n)} %`;
+/** Montant signé, avec un vrai signe moins : « −633 € », « +105 € ». */
+export const eurSigne = (n: number) => (n < 0 ? `−${fmtInt(Math.abs(n))} €` : `+${fmtInt(n)} €`);
+/** Étiquette courte de graphique : « 286 k€ » à partir de 10 000 €. */
+export const eurCourt = (n: number) => (Math.abs(n) >= 10000 ? `${fmtInt(Math.round(n / 1000))} k€` : eur(n));
