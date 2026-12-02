@@ -77,17 +77,25 @@ export function aUnCredit(p: DiagnosticPayload): boolean {
   return p.capitalEmprunte > 0 && p.dureeAnnees > 0;
 }
 
+/** Seuil du simulateur (SimulateurRentabilite.tsx, Framer) entre « autofinancé », « équilibre » et « effort ». */
+const SEUIL_EQUILIBRE = 100;
+
 /**
- * Titre de la page « L'essentiel », au vouvoiement, tiré du cash-flow (le verdict
- * de Framer est au tutoiement). '\n' marque un retour à la ligne voulu.
+ * Titre de la page « L'essentiel », tiré du cash-flow. '\n' marque un retour
+ * à la ligne voulu.
  */
 export function titreVerdict(p: DiagnosticPayload): { debut: string[]; chiffre: string; fin: string } {
+  // Mêmes seuils que le verdict affiché par le simulateur du site (±100 €),
+  // pour que l'écran et le rapport disent la même chose.
   const cf = Math.round(p.cashFlowMensuel);
-  if (cf > 50 || (cf >= 0 && p.verdictNiveau === 'positif')) {
+  if (cf >= SEUIL_EQUILIBRE) {
     return { debut: ["Votre projet s'autofinance :", '\n', 'il dégage'], chiffre: `${fmtInt(cf)} €`, fin: 'par mois.' };
   }
   if (cf >= 0) {
     return { debut: ["Votre projet est à l'équilibre :", '\n', 'il dégage'], chiffre: `${fmtInt(cf)} €`, fin: 'par mois.' };
+  }
+  if (cf >= -SEUIL_EQUILIBRE) {
+    return { debut: ["Votre projet est presque à l'équilibre :", '\n', 'il vous demande'], chiffre: `${fmtInt(-cf)} €`, fin: 'par mois.' };
   }
   return { debut: ["Votre projet demande un effort d'épargne de"], chiffre: `${fmtInt(-cf)} €`, fin: 'par mois.' };
 }
