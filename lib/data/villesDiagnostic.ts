@@ -32,7 +32,7 @@ const DIAGNOSTICS: EntreeDiagnostic[] = [
       desc: 'Cité des Sacres, proche de Paris en TGV (45 min)',
       tension: 'Forte',
       tensionDesc:
-        "Ville universitaire (40 000+ étudiants : URCA, Sciences Po, NEOMA). Zone B1 Pinel. TGV Paris en 45 min : forte attractivité pour les actifs franciliens.",
+        "Ville universitaire (40 000+ étudiants : URCA, Sciences Po, NEOMA). TGV Paris en 45 min : forte attractivité pour les actifs franciliens.",
       strategie: 'Studio & T2, proche Sciences Po et gare TGV',
       strategieDesc:
         "Petites surfaces meublées proches des établissements d'enseignement supérieur ou de la gare TGV pour capter étudiants et navetteurs Paris.",
@@ -50,7 +50,7 @@ const DIAGNOSTICS: EntreeDiagnostic[] = [
         "Pôle universitaire majeur (100 000+ étudiants), aéronautique et tech. Demande locative soutenue toute l'année, faible vacance.",
       strategie: 'Studio & T2, rendement optimisé',
       strategieDesc:
-        'Petites surfaces meublées (LMNP) proches du métro ou des campus pour maximiser la demande locative.',
+        'Petites surfaces meublées proches du métro ou des campus pour maximiser la demande locative.',
       rendementNetPct: 4.2,
     },
   },
@@ -78,9 +78,9 @@ const DIAGNOSTICS: EntreeDiagnostic[] = [
       tension: 'Modérée à forte',
       tensionDesc:
         'Forte population étudiante (60 000+). Quartiers Haussonville et Rives de Meurthe très prisés.',
-      strategie: 'Studio meublé & colocation LMNP',
+      strategie: 'Studio meublé et colocation',
       strategieDesc:
-        'Forte demande en meublé. Régime LMNP au réel recommandé pour optimiser la fiscalité.',
+        'Forte demande en location meublée.',
       rendementNetPct: 5.3,
     },
   },

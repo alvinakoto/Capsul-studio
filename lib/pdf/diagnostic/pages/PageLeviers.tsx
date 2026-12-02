@@ -1,135 +1,82 @@
-import React from 'react';
-import { Page, View, Text, Link, StyleSheet } from '@react-pdf/renderer';
-import { DiagnosticPayload } from '../types';
-import { VERDICT_COLORS } from '../styles';
-import { Encart, encart } from '../../common/Encart';
-import { DIAG_LEVIERS } from '../../common/mentions';
-import {
-  C, interiorBase, dS,
-  PageHeader, PageFooter, SecLabel,
-} from './PageChrome';
+import React from 'react'
+import { Page, View, Text, Image } from '@react-pdf/renderer'
+import { PdfBackground } from '@/lib/pdf/common/background'
+import { DIAG_LEVIERS } from '@/lib/pdf/common/mentions'
+import { C, ML, MR, s } from '../styles'
+import { Bouton, Chrome, Coche, Mention } from '../composants'
+import { CALENDLY_RAPPORT, CONSEILLER } from '../contact'
+import type { Rapport } from '../rapport'
 
-const LEVIER_BORDER = [C.gold, C.navy, C.green];
-const LEVIER_BG    = ['#fef9ec', C.paper, '#f0fdf4'];
-const LEVIER_TEXT  = [C.gold, C.navy, C.green];
+// « Trois pistes » : les leviers rédigés par le simulateur, puis le rendez-vous,
+// au moment où le lecteur se demande comment les chiffrer sur son cas.
 
-const INTRO_TEXT: Record<string, string> = {
-  positif:
-    "Votre projet est déjà bien structuré. Ces optimisations peuvent encore renforcer sa performance et préparer les prochaines étapes de votre stratégie patrimoniale.",
-  neutre:
-    "Votre projet est à l'équilibre, c'est une bonne base. Ces leviers peuvent le faire basculer en cash-flow positif ou consolider sa rentabilité sur le long terme.",
-  negatif_modere:
-    "Quelques ajustements ciblés peuvent significativement améliorer la performance de votre projet. Ces recommandations sont classées par impact potentiel.",
-  negatif_fort:
-    "Votre projet demande un effort d'épargne important. Ces 3 recommandations peuvent réduire cet effort et améliorer structurellement la rentabilité de votre investissement.",
-};
+const PROMESSES = [
+  'Nous vérifions vos hypothèses : prix, loyer, charges',
+  'Nous chiffrons les pistes qui comptent pour vous',
+  'Vous repartez avec une vision claire de votre projet',
+]
 
-const s = StyleSheet.create({
-  intro: {
-    paddingTop: 10, paddingBottom: 10, paddingLeft: 14, paddingRight: 14,
-    borderLeftWidth: 3,
-    fontSize: 8.5,
-    fontWeight: 300,
-    lineHeight: 1.55,
-  },
-
-  card: {
-    borderRadius: 3,
-    borderWidth: 1,
-    borderColor: C.rule,
-    overflow: 'hidden',
-  },
-  cardTop: {
-    paddingTop: 10, paddingBottom: 10, paddingLeft: 14, paddingRight: 14,
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    borderBottom: `1pt solid ${C.rule}`,
-  },
-  badge: {
-    width: 24, height: 24, borderRadius: 2,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  badgeNum: { fontSize: 11, fontWeight: 700, color: C.white },
-  cardTitle: { fontSize: 10, fontWeight: 700, color: C.navy },
-  cardBody: {
-    paddingTop: 10, paddingBottom: 10, paddingLeft: 14, paddingRight: 14,
-    backgroundColor: C.paper,
-  },
-  cardDesc: { fontSize: 8, color: C.muted, fontWeight: 300, lineHeight: 1.55 },
-
-  cta: {
-    backgroundColor: C.navy,
-    borderRadius: 3,
-    paddingTop: 14, paddingBottom: 14, paddingLeft: 18, paddingRight: 18,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16,
-  },
-  ctaLeft: { flex: 1 },
-  ctaTitle: { fontSize: 11, fontWeight: 700, color: C.white, marginBottom: 4 },
-  ctaSub: { fontSize: 8, color: 'rgba(255,255,255,0.60)', fontWeight: 300, lineHeight: 1.5 },
-  ctaBtn: {
-    backgroundColor: C.gold,
-    borderRadius: 3,
-    paddingTop: 9, paddingBottom: 9, paddingLeft: 14, paddingRight: 14,
-  },
-  ctaBtnText: { fontSize: 9, fontWeight: 700, color: C.white, textAlign: 'center' },
-  ctaBtnSub: { fontSize: 7, color: 'rgba(255,255,255,0.75)', textAlign: 'center', marginTop: 2 },
-});
-
-export function PageLeviers({ p }: { p: DiagnosticPayload }) {
-  const vc = VERDICT_COLORS[p.verdictNiveau] ?? VERDICT_COLORS.neutre;
-  const introText = INTRO_TEXT[p.verdictNiveau] ?? INTRO_TEXT.neutre;
-
-  const leviers = [
-    { titre: p.levier1Titre, desc: p.levier1Description },
-    { titre: p.levier2Titre, desc: p.levier2Description },
-    { titre: p.levier3Titre, desc: p.levier3Description },
-  ];
+export function PageLeviers({ r, num }: { r: Rapport; num: number }) {
+  const effort = r.cashFlow < 0
+  const plusieurs = r.pistes.length > 1
 
   return (
-    <Page size="A4" style={interiorBase.page}>
-      <PageHeader section="Leviers d'optimisation" page={6} />
-      <View style={interiorBase.content}>
+    <Page size="A4" style={s.page}>
+      <Chrome section={r.comptePistes} num={num} prenom={r.prenom} date={r.date} />
+      <View style={[s.body, { paddingTop: 26 }]}>
+        <Text style={s.titrePage}>{`${r.comptePistes} ${effort ? 'pour améliorer votre projet' : 'pour aller plus loin'}`}</Text>
+        <Text style={s.chapo}>
+          {effort
+            ? `Votre projet demande un effort mensuel. ${plusieurs ? 'Ces pistes peuvent' : 'Cette piste peut'} le réduire : à vérifier sur votre cas.`
+            : `Votre projet tient déjà la route. ${plusieurs ? 'Ces pistes peuvent' : 'Cette piste peut'} encore l'améliorer : à vérifier sur votre cas.`}
+        </Text>
 
-        <SecLabel>3 leviers personnalisés pour votre projet</SecLabel>
-
-        <View style={[s.intro, { backgroundColor: vc.bg, borderLeftColor: vc.border, color: vc.text }]}>
-          <Text>{introText}</Text>
-        </View>
-
-        {leviers.map((lev, i) => (
-          <View key={i} style={s.card}>
-            <View style={[s.cardTop, { backgroundColor: LEVIER_BG[i] }]}>
-              <View style={[s.badge, { backgroundColor: LEVIER_BORDER[i] }]}>
-                <Text style={s.badgeNum}>{i + 1}</Text>
-              </View>
-              <Text style={[s.cardTitle, { color: LEVIER_TEXT[i] }]}>{lev.titre}</Text>
+        {r.pistes.map((piste, i) => (
+          <View
+            key={i}
+            style={{ flexDirection: 'row', paddingTop: 16, paddingBottom: 16, borderTopWidth: 0.5, borderTopColor: C.rule, borderTopStyle: 'solid' }}
+            wrap={false}
+          >
+            <View style={{ width: 78 }}>
+              <View style={{ width: 18, height: 1.5, backgroundColor: C.orBarre, marginBottom: 7, marginTop: 5 }} />
+              <Text style={{ fontSize: 7, fontWeight: 700, letterSpacing: 1.4, color: C.orEncre, textTransform: 'uppercase' }}>{`Piste ${i + 1}`}</Text>
             </View>
-            <View style={s.cardBody}>
-              <Text style={s.cardDesc}>{lev.desc}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 12.5, fontWeight: 700, color: C.navy, marginBottom: 6 }}>{piste.titre}</Text>
+              <Text style={s.texte}>{piste.texte}</Text>
             </View>
           </View>
         ))}
-
-        <Encart>
-          <Text style={encart.texte}>{DIAG_LEVIERS}</Text>
-        </Encart>
-
-        <View style={s.cta}>
-          <View style={s.ctaLeft}>
-            <Text style={s.ctaTitle}>Vous souhaitez explorer ces leviers avec un expert ?</Text>
-            <Text style={s.ctaSub}>
-              Capsul vous accompagne de la recherche du bien jusqu'à la mise en location.
-              Un échange de 30 min suffit pour analyser votre situation et définir la
-              meilleure stratégie.
-            </Text>
-          </View>
-          <Link src="https://calendly.com/lucasulmann/15min?utm_source=Site+Web&utm_medium=Simulateur&utm_campaign=Simulateur+web&utm_id=Site+Web" style={s.ctaBtn}>
-            <Text style={s.ctaBtnText}>Reserver un entretien &gt;</Text>
-            <Text style={s.ctaBtnSub}>capsul-france.com</Text>
-          </Link>
-        </View>
-
+        <Mention style={{ marginTop: 6 }}>{DIAG_LEVIERS}</Mention>
       </View>
-      <PageFooter p={p} />
+
+      <View style={{ marginTop: 30, marginLeft: ML, marginRight: MR, position: 'relative', borderRadius: 4, overflow: 'hidden' }} wrap={false}>
+        <PdfBackground variant="bande" />
+        <View style={{ paddingTop: 24, paddingBottom: 24, paddingLeft: 24, paddingRight: 24 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Image src={CONSEILLER.portrait} style={{ width: 60, height: 60, borderRadius: 30, objectFit: 'cover', marginRight: 16 }} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 15, fontWeight: 900, color: C.white, marginBottom: 5 }}>
+                {`${plusieurs ? 'Ces pistes se chiffrent' : 'Cette piste se chiffre'} en 15 minutes`}
+              </Text>
+              <Text style={{ fontSize: 9, color: C.bleu, lineHeight: 1.5 }}>{`Avec ${CONSEILLER.nom}, dirigeant de Capsul. Gratuit et sans engagement.`}</Text>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', marginTop: 18, marginBottom: 18 }}>
+            {PROMESSES.map((t, i) => (
+              <View key={t} style={{ flex: 1, flexDirection: 'row', paddingRight: i < PROMESSES.length - 1 ? 14 : 0 }}>
+                <View style={{ marginTop: 1.5, marginRight: 6 }}>
+                  <Coche />
+                </View>
+                <Text style={{ flex: 1, fontSize: 8.5, color: C.white, lineHeight: 1.45 }}>{t}</Text>
+              </View>
+            ))}
+          </View>
+          <View style={{ width: 230 }}>
+            <Bouton href={CALENDLY_RAPPORT} texte="Réserver mon échange de 15 minutes" petit />
+          </View>
+        </View>
+      </View>
     </Page>
-  );
+  )
 }

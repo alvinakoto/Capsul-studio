@@ -1,88 +1,107 @@
-import React from 'react';
-import { Svg, Defs, LinearGradient, Stop, Rect } from '@react-pdf/renderer';
+import { StyleSheet } from '@react-pdf/renderer'
+import { colors, sizes } from '@/lib/pdf/common/styles'
 
-export const COLORS = {
-  bleuFonce: '#16314E',
-  bleuVif: '#2563EB',
-  accent: '#e6b64c',
-  vert: '#4ADE80',
-  rouge: '#F87171',
-  blanc: '#FFFFFF',
-  blanc60: 'rgba(255,255,255,0.6)',
-  blanc15: 'rgba(255,255,255,0.15)',
-  blanc10: 'rgba(255,255,255,0.10)',
-  blanc65: 'rgba(255,255,255,0.65)',
-  blanc55: 'rgba(255,255,255,0.55)',
-  blanc85: 'rgba(255,255,255,0.85)',
-  // Équivalents solides pour les BORDERS uniquement : react-pdf/poppler
-  // rendent mal les couleurs de bordure avec alpha (testé : ça sort en
-  // vert vif au lieu du blanc translucide attendu). Les BACKGROUNDS en
-  // rgba restent OK, seul borderColor doit utiliser ces valeurs solides.
-  blanc15Border: '#395068', // blanc15 mélangé sur bleuFonce
-  accentBorder: '#645737', // accent à 35% mélangé sur bleuFonce
-};
-
-/** Couleurs par niveau de verdict — reprend les classes CSS .positif / .neutre / etc. */
-export const VERDICT_COLORS: Record<
-  string,
-  { bg: string; text: string; border: string; value: string }
-> = {
-  positif: { bg: '#F0FDF4', text: '#166534', border: '#22C55E', value: '#16A34A' },
-  neutre: { bg: '#FFFBEB', text: '#92400E', border: '#EAB308', value: '#D97706' },
-  negatif_modere: { bg: '#FFF7ED', text: '#9A3412', border: '#F97316', value: '#EA580C' },
-  negatif_fort: { bg: '#FEF2F2', text: '#991B1B', border: '#EF4444', value: '#DC2626' },
-};
-
-export const VERDICT_ICON: Record<string, string> = {
-  // Volontairement vide : les anciens glyphes (✓ ~ ! !!) sont des dingbats
-  // qui ne s'affichent pas de façon fiable avec les polices PDF standard.
-  // La bordure colorée + le texte suffisent à distinguer le niveau.
-};
-
-export const ECART_COLORS: Record<string, { bg: string; text: string }> = {
-  superieur: { bg: '#DCFCE7', text: '#15803D' },
-  egal: { bg: '#f6f4f1', text: '#7a7872' },
-  inferieur: { bg: '#FEE2E2', text: '#B91C1C' },
-};
-
-/**
- * Remplace les `background: linear-gradient(...)` du CSS d'origine.
- * À placer en 1er enfant d'un container `position: relative`, avec le
- * reste du contenu après (rendu par-dessus, comme en CSS/HTML).
- */
-export function GradientRect({
-  from,
-  to,
-  angle = 90,
-  width,
-  height,
-  borderRadius = 0,
-}: {
-  from: string;
-  to: string;
-  angle?: number;
-  width: number;
-  height: number;
-  borderRadius?: number;
-}) {
-  const id = `grad-${from.replace('#', '')}-${to.replace('#', '')}`;
-  // Approximation simple : dégradé horizontal (x1,y1)->(x2,y2) selon l'angle.
-  const rad = (angle * Math.PI) / 180;
-  const x2 = 50 + 50 * Math.cos(rad);
-  const y2 = 50 - 50 * Math.sin(rad);
-  return (
-    <Svg
-      width={width}
-      height={height}
-      style={{ position: 'absolute', top: 0, left: 0 }}
-    >
-      <Defs>
-        <LinearGradient id={id} x1="0%" y1="100%" x2={`${x2}%`} y2={`${y2}%`}>
-          <Stop offset="0%" stopColor={from} />
-          <Stop offset="100%" stopColor={to} />
-        </LinearGradient>
-      </Defs>
-      <Rect x={0} y={0} width={width} height={height} fill={`url(#${id})`} rx={borderRadius} />
-    </Svg>
-  );
+// ─── Palette du rapport ───────────────────────────────────────────────────────
+// Celle de la fiche commerciale (common/styles), plus les teintes propres au rapport.
+// Contraste : l'or clair (`gold`) ne s'écrit que sur fond navy. Sur fond clair,
+// `orBarre` pour les barres et filets (3:1 sur blanc) et `orEncre` pour le texte
+// (5:1 sur blanc, 4,6:1 sur papier). Le cash-flow est le seul chiffre en or, comme
+// dans la fiche ; le rouge ne marque qu'un montant négatif, jamais un aplat.
+export const C = {
+  ...colors,
+  nuit: '#0e2338',      // bandeau de chiffres de la couverture (= fiche)
+  orBarre: '#b8892a',
+  orEncre: '#8a6a1f',
+  taupe: '#948a78',     // barres secondaires (3,4:1 sur blanc)
+  pierre: '#d3cbbd',    // filets décoratifs
+  bleu: '#b6cbe0',      // texte secondaire sur navy (= fiche)
+  bleuClair: '#cddcea',
+  bleuSombre: '#7a9abd',
+  trait: '#2a4a6a',     // filets sur navy (= fiche)
 }
+
+// ─── Mesures (points) ─────────────────────────────────────────────────────────
+export const W = sizes.pageW
+export const H = sizes.pageH
+export const ML = 42          // marge gauche : barre or + 40
+export const MR = 40
+export const CW = W - ML - MR // largeur utile : 513
+
+export const s = StyleSheet.create({
+  page: {
+    fontFamily: 'Montserrat',
+    fontSize: 9.5,
+    color: C.ink,
+    backgroundColor: C.white,
+    paddingTop: 38,
+    paddingBottom: 34,
+  },
+  accentBar: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 2, backgroundColor: C.gold },
+  header: {
+    position: 'absolute', top: 0, left: 0, right: 0, height: 38, paddingLeft: ML, paddingRight: MR,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    borderBottomWidth: 0.5, borderBottomColor: C.rule, borderBottomStyle: 'solid',
+  },
+  headerLogo: { fontSize: 7, fontWeight: 700, letterSpacing: 2.2, color: C.navy },
+  headerRight: { flexDirection: 'row', alignItems: 'center' },
+  headerSection: { fontSize: 6.5, fontWeight: 500, letterSpacing: 1.5, color: C.muted, textTransform: 'uppercase', marginRight: 12 },
+  headerNum: { fontSize: 6.5, fontWeight: 700, color: C.navy, letterSpacing: 0.8 },
+  footer: {
+    position: 'absolute', bottom: 0, left: 0, right: 0, height: 30, paddingLeft: ML, paddingRight: MR,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    borderTopWidth: 0.5, borderTopColor: C.rule, borderTopStyle: 'solid',
+  },
+  footerL: { fontSize: 6.5, fontWeight: 400, color: C.muted },
+  footerR: { fontSize: 6.5, fontWeight: 700, color: C.navy, letterSpacing: 1.5 },
+
+  body: { paddingLeft: ML, paddingRight: MR },
+  bas: { paddingLeft: ML, paddingRight: MR, marginTop: 'auto', paddingBottom: 16 },
+  rubrique: {
+    fontSize: 7, fontWeight: 700, letterSpacing: 1.5, color: C.navy, textTransform: 'uppercase',
+    paddingBottom: 6, borderBottomWidth: 1.2, borderBottomColor: C.navy, borderBottomStyle: 'solid', marginBottom: 10,
+  },
+  titrePage: { fontSize: 21, fontWeight: 900, color: C.navy, letterSpacing: -0.4, lineHeight: 1.15, marginBottom: 6 },
+  chapo: { fontSize: 9.5, color: C.muted, lineHeight: 1.5, marginBottom: 18 },
+  texte: { fontSize: 9.5, color: C.ink, lineHeight: 1.55 },
+  fort: { fontWeight: 700, color: C.navy },
+  petit: { fontSize: 7.5, color: C.muted, lineHeight: 1.45 },
+  etiquette: { fontSize: 7, fontWeight: 700, letterSpacing: 1.3, color: C.muted, textTransform: 'uppercase', marginBottom: 6 },
+
+  // Bandeau navy texturé (hero de page)
+  band: { position: 'relative', paddingTop: 24, paddingBottom: 24, paddingLeft: ML, paddingRight: MR },
+  bandEyebrow: { fontSize: 7, fontWeight: 700, letterSpacing: 1.6, color: C.bleu, textTransform: 'uppercase', marginBottom: 8 },
+  bandTitre: { fontSize: 15, fontWeight: 700, letterSpacing: 0.6, color: C.white, textTransform: 'uppercase', marginBottom: 18 },
+  kpiRow: { flexDirection: 'row' },
+  kpi: { flex: 1, paddingRight: 12 },
+  kpiLabel: { fontSize: 7, fontWeight: 700, letterSpacing: 1.3, color: C.bleu, textTransform: 'uppercase', marginBottom: 8 },
+  kpiValue: { fontWeight: 900, color: C.white, letterSpacing: -0.8, lineHeight: 1.05 },
+  kpiUnit: { fontWeight: 400, color: C.bleu },
+  kpiNote: { fontSize: 7.5, color: C.bleu, marginTop: 5 },
+
+  // Lignes de tableau (comme les flux de la fiche)
+  ligne: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    paddingTop: 6.5, paddingBottom: 6.5, borderBottomWidth: 0.5, borderBottomColor: C.rule, borderBottomStyle: 'solid',
+  },
+  ligneTotal: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    paddingTop: 8, paddingBottom: 4, borderTopWidth: 1.2, borderTopColor: C.navy, borderTopStyle: 'solid',
+  },
+  ligneLabel: { fontSize: 9, color: C.ink },
+  ligneSous: { fontSize: 7, color: C.muted, marginTop: 1 },
+  ligneValeur: { fontSize: 9, fontWeight: 700, color: C.navy },
+  totalLabel: { fontSize: 10.5, fontWeight: 700, color: C.navy },
+  totalValeur: { fontSize: 11, fontWeight: 900, color: C.navy },
+
+  // Tableaux à colonnes (échéancier, projection)
+  thRow: { flexDirection: 'row', paddingBottom: 5, borderBottomWidth: 0.5, borderBottomColor: C.rule, borderBottomStyle: 'solid' },
+  th: { fontSize: 7, fontWeight: 700, letterSpacing: 0.8, color: C.muted, textTransform: 'uppercase' },
+  tdRow: { flexDirection: 'row', paddingTop: 5, paddingBottom: 5, borderBottomWidth: 0.5, borderBottomColor: C.rule, borderBottomStyle: 'solid' },
+  td: { fontSize: 8.5, color: C.ink },
+  tdFort: { fontSize: 8.5, fontWeight: 700, color: C.navy },
+
+  // Encadré papier à deux volets (loyer d'équilibre, bilan de fin de crédit)
+  encadre: { flexDirection: 'row', backgroundColor: C.paper, paddingTop: 16, paddingBottom: 16, paddingLeft: 20, paddingRight: 20 },
+  encadreGauche: { paddingRight: 16, borderRightWidth: 0.5, borderRightColor: C.pierre, borderRightStyle: 'solid' },
+  encadreChiffre: { fontWeight: 900, color: C.navy, letterSpacing: -0.6 },
+})

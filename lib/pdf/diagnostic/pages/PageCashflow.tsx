@@ -1,188 +1,77 @@
-import React from 'react';
-import { Page, View, Text, StyleSheet } from '@react-pdf/renderer';
-import { DiagnosticPayload } from '../types';
-import { fmtInt } from '../format';
-import { getDepensesAnnuelles, getTaxeMois, getAssuranceMois, getVacanceEuros } from '../calculations';
-import { VERDICT_COLORS } from '../styles';
-import { Encart, encart } from '../../common/Encart';
-import { DIAG_IMPOT } from '../../common/mentions';
-import {
-  C, interiorBase, dS,
-  PageHeader, PageFooter, SecLabel,
-} from './PageChrome';
+import React from 'react'
+import { Page, View, Text } from '@react-pdf/renderer'
+import { DIAG_IMPOT } from '@/lib/pdf/common/mentions'
+import { C, s } from '../styles'
+import { Chrome, Ligne, Mention, Phrase, Total, bloc } from '../composants'
+import { Cascade } from '../graphiques'
+import { eur, eurSigne } from '../format'
+import type { Rapport } from '../rapport'
 
-const s = StyleSheet.create({
-  columns: { flexDirection: 'row', gap: 12 },
-  col: { flex: 1 },
+// « Chaque mois » : du loyer au cash-flow, puis le loyer d'équilibre comme repère.
 
-  colHead: {
-    paddingTop: 8, paddingBottom: 8, paddingLeft: 12, paddingRight: 12,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-  },
-  colHeadLabel: { fontSize: 6, fontWeight: 700, letterSpacing: 1.2, textTransform: 'uppercase' },
-  colHeadAmount: { fontSize: 11, fontWeight: 700 },
-
-  colBody: { borderWidth: 1, borderColor: C.rule, borderTopWidth: 0 },
-  item: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingTop: 7, paddingBottom: 7, paddingLeft: 10, paddingRight: 10,
-    borderBottom: `0.5pt solid ${C.rule}`,
-  },
-  itemAlt: { backgroundColor: C.paper },
-  itemLabel: { fontSize: 8, color: C.ink, fontWeight: 300 },
-  itemNote: { fontSize: 6.5, color: C.muted, fontWeight: 300, marginTop: 1 },
-  itemValue: { fontSize: 9, fontWeight: 700, color: C.navy },
-
-  colFoot: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingTop: 8, paddingBottom: 8, paddingLeft: 10, paddingRight: 10,
-    borderTopWidth: 1,
-  },
-  colFootLabel: { fontSize: 7.5, fontWeight: 700 },
-  colFootValue: { fontSize: 10, fontWeight: 700 },
-
-  // Résultat net
-  resultBox: {
-    paddingTop: 14, paddingBottom: 14, paddingLeft: 18, paddingRight: 18,
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    borderLeftWidth: 3,
-  },
-  resultLabel: { fontSize: 6, fontWeight: 700, letterSpacing: 1.2, textTransform: 'uppercase', marginBottom: 5 },
-  resultFormula: { fontSize: 7.5, color: C.muted, fontWeight: 300, marginBottom: 4 },
-  resultValue: { fontSize: 28, fontWeight: 700 },
-  resultAnnualLabel: { fontSize: 6, color: C.muted, fontWeight: 300, textAlign: 'right', marginBottom: 3 },
-  resultAnnualValue: { fontSize: 14, fontWeight: 700, color: C.navy, textAlign: 'right' },
-});
-
-export function PageCashflow({ p }: { p: DiagnosticPayload }) {
-  const vacanceEuros = getVacanceEuros(p);
-  const taxeMois = getTaxeMois(p);
-  const assuranceMois = getAssuranceMois(p);
-  const depensesAnnuelles = getDepensesAnnuelles(p);
-  const vc = VERDICT_COLORS[p.verdictNiveau] ?? VERDICT_COLORS.neutre;
-  const cfPos = p.cashFlowMensuel >= 0;
+export function PageCashflow({ r, num }: { r: Rapport; num: number }) {
+  const { p } = r
+  const cf = r.cashFlow
+  const marge = p.loyerMensuel - r.loyerEquilibre
 
   return (
-    <Page size="A4" style={interiorBase.page}>
-      <PageHeader section="Analyse cash-flow" page={4} />
-      <View style={interiorBase.content}>
+    <Page size="A4" style={s.page}>
+      <Chrome section="Chaque mois" num={num} prenom={r.prenom} date={r.date} />
+      <View style={[s.body, { paddingTop: 26 }]}>
+        <Text style={s.titrePage}>Où va votre loyer, chaque mois</Text>
+        <Text style={s.chapo}>Du loyer encaissé au cash-flow : chaque ligne de votre simulation, ramenée au mois.</Text>
+        <Cascade marches={r.cascade} />
 
-        <SecLabel>Recettes et dépenses mensuelles</SecLabel>
-
-        <View style={s.columns}>
-          {/* RECETTES */}
-          <View style={s.col}>
-            <View style={[s.colHead, { backgroundColor: '#d1fae5' }]}>
-              <Text style={[s.colHeadLabel, { color: C.green }]}>Recettes</Text>
-              <Text style={[s.colHeadAmount, { color: C.green }]}>+ {fmtInt(p.recettesMensuelles)} €</Text>
-            </View>
-            <View style={s.colBody}>
-              <View style={s.item}>
-                <Text style={s.itemLabel}>Loyer mensuel brut</Text>
-                <Text style={s.itemValue}>{fmtInt(p.loyerMensuel)} €</Text>
-              </View>
-              <View style={[s.item, s.itemAlt]}>
-                <View>
-                  <Text style={s.itemLabel}>Vacance locative</Text>
-                  <Text style={s.itemNote}>5 % du loyer annuel estimé</Text>
-                </View>
-                <Text style={[s.itemValue, { color: C.red }]}>- {fmtInt(vacanceEuros)} €</Text>
-              </View>
-            </View>
-            <View style={[s.colFoot, { backgroundColor: '#f0fdf4', borderTopColor: '#bbf7d0' }]}>
-              <Text style={[s.colFootLabel, { color: C.green }]}>Loyer net mensuel</Text>
-              <Text style={[s.colFootValue, { color: C.green }]}>{fmtInt(p.recettesMensuelles)} €</Text>
-            </View>
-          </View>
-
-          {/* DÉPENSES */}
-          <View style={s.col}>
-            <View style={[s.colHead, { backgroundColor: '#fee2e2' }]}>
-              <Text style={[s.colHeadLabel, { color: C.red }]}>Dépenses</Text>
-              <Text style={[s.colHeadAmount, { color: C.red }]}>- {fmtInt(p.depensesMensuelles)} €</Text>
-            </View>
-            <View style={s.colBody}>
-              <View style={s.item}>
-                <View>
-                  <Text style={s.itemLabel}>Mensualité crédit</Text>
-                  <Text style={s.itemNote}>capital + intérêts + assurance</Text>
-                </View>
-                <Text style={[s.itemValue, { color: C.red }]}>{fmtInt(p.mensualiteTotale)} €</Text>
-              </View>
-              <View style={[s.item, s.itemAlt]}>
-                <View>
-                  <Text style={s.itemLabel}>Charges copropriété</Text>
-                  <Text style={s.itemNote}>part propriétaire</Text>
-                </View>
-                <Text style={[s.itemValue, { color: C.red }]}>{fmtInt(p.chargesCoproMensuelles)} €</Text>
-              </View>
-              <View style={s.item}>
-                <View>
-                  <Text style={s.itemLabel}>Taxe foncière</Text>
-                  <Text style={s.itemNote}>{fmtInt(p.taxeFonciere)} € / 12 mois</Text>
-                </View>
-                <Text style={[s.itemValue, { color: C.red }]}>{fmtInt(taxeMois)} €</Text>
-              </View>
-              <View style={[s.item, s.itemAlt]}>
-                <View>
-                  <Text style={s.itemLabel}>Assurance PNO</Text>
-                  <Text style={s.itemNote}>propriétaire non occupant</Text>
-                </View>
-                <Text style={[s.itemValue, { color: C.red }]}>{fmtInt(assuranceMois)} €</Text>
-              </View>
-            </View>
-            <View style={[s.colFoot, { backgroundColor: '#fff1f2', borderTopColor: '#fecdd3' }]}>
-              <Text style={[s.colFootLabel, { color: C.red }]}>Total dépenses</Text>
-              <Text style={[s.colFootValue, { color: C.red }]}>{fmtInt(p.depensesMensuelles)} €</Text>
-            </View>
-          </View>
+        <View style={{ marginTop: 26 }}>
+          <Text style={s.rubrique}>Le détail</Text>
+          {r.cascade
+            .filter((m) => m.type !== 'resultat')
+            .map((m) => (
+              <Ligne
+                key={m.libelle}
+                label={m.type === 'depart' ? 'Loyer mensuel' : m.libelle}
+                sous={m.detail}
+                valeur={m.type === 'depart' ? eur(m.montant) : eurSigne(m.montant)}
+              />
+            ))}
+          <Total label="Cash-flow mensuel" valeur={eurSigne(cf)} couleur={cf < 0 ? C.negRed : C.navy} />
+          <Phrase style={[s.petit, { fontSize: 8.5 }]} morceaux={['Soit', bloc(eurSigne(Math.round(p.cashFlowAnnuel)), { fontWeight: 700, color: C.ink }), 'sur un an.']} />
         </View>
 
-        <SecLabel>Résultat mensuel net</SecLabel>
-
-        <View style={[s.resultBox, { backgroundColor: vc.bg, borderLeftColor: vc.border }]}>
-          <View>
-            <Text style={[s.resultLabel, { color: vc.text }]}>Cash-flow mensuel net</Text>
-            <Text style={[s.resultFormula, { color: vc.text }]}>
-              {fmtInt(p.recettesMensuelles)} € recettes − {fmtInt(p.depensesMensuelles)} € dépenses
-            </Text>
-            <Text style={[s.resultValue, { color: cfPos ? C.green : C.red }]}>
-              {fmtInt(p.cashFlowMensuel)} €
-            </Text>
+        <View style={[s.encadre, { alignItems: 'center', marginTop: 24 }]} wrap={false}>
+          <View style={[s.encadreGauche, { width: 150 }]}>
+            <Text style={s.etiquette}>{"Loyer d'équilibre"}</Text>
+            <Text style={[s.encadreChiffre, { fontSize: 22 }]}>{eur(r.loyerEquilibre)}</Text>
           </View>
-          <View>
-            <Text style={s.resultAnnualLabel}>Sur 12 mois</Text>
-            <Text style={s.resultAnnualValue}>{fmtInt(p.cashFlowAnnuel)} €/an</Text>
-          </View>
-        </View>
-
-        <SecLabel>Bilan annuel</SecLabel>
-
-        <View style={dS.introRow}>
-          <View style={dS.introCell}>
-            <Text style={[dS.introLabel, { color: C.green }]}>Recettes annuelles</Text>
-            <Text style={[dS.introValue, { color: C.green }]}>{fmtInt(p.loyerAnnuelNet)} €</Text>
-          </View>
-          <View style={dS.introCell}>
-            <Text style={[dS.introLabel, { color: C.red }]}>Dépenses annuelles</Text>
-            <Text style={[dS.introValue, { color: C.red }]}>{fmtInt(depensesAnnuelles)} €</Text>
-          </View>
-          <View style={dS.introCellLast}>
-            <Text style={dS.introLabel}>Cash-flow annuel net</Text>
-            <Text style={[dS.introValue, { color: cfPos ? C.green : C.red }]}>
-              {fmtInt(p.cashFlowAnnuel)} €
-            </Text>
+          <View style={{ flex: 1, paddingLeft: 18 }}>
+            {cf < 0 ? (
+              <Phrase
+                style={[s.texte, { fontSize: 9 }]}
+                morceaux={[
+                  "C'est le loyer à partir duquel votre projet s'autofinance, avec les mêmes charges et le même crédit :",
+                  'soit', bloc(eur(r.loyerEquilibre - p.loyerMensuel)), 'de plus que le loyer de votre simulation.',
+                ]}
+              />
+            ) : marge > 0 ? (
+              <Phrase
+                style={[s.texte, { fontSize: 9 }]}
+                morceaux={[
+                  'Votre loyer peut descendre jusqu’à ce niveau avant que le projet ne vous coûte chaque mois : une marge de',
+                  bloc(eur(marge)), 'par mois.',
+                ]}
+              />
+            ) : (
+              <Text style={[s.texte, { fontSize: 9 }]}>
+                Votre loyer couvre tout juste vos dépenses : la moindre baisse ferait passer le cash-flow en négatif.
+              </Text>
+            )}
           </View>
         </View>
-
-        {/* Remplace une note fiscale chiffrée (micro-BIC, LMNP réel, « 10 à 30 % »,
-            « optimisations fiscales adaptées à votre profil ») : fiscalité hors périmètre */}
-        <Encart titre="À savoir">
-          <Text style={encart.texte}>{DIAG_IMPOT}</Text>
-        </Encart>
-
       </View>
-      <PageFooter p={p} />
+
+      <View style={s.bas}>
+        <Mention>{DIAG_IMPOT}</Mention>
+      </View>
     </Page>
-  );
+  )
 }

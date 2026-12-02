@@ -106,3 +106,16 @@ export const DIAG_IMPOT =
   "Ce cash-flow est calculé avant impôt. L'imposition des loyers dépend de votre situation personnelle et n'est pas prise en compte."
 export const DIAG_EVOLUTIONS_PASSEES =
   "Les évolutions passées ne préjugent pas des évolutions futures ; la valeur d'un bien peut aussi baisser."
+
+/** Projection « Dans le temps » du diagnostic (suivie de DIAG_EVOLUTIONS_PASSEES). */
+export const DIAG_PROJECTION =
+  'Projection indicative : loyers et charges constants, sans revalorisation du bien, avant impôt et hors frais de revente.'
+
+/** Sources de la page « La ville » du diagnostic (texte de l'ancienne page Marché). */
+export const DIAG_SOURCES_MARCHE =
+  "Sources : données issues des observations terrain de Capsul, complétées par MeilleursAgents, SeLoger, Orpi et les statistiques DVF (mise à jour avril 2026). " +
+  "Ces chiffres sont indicatifs et peuvent varier selon le quartier, l'état du bien et la période de transaction. Ils ne constituent pas un conseil d'investissement."
+
+/** Dernière page du diagnostic : identification de Capsul (adresse de contact du site). */
+export const MENTIONS_LEGALES_DIAGNOSTIC =
+  'Capsul France · SIRET 881 554 679 00053 · 33 rue Libergier, 51100 Reims · www.capsul-france.com · contact@capsul-france.com · 09 78 81 03 30'

@@ -15,6 +15,12 @@ const nextConfig: NextConfig = {
       { protocol: 'https', hostname: 'atgedsxwrbatrntupuwe.supabase.co', pathname: '/storage/v1/object/public/villes/**' },
     ],
   },
+  // Rapport du simulateur : photos allégées lues sur le disque au moment du rendu
+  // (nom de fichier calculé, que le traçage automatique ne voit pas toujours). Les
+  // polices et les fonds navy, chemins écrits en dur, sont déjà tracés.
+  outputFileTracingIncludes: {
+    '/api/diagnostic-pdf': ['./public/rapport/**/*'],
+  },
 };
 
 export default nextConfig;

@@ -1,220 +1,131 @@
-import React from 'react';
-import { Page, View, Text, Image, StyleSheet } from '@react-pdf/renderer';
-import path from 'path';
-import { DiagnosticPayload } from '../types';
-import { fmtPct, fmtInt } from '../format';
-import { COLORS } from '../styles';
-import { PdfBackground } from '../../common/background';
-import { Encart, encart } from '../../common/Encart';
-import { DIAG_AUTOMATIQUE } from '../../common/mentions';
+import React from 'react'
+import { Page, View, Text, Image, StyleSheet } from '@react-pdf/renderer'
+import { PdfBackground } from '@/lib/pdf/common/background'
+import { NOTE_ESTIMATION } from '@/lib/pdf/common/mentions'
+import { C, H, s } from '../styles'
+import { tailleChiffre } from '../composants'
+import { eur, fmtInt, fmtPct } from '../format'
+import type { Rapport } from '../rapport'
 
-const LOGO_PATH = path.join(process.cwd(), 'public', 'logo-capsul-pdf.jpg');
+// Même composition que la couverture de la fiche commerciale : colonne navy à
+// gauche, photo de la ville à droite, bandeau de trois chiffres sur un quart de page.
 
-// ⚠️ INTÉGRATION : remplace 'Helvetica' / 'Helvetica-Bold' par 'Montserrat'
-// une fois la police enregistrée (cf. registration déjà faite pour le PDF
-// commercial dans le repo — réutilise-la, ne duplique pas le Font.register).
+const LARGEUR_TITRE = 180 // colonne gauche (40 % de l'A4) moins ses marges
+const CHASSE = 0.64       // chasse moyenne de Montserrat Black, en em
+const TAILLE_MAX = 28     // au-delà, « Votre projet » ne tient plus sur une ligne (vérifié au rendu)
 
-const s = StyleSheet.create({
-  page: {
-    backgroundColor: COLORS.bleuFonce,
-    color: COLORS.blanc,
-    padding: 0,
-    fontFamily: 'Montserrat',
+const cv = StyleSheet.create({
+  page: { fontFamily: 'Montserrat', backgroundColor: C.navy, flexDirection: 'column' },
+  corps: { flex: 1, flexDirection: 'row' },
+  gauche: { width: '40%', paddingLeft: 36, paddingRight: 22, paddingTop: 44, paddingBottom: 40, flexDirection: 'column' },
+  wordmark: { fontSize: 8, fontWeight: 700, letterSpacing: 3, color: C.gold, marginBottom: 'auto' },
+  overline: { width: 24, height: 1.5, backgroundColor: C.gold, marginBottom: 14, opacity: 0.8 },
+  eyebrow: { fontSize: 6.5, fontWeight: 700, letterSpacing: 1.8, color: C.bleu, marginBottom: 10, textTransform: 'uppercase' },
+  titre: { fontWeight: 900, lineHeight: 1.02, letterSpacing: -0.6, color: C.white },
+  sous: { fontSize: 10, fontWeight: 500, color: C.bleuClair, lineHeight: 1.55 },
+  separateur: { width: '100%', height: 0.5, backgroundColor: C.trait, marginTop: 26, marginBottom: 14 },
+  pour: { fontSize: 7.5, fontWeight: 300, color: C.bleuSombre, lineHeight: 1.75 },
+  pourFort: { fontSize: 7.5, fontWeight: 500, color: C.bleuClair },
+  droite: { position: 'relative', flex: 1 },
+  photo: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, objectFit: 'cover' },
+  // Sans photo, même filet vertical que la fiche entre les deux colonnes
+  sep: { position: 'absolute', left: 0, top: '10%', bottom: '10%', width: 0.5, backgroundColor: C.trait },
+  bande: {
+    height: H / 4, flexDirection: 'row', alignItems: 'center', backgroundColor: C.nuit,
+    borderTopWidth: 0.5, borderTopColor: C.trait, borderTopStyle: 'solid',
   },
-  logoImg: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  metrique: {
+    flex: 1, height: '100%', paddingLeft: 26, paddingRight: 12, justifyContent: 'center',
+    borderRightWidth: 0.5, borderRightColor: C.trait, borderRightStyle: 'solid',
   },
-  decoCircle2: {
-    position: 'absolute',
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
-    bottom: 100,
-    right: 30,
-  },
-  decoLine: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 4,
-    backgroundColor: COLORS.accent,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: '36 48 0 48',
-  },
-  logoText: {
-    fontSize: 18,
-    fontFamily: 'Montserrat', fontWeight: 700,
-    color: COLORS.blanc,
-  },
-  headerRight: { fontSize: 15, color: COLORS.blanc60 },
-  hero: {
-    flexGrow: 1,
-    flexDirection: 'column',
-    justifyContent: 'center',
-    padding: '48 48 32 48',
-  },
-  tag: {
-    fontSize: 11,
-    fontFamily: 'Montserrat', fontWeight: 700,
-    letterSpacing: 0.8,
-    color: COLORS.accent,
-    backgroundColor: 'rgba(245, 158, 11, 0.15)',
-    borderWidth: 1,
-    borderColor: COLORS.accentBorder,
-    borderRadius: 20,
-    paddingVertical: 5,
-    paddingHorizontal: 14,
-    marginBottom: 22,
-    alignSelf: 'flex-start',
-  },
-  title: {
-    fontSize: 40,
-    fontFamily: 'Montserrat', fontWeight: 700,
-    lineHeight: 1.15,
-    marginBottom: 14,
-  },
-  titleAccent: { color: COLORS.accent },
-  subtitle: {
-    fontSize: 14,
-    color: COLORS.blanc60,
-    lineHeight: 1.6,
-    marginBottom: 36,
-    maxWidth: 380,
-  },
-  prospectBlock: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    padding: '16 20',
-    backgroundColor: COLORS.blanc10,
-    borderWidth: 1,
-    borderColor: COLORS.blanc15Border,
-    borderRadius: 12,
-    marginBottom: 20,
-  },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: { fontSize: 18, fontFamily: 'Montserrat', fontWeight: 700, color: COLORS.blanc },
-  prospectName: { fontSize: 16, fontFamily: 'Montserrat', fontWeight: 700 },
-  prospectMeta: { fontSize: 11, color: COLORS.blanc60, marginTop: 2 },
-  metricsRow: { flexDirection: 'row', gap: 10 },
-  metricCard: {
-    flex: 1,
-    backgroundColor: COLORS.blanc10,
-    borderWidth: 1,
-    borderColor: COLORS.blanc15Border,
-    borderRadius: 10,
-    padding: '14 16',
-  },
-  metricLabel: {
-    fontSize: 9,
-    color: COLORS.blanc60,
-    fontFamily: 'Montserrat', fontWeight: 700,
-    letterSpacing: 0.6,
-    marginBottom: 6,
-  },
-  metricValue: { fontSize: 22, fontFamily: 'Montserrat', fontWeight: 700 },
-  footer: {
-    padding: '18 48',
-    borderTopWidth: 1,
-    borderTopColor: COLORS.blanc15Border,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  footerDisclaimer: { fontSize: 9, color: COLORS.blanc60, lineHeight: 1.5, maxWidth: 380 },
-  // Mention « simulation automatique » : en encart sous les chiffres, plus en petit
-  // texte de pied de page (décembre 2026)
-  encartCouverture: { marginTop: 16, borderRadius: 4 },
-  encartTexte: { fontSize: 9, color: COLORS.blanc, lineHeight: 1.5 },
-  footerPage: {
-    fontSize: 10,
-    color: COLORS.blanc60,
-    backgroundColor: COLORS.blanc10,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-  },
-});
+  metriqueLabel: { fontSize: 8, fontWeight: 700, letterSpacing: 1.1, color: C.bleu, textTransform: 'uppercase', marginBottom: 12 },
+  metriqueNote: { fontSize: 8.5, fontWeight: 500, color: C.bleu, marginTop: 7 },
+})
 
-export function PageCouverture({ p }: { p: DiagnosticPayload }) {
-  const cfPositif = p.cashFlowMensuel >= 0;
+/**
+ * Titre « Votre projet à … » : taille calée sur la longueur du lieu pour qu'il
+ * tienne sur une ligne ; un nom trop long (Châlons-en-Champagne) passe sur deux
+ * lignes, coupé seulement après un trait d'union.
+ */
+function titre(lieu: string): { mots: string[]; taille: number } {
+  const taille = Math.max(22, Math.min(TAILLE_MAX, Math.floor(LARGEUR_TITRE / (lieu.length * CHASSE))))
+  const mots = lieu.split(' ').flatMap((mot) => mot.split(/(?<=-)/))
+  return { mots, taille }
+}
+
+export function PageCouverture({ r }: { r: Rapport }) {
+  const { p, market } = r
+  // Ville hors catalogue : ni photo (une photo de réalisation passerait pour le bien
+  // du prospect) ni ville saisie dans le titre (saisie libre : « Studio », « 75010 »…).
+  const ville = market.villeConnue && market.villeNom ? market.villeNom : null
+  const { mots, taille } = titre(ville ? `à ${ville}` : 'locatif')
+  const photo = ville ? market.villePhoto ?? null : null
+
+  const metriques = [
+    { label: 'Rentabilité brute', valeur: fmtPct(p.rentabiliteBrute), unite: '%', note: NOTE_ESTIMATION, or: false },
+    {
+      label: 'Cash-flow mensuel',
+      valeur: r.cashFlow < 0 ? `−${fmtInt(-r.cashFlow)}` : `+${fmtInt(r.cashFlow)}`,
+      unite: '€',
+      note: r.cashFlow < 0 ? "Effort d'épargne" : 'Excédent',
+      or: true,
+    },
+    r.avecCredit
+      ? { label: 'Mensualité', valeur: fmtInt(p.mensualiteTotale), unite: '€', note: 'Assurance comprise', or: false }
+      : { label: 'Rentabilité nette', valeur: fmtPct(p.rentabiliteNette), unite: '%', note: 'Achat comptant', or: false },
+  ]
+
   return (
-    <Page size="A4" style={s.page} wrap={false}>
+    <Page size="A4" style={cv.page}>
       <PdfBackground variant="cover" />
-      <View style={s.decoLine} />
-
-      <View style={s.header}>
-        <Text style={s.logoText}>Capsul</Text>
-        <Image src={LOGO_PATH} style={s.logoImg} />
-      </View>
-
-      <View style={s.hero}>
-        <Text style={s.tag}>RAPPORT PERSONNALISÉ</Text>
-        <Text style={s.title}>
-          Analyse de votre{'\n'}
-          projet <Text style={s.titleAccent}>locatif</Text>
-        </Text>
-        <Text style={s.subtitle}>
-          Simulation complète, rentabilité et recommandations sur-mesure pour
-          votre investissement immobilier.
-        </Text>
-
-        <View style={s.prospectBlock}>
-          <View style={s.avatar}>
-            <Text style={s.avatarText}>{(p.prenom || '?').slice(0, 1).toUpperCase()}</Text>
-          </View>
+      <View style={cv.corps}>
+        <View style={cv.gauche}>
+          <Text style={cv.wordmark}>CAPSUL</Text>
           <View>
-            <Text style={s.prospectName}>
-              {p.prenom}
-              {p.villeProjet && p.villeProjet !== 'Non renseignée' ? `  ·  ${p.villeProjet}` : ''}
-            </Text>
-            <Text style={s.prospectMeta}>Rapport généré le {p.dateRapport}</Text>
-          </View>
-        </View>
-
-        <View style={s.metricsRow}>
-          <View style={s.metricCard}>
-            <Text style={s.metricLabel}>RENTABILITÉ BRUTE</Text>
-            <Text style={s.metricValue}>{fmtPct(p.rentabiliteBrute)} %</Text>
-          </View>
-          <View style={s.metricCard}>
-            <Text style={s.metricLabel}>RENTABILITÉ NETTE</Text>
-            <Text style={s.metricValue}>{fmtPct(p.rentabiliteNette)} %</Text>
-          </View>
-          <View style={s.metricCard}>
-            <Text style={s.metricLabel}>CASH-FLOW MENSUEL</Text>
-            <Text style={[s.metricValue, { color: cfPositif ? COLORS.vert : COLORS.rouge }]}>
-              {fmtInt(p.cashFlowMensuel)} €
+            <View style={cv.overline} />
+            <Text style={cv.eyebrow}>Rapport de rentabilité</Text>
+            <Text style={[cv.titre, { fontSize: taille }]}>Votre projet</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 }}>
+              {mots.map((mot, i) => (
+                <Text key={i} style={[cv.titre, { fontSize: taille }]}>
+                  {mot}
+                  {i < mots.length - 1 && !mot.endsWith('-') ? ' ' : ''}
+                </Text>
+              ))}
+            </View>
+            <Text style={cv.sous}>{`Bien de ${eur(p.prixBien)}`}</Text>
+            <Text style={cv.sous}>{p.loyerMensuel > 0 ? `Loyer de ${eur(p.loyerMensuel)} par mois` : 'Loyer non renseigné'}</Text>
+            <View style={cv.separateur} />
+            <Text style={cv.pour}>
+              {'Préparé pour '}
+              <Text style={cv.pourFort}>{r.prenom}</Text>
+              {`\nSimulation du ${r.date}\nCapsul France`}
             </Text>
           </View>
         </View>
-
-        <Encart titre="À savoir" sombre style={s.encartCouverture}>
-          <Text style={[encart.texte, s.encartTexte]}>{DIAG_AUTOMATIQUE}</Text>
-        </Encart>
+        <View style={cv.droite}>
+          {photo ? <Image src={photo} style={cv.photo} /> : <View style={cv.sep} />}
+        </View>
       </View>
 
-      <View style={s.footer}>
-        <Text style={s.footerDisclaimer}>
-          Ce rapport est strictement personnel et confidentiel.
-        </Text>
-        <Text style={s.footerPage}>1 / 8</Text>
+      <View style={cv.bande}>
+        {metriques.map((m, i) => {
+          const t = tailleChiffre(m.valeur + m.unite, 32)
+          return (
+            <View
+              key={m.label}
+              style={[cv.metrique, i === 0 ? { paddingLeft: 36 } : {}, i === metriques.length - 1 ? { borderRightWidth: 0 } : {}]}
+            >
+              <Text style={cv.metriqueLabel}>{m.label}</Text>
+              <Text style={[s.kpiValue, { fontSize: t.valeur, color: m.or ? C.gold : C.white }]}>
+                {m.valeur}
+                <Text style={[s.kpiUnit, { fontSize: t.unite + 1 }]}>{` ${m.unite}`}</Text>
+              </Text>
+              <Text style={cv.metriqueNote}>{m.note}</Text>
+            </View>
+          )
+        })}
       </View>
     </Page>
-  );
+  )
 }
