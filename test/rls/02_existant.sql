@@ -5,7 +5,7 @@
 -- Fiches non rattachées à un client : privées à leur propriétaire, lisibles et modifiables par les admins.
 begin;
 set local client_min_messages = warning;
-select plan(87);
+select plan(92);
 
 -- 1. Fiches (projects)
 select tests.se_connecter('quentin');
@@ -22,6 +22,30 @@ select is(tests.executer($$delete from public.projects where id = tests.id('fich
 select matches(tests.executer($$insert into public.projects (name, city, charge_id, prix_achat)
                                 values ('Fiche pour un collègue', 'Reims', tests.uid('quentin'), 100000)$$), '^erreur 42501',
   'Eloïse ne crée pas de fiche au nom de Quentin');
+-- Upsert (insert ... on conflict) : un trigger before insert passe avant la détection du conflit. Le propriétaire
+-- de la fiche ou un admin l'enregistre ainsi, même si son dossier contient des photos ; pour tout autre appelant,
+-- le dossier reste contrôlé par b_projects_avant (dossier_occupe), même quand une fiche porte cet identifiant.
+select tests.se_connecter('quentin');
+select is(tests.executer($$insert into public.projects (id, name, city, charge_id, prix_achat, notes)
+                           values (tests.id('fiche_quentin'), '10 rue du Test', 'Reims', auth.uid(), 150000, 'upsert par Quentin')
+                           on conflict (id) do update set notes = excluded.notes$$), '1',
+  'Quentin enregistre sa fiche par un upsert, alors que son dossier contient des photos');
+select tests.se_connecter('alvin');
+select is(tests.executer($$insert into public.projects (id, name, city, charge_id, prix_achat, notes)
+                           values (tests.id('fiche_eloise'), '20 avenue de l''Essai', 'Troyes', tests.uid('eloise'), 98000, 'upsert par Alvin')
+                           on conflict (id) do update set notes = excluded.notes$$), '1',
+  'Alvin (admin) enregistre la fiche d''Eloïse par un upsert, alors que son dossier contient une photo');
+select tests.se_connecter('eloise');
+select matches(tests.executer($$insert into public.projects (id, name, city, charge_id, prix_achat, notes)
+                                values (tests.id('fiche_quentin'), 'Capture', 'Reims', auth.uid(), 1, 'par Eloïse')
+                                on conflict (id) do update set notes = excluded.notes$$), '^erreur P0001 dossier_occupe',
+  'Eloïse n''enregistre pas la fiche de Quentin par un upsert : pour elle, le dossier reste contrôlé (dossier_occupe)');
+-- Un compte inactif reçoit le refus de la RLS (42501), jamais dossier_occupe : il ne liste pas le bucket et n'apprend
+-- pas ainsi quels dossiers contiennent des photos (b_projects_avant passe avant la RLS).
+select tests.se_connecter('ancien');
+select matches(tests.executer($$insert into public.projects (id, name, city, charge_id, prix_achat)
+                                values (tests.id('fiche_quentin'), 'Sonde', 'Reims', auth.uid(), 1)$$), '^erreur 42501',
+  'Ancien (inactif) reçoit 42501, pas dossier_occupe, sous l''identifiant d''une fiche dont le dossier contient des photos');
 select tests.se_connecter('alvin');
 select is(tests.compter($$select 1 from public.projects$$), '4', 'Alvin (admin) lit les 4 fiches de l''équipe');
 select is(tests.executer($$update public.projects set notes = 'relue par Alvin' where id = tests.id('fiche_eloise')$$), '1',
@@ -209,6 +233,10 @@ select is(tests.executer($$insert into storage.objects (bucket_id, name, owner, 
   'Quentin dépose une photo de cette fiche');
 select is(tests.executer($$delete from public.projects where id = '2c000000-0000-4000-8000-000000000003'$$), '1',
   'Quentin supprime la fiche avant d''en supprimer la photo');
+select tests.se_connecter('attente');
+select matches(tests.executer($$insert into public.projects (id, name, city, charge_id, prix_achat)
+                                values ('2c000000-0000-4000-8000-000000000003', 'Sonde', 'Reims', auth.uid(), 1)$$), '^erreur 42501',
+  'Attente (inactif) reçoit 42501, pas dossier_occupe, sous l''identifiant d''un dossier orphelin qui contient une photo');
 select tests.se_connecter('eloise');
 select matches(tests.executer($$insert into public.projects (id, name, city, charge_id, prix_achat)
                                 values ('2c000000-0000-4000-8000-000000000003', 'Capture', 'Reims', auth.uid(), 1)$$),

@@ -8,7 +8,7 @@
 # d'Alvin, fiches, photos et fichiers des deux buckets), puis applique les migrations suivantes comme
 # apply_migration : rôle postgres, une transaction par migration.
 #
-# Scénarios, chacun sur sa base (<préfixe>_1 à _8) :
+# Scénarios, chacun sur sa base (<préfixe>_<numéro du scénario>) :
 #   1. Lucas a été passé admin depuis le dashboard : toutes les migrations passent ; les 7 comptes sont actifs ;
 #      chaque propriétaire lit et modifie encore ses fiches et ses photos (envoi, copie, suppression) ; un
 #      collègue n'y touche pas ; un compte créé ensuite est inactif, et la requête d'activation de l'en-tête du
@@ -23,10 +23,18 @@
 #      puis sur public.projects : le socle s'annule en la nommant, base identique.
 #   8. Une autre session tient un verrou sur storage.objects (service Storage, sauvegarde) : le socle s'annule
 #      au bout du lock_timeout de 5 s au lieu d'attendre, base identique.
+#   9. Deux sessions tiennent auth.refresh_tokens puis storage.objects, et le socle les attend l'une après
+#      l'autre : aucune attente n'atteint le lock_timeout de 5 s, mais le transaction_timeout coupe le socle au
+#      bout de 6 s au total ; base identique, et une page de l'application qui attendait derrière lui répond
+#      avant les 8 s de son statement_timeout.
+#  10. Une connexion retient le socle sur auth.users pendant qu'une page lit des fiches : la page verrouille
+#      projects puis attend public.users, que le socle tient, et le socle demande ensuite projects. L'interblocage
+#      annule la page (« deadlock detected ») et le socle passe ; la connexion aboutit, la page rechargée répond,
+#      les fiches sont inchangées, et l'en-tête du socle compte bien la page parmi les requêtes annulables.
 #
 # Usage, depuis la racine du dépôt (ou de n'importe où) :
-#   test/rls/essai_sur_existant.sh                     # bases capsul_existant_1 à _8
-#   test/rls/essai_sur_existant.sh --db capsul_moi     # bases capsul_moi_1 à _8
+#   test/rls/essai_sur_existant.sh                     # bases capsul_existant_1 à _10
+#   test/rls/essai_sur_existant.sh --db capsul_moi     # bases capsul_moi_1 à _10
 # Sortie : une ligne par constat, puis « N vérifications, M échecs » ; code de retour non nul en cas d'échec.
 # Données toutes fictives : adresses en .test@capsul-france.com, adresses et noms de fiches inventés.
 set -euo pipefail
@@ -220,6 +228,17 @@ socle_annule() {
     constat 0 "Base inchangée après l'annulation"
     diff <(printf '%s\n' "$avant") <(printf '%s\n' "$apres") | head -20 || true
   fi
+}
+
+# Attend, jusqu'à 10 s environ, qu'une requête booléenne vaille vrai ; $1 : base ; $2 : requête. Code de retour non
+# nul si elle ne devient jamais vraie.
+attendre_que() {
+  local db="$1" requete="$2"
+  for _ in $(seq 1 50); do
+    [ "$(admin -d "$db" -Atc "$requete")" = "t" ] && return 0
+    sleep 0.2
+  done
+  return 1
 }
 
 # Vérifications du scénario 1, après les migrations (pgTAP, rôle postgres, transaction annulée à la fin)
@@ -468,6 +487,191 @@ if [ "$AVANT8" = "$(etat_base "$DB8")" ]; then
   constat 1 "Base inchangée après l'annulation ($(grep -c . <<<"$AVANT8") empreintes : schéma et contenu des tables)"
 else
   constat 0 "Base inchangée après l'annulation"
+fi
+
+echo "== Scénario 9 : deux sessions tiennent deux tables l'une après l'autre, le socle s'annule au bout de 6 s au total"
+DB9="${PREFIXE}_9"
+preparer_base "$DB9" admin
+AVANT9="$(etat_base "$DB9")"
+# Service Auth puis service Storage : une transaction lit auth.refresh_tokens, une autre lit storage.objects, et
+# chacune garde son verrou. Le socle verrouille public.users dès sa section 2, puis attend la première table ; le
+# script la libère au bout de 3 s environ, sous le lock_timeout de 5 s. Le socle attend alors la seconde, qui
+# n'atteindrait le lock_timeout qu'au bout de 8 s au total : seul le transaction_timeout l'arrête à 6 s. Les
+# instants sont pris depuis le lancement du socle, pour ne pas dépendre de la lenteur de docker exec.
+docker exec -i "$CONTENEUR" psql -X -q -U supabase_auth_admin -h localhost -d "$DB9" \
+  -c "begin; select count(*) from auth.refresh_tokens; select pg_sleep(60); commit;" >/dev/null 2>&1 &
+SESSION_AUTH9=$!
+docker exec -i "$CONTENEUR" psql -X -q -U supabase_storage_admin -h localhost -d "$DB9" \
+  -c "begin; select count(*) from storage.objects; select pg_sleep(60); commit;" >/dev/null 2>&1 &
+SESSION_STORAGE9=$!
+VERROUS9=0
+for _ in $(seq 1 50); do
+  if [ "$(admin -d "$DB9" -Atc "select count(distinct l.relation) from pg_catalog.pg_locks l
+                                 where l.granted and l.pid <> pg_backend_pid()
+                                   and l.relation in ('auth.refresh_tokens'::regclass, 'storage.objects'::regclass)")" -ge 2 ]; then
+    VERROUS9=1; break
+  fi
+  sleep 0.2
+done
+constat "$VERROUS9" "Deux autres sessions tiennent auth.refresh_tokens et storage.objects"
+SORTIE_SOCLE9="$(mktemp "${TMPDIR:-/tmp}/capsul-socle9.XXXXXX")"
+SORTIE_PAGE9="$(mktemp "${TMPDIR:-/tmp}/capsul-page9.XXXXXX")"
+DEBUT9=$(date +%s)
+( if appliquer_migration "$DB9" "$SOCLE" >"$SORTIE_SOCLE9" 2>&1; then echo "socle passé" >>"$SORTIE_SOCLE9"; fi ) &
+SOCLE9=$!
+sleep 0.5
+# Une page de l'application pendant ce temps : session comme celle de PostgREST, compte de Quentin, statement_timeout
+# de 8 s (celui du rôle authenticated). Elle lit users, que le socle verrouille.
+docker exec -i "$CONTENEUR" psql -X -q -At -U authenticator -h localhost -d "$DB9" \
+  -c "begin" \
+  -c "select set_config('role', 'authenticated', true), set_config('request.jwt.claims', '{\"sub\":\"3a000000-0000-4000-8000-000000000004\",\"role\":\"authenticated\"}', true)" \
+  -c "set local statement_timeout = '8s'" \
+  -c "select full_name from public.users where id = '3a000000-0000-4000-8000-000000000004'" \
+  -c "commit" >"$SORTIE_PAGE9" 2>&1 &
+PAGE9=$!
+sleep 2.5
+# Le service Auth termine sa transaction : le socle obtient auth.refresh_tokens et attend storage.objects.
+admin -d "$DB9" -c "select pg_catalog.pg_terminate_backend(pid) from pg_catalog.pg_stat_activity
+                     where datname = '$DB9' and usename = 'supabase_auth_admin' and query like '%pg_sleep(60)%';" >/dev/null
+wait "$SOCLE9" 2>/dev/null || true
+DUREE9=$(( $(date +%s) - DEBUT9 ))
+wait "$PAGE9" 2>/dev/null || true
+if grep -qF "terminating connection due to transaction timeout" "$SORTIE_SOCLE9"; then
+  constat 1 "Le socle s'annule avec le message : « terminating connection due to transaction timeout »"
+else
+  constat 0 "Le socle s'annule avec le message attendu « terminating connection due to transaction timeout »"
+  head -5 "$SORTIE_SOCLE9"
+fi
+if [ "$DUREE9" -le 7 ]; then
+  constat 1 "Le socle ne retient pas ses verrous au-delà du transaction_timeout de 6 s (${DUREE9} s)"
+else
+  constat 0 "Le socle ne retient pas ses verrous au-delà du transaction_timeout de 6 s (${DUREE9} s)"
+fi
+if grep -qx "Quentin TEST" "$SORTIE_PAGE9"; then
+  constat 1 "La page qui attendait derrière le socle répond avant son statement_timeout de 8 s"
+else
+  constat 0 "La page qui attendait derrière le socle répond avant son statement_timeout de 8 s"
+  head -3 "$SORTIE_PAGE9"
+fi
+admin -d "$DB9" -c "select pg_catalog.pg_terminate_backend(pid) from pg_catalog.pg_stat_activity
+                     where datname = '$DB9' and query like '%pg_sleep(60)%' and pid <> pg_backend_pid();" >/dev/null
+wait "$SESSION_AUTH9" "$SESSION_STORAGE9" 2>/dev/null || true
+rm -f "$SORTIE_SOCLE9" "$SORTIE_PAGE9"
+if [ "$AVANT9" = "$(etat_base "$DB9")" ]; then
+  constat 1 "Base inchangée après l'annulation ($(grep -c . <<<"$AVANT9") empreintes : schéma et contenu des tables)"
+else
+  constat 0 "Base inchangée après l'annulation"
+fi
+
+echo "== Scénario 10 : interblocage entre le socle et une page qui lit des fiches, la page échoue une fois"
+DB10="${PREFIXE}_10"
+preparer_base "$DB10" admin
+QUENTIN10="3a000000-0000-4000-8000-000000000004"
+FICHES10="select md5(coalesce(string_agg(t::text, '|' order by t.id), '')) from public.projects t"
+FICHES_AVANT10="$(admin -d "$DB10" -Atc "$FICHES10")"
+# Verrous de cette base seulement : deux bases copiées du même modèle ont les mêmes identifiants de tables.
+CETTE_BASE10="l.database = (select d.oid from pg_catalog.pg_database d where d.datname = pg_catalog.current_database())"
+SORTIE_CONTROLE10="$(mktemp "${TMPDIR:-/tmp}/capsul-controle10.XXXXXX")"
+SORTIE_AUTH10="$(mktemp "${TMPDIR:-/tmp}/capsul-auth10.XXXXXX")"
+SORTIE_SOCLE10="$(mktemp "${TMPDIR:-/tmp}/capsul-socle10.XXXXXX")"
+SORTIE_PAGE10="$(mktemp "${TMPDIR:-/tmp}/capsul-page10.XXXXXX")"
+PIDS10=()
+# Page de Quentin : session comme celle de PostgREST, qui lit ses fiches (tableau de bord).
+PAGE_QUENTIN10=(-c "begin"
+  -c "select set_config('role', 'authenticated', true), set_config('request.jwt.claims', '{\"sub\":\"$QUENTIN10\",\"role\":\"authenticated\"}', true)"
+  -c "select 'fiches lues : ' || count(*) from public.projects"
+  -c "commit")
+# Enchaînement réglé par les verrous, jamais par des délais :
+#   1. une session de contrôle prend le verrou consultatif 4210 ;
+#   2. une connexion de Quentin (service Auth) met à jour auth.users, puis attend ce verrou avant de valider ;
+#   3. le socle verrouille public.users (section 2), puis attend auth.users pour créer on_auth_user_email_change ;
+#   4. la page de Quentin verrouille projects ; l'ancienne policy projects_owner appelle private.is_admin() pour
+#      les fiches de ses collègues, qui lit public.users : la page attend le socle ;
+#   5. dès que la page attend, la session de contrôle relâche son verrou : la connexion se termine et le socle
+#      demande projects (drop policy projects_owner), que la page tient. La page vérifie le cycle une seconde
+#      après le début de son attente (deadlock_timeout), avant le socle : c'est elle qui est annulée.
+admin -d "$DB10" >"$SORTIE_CONTROLE10" 2>&1 <<'SQL' &
+select pg_catalog.pg_advisory_lock(4210);
+do $$
+declare
+  v_debut timestamptz := pg_catalog.clock_timestamp();
+begin
+  while not exists (select 1 from pg_catalog.pg_locks l
+                     where l.database = (select d.oid from pg_catalog.pg_database d
+                                          where d.datname = pg_catalog.current_database())
+                       and l.relation = 'public.users'::regclass and not l.granted) loop
+    if pg_catalog.clock_timestamp() - v_debut > interval '15 seconds' then
+      raise exception 'la page n''a jamais attendu public.users';
+    end if;
+    perform pg_catalog.pg_sleep(0.01);
+  end loop;
+end $$;
+select pg_catalog.pg_advisory_unlock(4210);
+SQL
+PIDS10+=($!)
+PRET10=0
+if attendre_que "$DB10" "select exists (select 1 from pg_catalog.pg_locks l
+                                         where $CETTE_BASE10 and l.locktype = 'advisory' and l.objid = 4210 and l.granted)"; then
+  docker exec -i "$CONTENEUR" psql -X -q -At -U supabase_auth_admin -h localhost -d "$DB10" \
+    -c "begin; update auth.users set last_sign_in_at = now() where id = '$QUENTIN10'; select pg_catalog.pg_advisory_lock(4210); commit;" \
+    >"$SORTIE_AUTH10" 2>&1 &
+  PIDS10+=($!)
+  if attendre_que "$DB10" "select exists (select 1 from pg_catalog.pg_locks l
+                                           where $CETTE_BASE10 and l.locktype = 'advisory' and l.objid = 4210 and not l.granted)"; then
+    ( if appliquer_migration "$DB10" "$SOCLE" >"$SORTIE_SOCLE10" 2>&1; then echo "socle passé" >>"$SORTIE_SOCLE10"; fi ) &
+    PIDS10+=($!)
+    if attendre_que "$DB10" "select exists (select 1 from pg_catalog.pg_locks l
+                                             where $CETTE_BASE10 and l.relation = 'auth.users'::regclass and not l.granted)
+                               and exists (select 1 from pg_catalog.pg_locks l
+                                             where $CETTE_BASE10 and l.relation = 'public.users'::regclass and l.granted
+                                               and l.mode = 'AccessExclusiveLock')"; then
+      PRET10=1
+    fi
+  fi
+fi
+constat "$PRET10" "Une connexion de Quentin tient auth.users, et le socle, qui verrouille déjà public.users, l'attend"
+if [ "$PRET10" = 1 ]; then
+  docker exec -i "$CONTENEUR" psql -X -q -At -U authenticator -h localhost -d "$DB10" "${PAGE_QUENTIN10[@]}" >"$SORTIE_PAGE10" 2>&1 || true
+else
+  # Rien ne doit rester en attente après un constat raté.
+  admin -d "$DB10" -c "select pg_catalog.pg_terminate_backend(pid) from pg_catalog.pg_stat_activity
+                       where datname = '$DB10' and pid <> pg_backend_pid();" >/dev/null
+fi
+wait ${PIDS10[@]+"${PIDS10[@]}"} 2>/dev/null || true
+if grep -qF "deadlock detected" "$SORTIE_PAGE10" && grep -qx "socle passé" "$SORTIE_SOCLE10"; then
+  constat 1 "L'interblocage annule la page (« deadlock detected »), pas le socle, qui passe"
+else
+  constat 0 "L'interblocage annule la page (« deadlock detected »), pas le socle, qui passe"
+  head -3 "$SORTIE_PAGE10"; head -5 "$SORTIE_SOCLE10"; head -3 "$SORTIE_CONTROLE10"
+fi
+if [ "$(admin -d "$DB10" -Atc "select last_sign_in_at is not null from auth.users where id = '$QUENTIN10'")" = "t" ]; then
+  constat 1 "La connexion de Quentin aboutit"
+else
+  constat 0 "La connexion de Quentin aboutit"
+  head -3 "$SORTIE_AUTH10"
+fi
+# Sortie gardée entière, puis cherchée : au bout d'un tube, grep -q peut interrompre psql et pipefail compterait
+# alors un échec.
+RECHARGEE10="$(docker exec -i "$CONTENEUR" psql -X -q -At -U authenticator -h localhost -d "$DB10" "${PAGE_QUENTIN10[@]}" 2>&1 || true)"
+if grep -qx "fiches lues : 3" <<<"$RECHARGEE10"; then
+  constat 1 "La même page, rechargée après le socle, lit les 3 fiches de Quentin"
+else
+  constat 0 "La même page, rechargée après le socle, lit les 3 fiches de Quentin"
+fi
+if [ "$FICHES_AVANT10" = "$(admin -d "$DB10" -Atc "$FICHES10")" ]; then
+  constat 1 "Fiches inchangées (contenu de public.projects)"
+else
+  constat 0 "Fiches inchangées (contenu de public.projects)"
+fi
+rm -f "$SORTIE_CONTROLE10" "$SORTIE_AUTH10" "$SORTIE_SOCLE10" "$SORTIE_PAGE10"
+# L'en-tête du socle doit décrire ce scénario : la page compte parmi les requêtes qu'un interblocage peut annuler.
+# Lignes de commentaire mises bout à bout, pour ne pas dépendre de la coupure des lignes.
+EN_TETE10="$(awk '!/^--/ { exit } { sub(/^--[ \t]*/, ""); printf "%s ", $0 }' "$SOCLE" | tr -s ' ')"
+if grep -qF "soit la requête de l'autre session : une page, un enregistrement, une connexion ou un envoi de photo échoue" \
+     <<<"$EN_TETE10"; then
+  constat 1 "L'en-tête du socle compte la page parmi les requêtes qu'un interblocage peut annuler"
+else
+  constat 0 "L'en-tête du socle compte la page parmi les requêtes qu'un interblocage peut annuler"
 fi
 
 echo "$TOTAL_TESTS vérifications, $TOTAL_ECHECS échecs."

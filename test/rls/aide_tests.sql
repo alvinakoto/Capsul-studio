@@ -8,6 +8,7 @@
 --   select tests.se_connecter('quentin');  -- rôle authenticated, jeton de Quentin : sa RLS s'applique
 --   select tests.se_connecter_uid('<uuid>'); -- même chose pour un compte désigné par son identifiant
 --   select tests.anonyme();                -- rôle anon, sans compte
+--   select tests.service();                -- rôle service_role, sans compte (traitements serveur, hors RLS)
 --   select tests.revenir();                -- rôle postgres (il ignore la RLS), jeton vidé
 --
 -- Identifiants fixes. tests.uid('eloise') rend l'identifiant d'un compte de test, tests.id('client_eloise')
@@ -114,6 +115,14 @@ begin
   perform pg_catalog.set_config('request.jwt.claims', '{"role":"anon"}', true);
 end $$;
 
+-- Agir comme un traitement serveur : rôle service_role (la RLS ne s'applique pas à lui), jeton sans compte
+create or replace function tests.service() returns void
+language plpgsql set search_path = '' as $$
+begin
+  perform pg_catalog.set_config('role', 'service_role', true);
+  perform pg_catalog.set_config('request.jwt.claims', '{"role":"service_role"}', true);
+end $$;
+
 -- Revenir au rôle postgres du fichier de test (il ignore la RLS) et vider le jeton
 create or replace function tests.revenir() returns void
 language plpgsql set search_path = '' as $$
@@ -156,7 +165,7 @@ exception when others then
   return 'erreur ' || sqlstate || ' ' || sqlerrm;
 end $$;
 
--- Droits : les fichiers de test appellent ces fonctions sous postgres, authenticated et anon
+-- Droits : les fichiers de test appellent ces fonctions sous postgres, authenticated, anon et service_role
 revoke all on all functions in schema tests from public;
-grant usage on schema tests to postgres, anon, authenticated;
-grant execute on all functions in schema tests to postgres, anon, authenticated;
+grant usage on schema tests to postgres, anon, authenticated, service_role;
+grant execute on all functions in schema tests to postgres, anon, authenticated, service_role;

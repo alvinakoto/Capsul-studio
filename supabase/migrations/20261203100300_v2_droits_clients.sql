@@ -13,7 +13,15 @@
 --      actif. Aucun trigger d'événement ni de notification ;
 --   3. policies : clients (lire, créer, modifier ; aucune suppression), contacts et client_villes (lire par
 --      peut_voir_client, ajouter, modifier, supprimer par peut_modifier_client), partenaires (lire, ajouter,
---      modifier par l'équipe active ; aucune suppression).
+--      modifier par l'équipe active ; aucune suppression) ;
+--   4. droits de service_role, rôle des traitements serveur prévus par la spécification (mails des
+--      notifications, mails entrants de la Phase 2) : usage du schéma private et exécution de
+--      private.en_reprise(), est_membre_actif(), compte_actif(uuid), is_admin() et normaliser(text). Les triggers
+--      SECURITY INVOKER ci-dessus (horodater, clients_avant, figer_reprise, dater) et les index de clients et de
+--      partenaires sur private.normaliser() les appellent avec les droits de service_role : sans eux, toute
+--      écriture de service_role dans clients, partenaires ou contacts échoue (« permission denied for schema
+--      private »). Écart assumé : la spécification ne donne aucun droit à service_role sur private. Aucune
+--      table de private ne lui est ouverte, ni aucune autre fonction.
 --
 -- Règles de l'option 2 :
 --   - tout membre actif lit les clients, leurs personnes et leurs villes recherchées ;
@@ -24,11 +32,14 @@
 --     écritures sont refusées par la RLS (42501) avant tout contrôle du chargé.
 --
 -- Prérequis : 20261203100100_v2_socle.sql et 20261203100200_v2_squelette.sql.
--- À appliquer dans une seule transaction (apply_migration le fait). lock_timeout de 5 s en tête, comme le
--- socle : les create policy de postgres verrouillent aussi auth, storage et realtime (supautils 3.4.0) ; en cas
--- d'attente, la migration s'annule sans rien changer et se relance.
+-- À appliquer dans une seule transaction (apply_migration le fait). Bornes en tête, comme le socle (voir son
+-- en-tête) : 5 s pour chaque attente d'un verrou (lock_timeout), 6 s pour toute la migration
+-- (transaction_timeout, connexion coupée au-delà). Les create policy de postgres verrouillent aussi auth,
+-- storage et realtime (supautils 3.4.0) ; en cas d'attente, la migration s'annule sans rien changer et se
+-- relance. En cas d'interblocage, PostgreSQL annule soit la migration, soit l'opération de l'autre session.
 --
--- Effet sur l'application en service : aucun (tables encore inutilisées par le code).
+-- Effet sur l'application en service : aucun (tables encore inutilisées par le code, aucun code en
+-- service_role).
 --
 -- Annulation (par apply_migration sous le nom annulation_droits_clients, dans une transaction, après avoir
 -- annulé la migration des RPC) :
@@ -39,10 +50,14 @@
 --   drop trigger b_dates on public.contacts ;
 --   drop function private.peut_modifier_operation(uuid), private.peut_voir_confidentiel(uuid),
 --     private.peut_modifier_client(uuid), private.peut_voir_client(uuid), private.est_intervenant_client(uuid),
---     private.clients_avant(), private.figer_reprise(), private.dater().
+--     private.clients_avant(), private.figer_reprise(), private.dater() ;
+--   revoke execute on function private.en_reprise(), private.est_membre_actif(), private.compte_actif(uuid),
+--     private.is_admin(), private.normaliser(text) from service_role ;
+--   revoke usage on schema private from service_role.
 
--- Au-delà de 5 s d'attente d'un verrou, la migration s'annule sans rien changer.
+-- Au-delà de 5 s d'attente d'un verrou, ou de 6 s pour toute la migration, elle s'annule sans rien changer.
 set local lock_timeout = '5s';
+set local transaction_timeout = '6s';
 
 -- 1. Fonctions de droits ---------------------------------------------------------------------------------
 
@@ -229,6 +244,13 @@ revoke execute on function private.est_intervenant_client(uuid), private.figer_r
 grant execute on function private.peut_voir_client(uuid), private.peut_modifier_client(uuid),
   private.peut_modifier_operation(uuid), private.peut_voir_confidentiel(uuid)
   to authenticated;
+-- service_role (traitements serveur, sans jeton d'utilisateur ; la RLS ne s'applique pas à lui) : les triggers
+-- SECURITY INVOKER de clients, partenaires et contacts et les index sur private.normaliser() s'exécutent avec
+-- ses droits. Rien d'autre dans private : ni table, ni autre fonction.
+grant usage on schema private to service_role;
+grant execute on function private.en_reprise(), private.est_membre_actif(), private.compte_actif(uuid),
+  private.is_admin(), private.normaliser(text)
+  to service_role;
 
 -- Contrôle final : aucune fonction de private exécutable par public ou anon.
 do $$

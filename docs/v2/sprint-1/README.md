@@ -1,0 +1,385 @@
+# Sprint 1 de la v2 : dossier de préparation
+
+Pour Alvin, avant de valider le sprint 1 (spécification `docs/v2/phase-1.md`, sections 2, 7, 11 et 13). Rédigé le 3 décembre 2026.
+
+**Rien n'a été appliqué en production.** Les migrations ont été jouées sur le banc local (image `supabase/postgres:17.6.1.155`, celle de la production). La production n'a été que lue.
+
+Le reste du dossier :
+- migrations : `supabase/migrations/` (la migration de base `20261203100000_schema_initial.sql`, puis les quatre du sprint 1) ;
+- annulations : `supabase/retour_arriere/` et son `README.md` ;
+- bascule de l'historique des migrations : `docs/v2/sprint-1/historique-migrations.md` ;
+- tests : `test/rls/`.
+
+## 1. En bref
+
+### Ce qui est prêt
+- Quatre migrations, dans cet ordre : socle, squelette, droits des clients, fonctions de l'écran « Nouveau client ». Chacune tient en une transaction et s'annule sans rien changer au moindre écart : un verrou trop long pour toutes, et pour le socle un nombre d'admins différent de 2, un compte hors du domaine ou une policy inconnue. Chacune a son script d'annulation, éprouvé.
+- Le banc local : 438 tests, et 81 vérifications sur des données comme en production, tous au vert. Sur 67 mutations du code, 56 sont détectées par le banc ; les 11 autres n'ont aucun effet au sprint 1 (section 4).
+- La bascule de l'historique des migrations : écrite et répétée, pas exécutée.
+
+### Ce que ça change pour l'équipe
+- Les 7 comptes existants sont activés par le socle : fiches, photos, villes et PDF ne changent pas.
+- Un compte qui s'inscrit est inactif. Il ne voit rien tant qu'un admin ne l'a pas activé.
+- La base refuse toute adresse hors de `@capsul-france.com`, à l'inscription comme au changement d'adresse, même par appel direct à l'API.
+- Seul le propriétaire d'une fiche, ou un admin, dépose, remplace ou supprime ses photos. Aujourd'hui, n'importe quel compte connecté le peut.
+- Tout membre actif lit l'annuaire de l'équipe : nom, adresse, téléphone, rôle et fonctions.
+- Un compte qui quitte l'équipe se désactive et se bannit. S'il a supprimé une fiche, il ne se supprime plus.
+- Les tables des clients existent, sans écran tant que le drapeau `SUIVI_ACTIF` est éteint.
+- Le soir de la mise en production, une page, un enregistrement, une connexion ou un envoi de photo peut échouer une fois : il suffit de recommencer.
+
+### À faire par Alvin avant toute application, dans l'ordre
+1. Répondre aux questions de la section 8.2 (« 1 oui, 2 non... ») et trancher les points non résolus de la section 8.3.
+2. Tout de suite, sans migration (question 2) : couper les inscriptions dans le dashboard et vérifier que les connexions anonymes sont désactivées (section 3).
+3. Activer l'offre Pro (branche de recette) et signer l'accord de traitement de Supabase (spécification, section 13, Alvin n°10).
+4. Décider du second compte d'Alvin : le socle l'active comme les autres. Le désactiver ensuite s'il ne sert pas.
+5. Passer Lucas admin depuis le dashboard. Le socle s'annule s'il n'y a pas exactement 2 admins, Alvin et Lucas (1 aujourd'hui).
+6. Livrer le code marqué « avant la migration » (section 7).
+7. Donner l'accord écrit pour la bascule de l'historique, puis dérouler la section 6.
+
+## 2. Les migrations, une par une
+
+| Ordre | Fichier (`supabase/migrations/`) | Nom `apply_migration` | Annulation : fichier de même nom dans `supabase/retour_arriere/`, appliqué sous ce nom |
+|---|---|---|---|
+| 1 | `20261203100100_v2_socle.sql` | `v2_socle` | `annulation_socle`, en dernier |
+| 2 | `20261203100200_v2_squelette.sql` | `v2_squelette` | `annulation_squelette` |
+| 3 | `20261203100300_v2_droits_clients.sql` | `v2_droits_clients` | `annulation_droits_clients` |
+| 4 | `20261203100400_v2_rpc_clients.sql` | `v2_rpc_clients` | `annulation_rpc_clients`, en premier |
+
+Règles communes :
+- chaque fichier commence par `set local lock_timeout = '5s';` et `set local transaction_timeout = '6s';`. Au-delà de 5 s d'attente d'un verrou, ou de 6 s en tout, la migration s'annule sans rien changer, avant les 8 s au bout desquelles une page de l'application échoue. Une requête anonyme (PDF diagnostic) échoue, elle, au bout de 3 s : d'où l'heure creuse. Le banc vérifie ces deux lignes ;
+- le socle et la migration des droits finissent par un contrôle qui annule tout si une fonction de `private` reste exécutable par `public` ou `anon` ; celle des fonctions vérifie de même `creer_client` et `clients_similaires` ;
+- `query` = le contenu du fichier, à l'identique. Une fois appliqué en production, un fichier ne se modifie plus : une correction est une nouvelle migration ;
+- durée sans attente, en rôle `postgres`, sur des données comme en production : environ 55, 100, 17 et 7 ms dans la transaction (de 0,1 à 0,2 s de bout en bout, lancement de psql compris) ;
+- les annulations se jouent dans l'ordre inverse, par `apply_migration` sous le nom du tableau, puis se copient dans `supabase/migrations/` sous la version donnée par la production, jamais sous le nom d'origine (la copie écraserait la migration). Mode d'emploi : `supabase/retour_arriere/README.md`.
+
+### 2.1 Socle
+**But.** Poser les comptes actifs et la règle du domaine, et durcir l'existant, avant toute donnée client.
+
+**Contenu.**
+- Extensions `pg_trgm` et `unaccent` (schéma `extensions`).
+- `users.actif` (faux par défaut) et `users.fonctions` (6 codes). Tous les comptes existants sont activés, puis un contrôle annule tout si un compte est hors du domaine (dans `public.users` ou dans `auth.users`) ou s'il n'y a pas exactement 2 admins. Le message dit quoi corriger.
+- Douze fonctions dans `private` : compte actif, date de Paris, reprise, normalisation, horodatage, règle du domaine, gardes des fiches. `private.is_admin()` exige désormais un compte actif.
+- `handle_new_user` refuse une adresse hors du domaine (`domaine_non_autorise`). Le trigger `on_auth_user_email_change` sur `auth.users` refuse un changement d'adresse hors du domaine et recopie la nouvelle adresse dans `users.email`.
+- Les 16 policies relevées le 3 décembre (`projects`, `project_images`, `users`, `villes`, `storage.objects`) sont remplacées par 19 policies, avec une clause `to` explicite et un compte actif exigé (sauf la lecture anonyme des 5 colonnes de `villes` et la lecture de sa propre ligne de `users`). La migration s'annule si une autre policy existe sur ces tables.
+- L'identifiant d'une fiche est figé depuis l'API (`b_projects_avant`). Le dernier propriétaire de chaque fiche supprimée est gardé dans `private.fiches_supprimees` (`c_fiche_supprimee`), pour qu'il puisse vider le dossier de photos.
+- Annuaire : tout membre actif lit tous les comptes, et chacun lit sa propre ligne, même inactif.
+
+**Effet sur l'application en service.** Aucun changement visible pour les 7 comptes. Un compte inscrit ensuite est inactif : l'écran d'attente doit être en ligne avant toute inscription (section 7). Une inscription hors du domaine reçoit « Database error saving new user », à traduire. Pendant les quelques dixièmes de seconde de l'application, pages, enregistrements, connexions et envois de photos attendent, et l'un d'eux peut échouer une fois (section 6).
+
+**Annuler.** `annulation_socle`, après les trois autres. Elle refuse tant qu'un compte est inactif : le bannir, puis appliquer sa version forcée. Elle rouvre les failles de la section 3 : c'est le dernier recours.
+
+### 2.2 Squelette
+**But.** Créer d'un coup toutes les tables du suivi, vides et fermées. Les sprints 2 à 5 n'auront plus qu'à les ouvrir.
+
+**Contenu.** Les 13 tables de la spécification (2.2 à 2.5, dans l'ordre des conventions), les journaux `private.journal_erreurs`, `journal_cron` et `resumes_envoyes`, `projects.client_id` avec `unique (id, client_id)`, et `private.rang_etape()`. RLS activée sans aucune policy, aucun droit pour `anon`, aucun trigger : personne ne lit ni n'écrit, admins compris.
+
+**Effet.** Aucun : `client_id` reste vide, et le code écrit des listes de colonnes explicites.
+
+**Annuler.** `annulation_squelette`. Elle refuse s'il y a une ligne dans ces tables ou une fiche rattachée à un client. Un réglage la force, après un export.
+
+### 2.3 Droits des clients
+**But.** Ouvrir clients, personnes, villes recherchées et partenaires selon l'option 2 décidée le 3 décembre.
+
+**Contenu.**
+- Fonctions de droits de la section 7 : `peut_voir_client` (tout membre actif), `peut_modifier_client` (le chargé, les intervenants d'une opération, les admins, ou tout membre actif tant que le client n'a pas de chargé actif), `est_intervenant_client`, `peut_voir_confidentiel`, `peut_modifier_operation`.
+- 14 policies. Aucune suppression de client ni de partenaire, admins compris.
+- Triggers de garde : `b_audit` (clients, partenaires), `b_clients_avant` (chargé actif, changement de chargé par la personne en place ou par un admin), `b_figer_reprise` (colonnes de la reprise Notion), `b_dates` (dates des personnes posées par la base).
+- Droits de `service_role` sur cinq fonctions de `private`, pour les futurs traitements serveur.
+
+**Effet.** Aucun : aucun écran ne lit ces tables. Comme le socle, elle verrouille un instant les tables d'auth et de storage.
+
+**Annuler.** `annulation_droits_clients`. Aucune donnée perdue, mais plus personne ne lit ces tables par l'API.
+
+### 2.4 Fonctions de l'écran « Nouveau client »
+**But.** Créer un client complet en un appel, et signaler les doublons pendant la saisie.
+
+**Contenu.**
+- `creer_client(p_client, p_contacts, p_villes)` : client, personnes et villes recherchées en une transaction, chargé posé en dernier, avec les droits de l'appelant. Un chargé peut ainsi créer un client pour un collègue. Toute clé inconnue est refusée (`champ_non_autorise`).
+- `clients_similaires(p_nom, p_emails, p_telephones)` : au plus 5 clients proches (adresse, téléphone, ou nom sans accents ni casse), par l'index trigramme.
+- Un compte inactif reçoit `acces_refuse` (42501) avant toute autre vérification.
+
+**Effet.** Aucun tant que l'écran n'existe pas.
+
+**Annuler.** `annulation_rpc_clients`. Aucune donnée perdue.
+
+## 3. Failles corrigées dans l'existant
+
+Ces défauts sont en production aujourd'hui. La migration de base les reproduit fidèlement (94 empreintes identiques).
+
+| Aujourd'hui | Cause | Après le socle |
+|---|---|---|
+| Tout compte connecté liste, dépose, remplace et supprime n'importe quel fichier du bucket `project-images`, photos des collègues comprises | policies « chargés upload et suppression » : `to public`, avec `auth.role() = 'authenticated'` | dépôt, remplacement et suppression dans le dossier d'une fiche qu'on possède (ou admin) ; dans le dossier d'une fiche supprimée, suppression par l'auteur du fichier, le dernier propriétaire de la fiche ou un admin ; liste et copie par l'équipe active |
+| Tout compte connecté ajoute et modifie les villes, dont les textes vont dans les PDF des clients | `villes_insert`, `villes_update` : `auth.uid() is not null` | compte actif exigé ; suppression par un admin, comme avant |
+| Le domaine n'est vérifié que dans la page `app/inscription/page.tsx` | aucun contrôle en base | `handle_new_user` refuse toute création hors du domaine ; tout nouveau compte est inactif |
+| Policies « to public » | 5 policies (photos et bucket) | `to authenticated` ou `to anon` partout ; la migration s'annule si une autre policy existe |
+| Un admin désactivé resterait admin | `private.is_admin()` ne lit que le rôle | `is_admin()` exige un compte actif |
+| Un changement d'adresse de connexion sort du domaine sans contrôle, et `users.email` garde l'ancienne | rien sur la mise à jour de `auth.users` | `on_auth_user_email_change` refuse dès la demande et recopie la nouvelle adresse |
+
+La revue a trouvé deux trous de plus, fermés aussi par le socle : changer l'identifiant d'une fiche, ou recréer une fiche sous l'identifiant d'un dossier de photos encore plein, donnait la main sur les fichiers d'un collègue.
+
+**Pourquoi c'est urgent.** Les trois premières lignes se combinent. La clé anonyme est dans le code de la page : n'importe qui peut créer un compte par l'API avec sa propre adresse, le confirmer, puis effacer ou remplacer les 697 photos des fiches, déposer des fichiers dans un bucket public et réécrire les pages « La ville » des dossiers clients. Le relevé du jour ne montre aucun compte étranger (7 comptes, tous du domaine).
+
+**Mesure immédiate, sans migration.** Dans le dashboard (Authentication, réglages des inscriptions), désactiver « Allow new users to sign up » jusqu'à l'application du socle et de l'écran d'attente. Vérifier aussi que « Allow anonymous sign-ins » est désactivé : un compte anonyme a le rôle `authenticated`, donc les mêmes droits sur le bucket (le socle refuse ensuite tout compte sans adresse). Ces réglages n'ont pas été essayés sur le banc.
+
+**Le socle peut partir seul, avant le reste de la v2.** Il lui faut :
+1. Lucas admin, aucun compte hors du domaine, aucune policy ajoutée depuis le 3 décembre (contrôles de la section 5) ;
+2. la bascule de l'historique avant lui : son script exige exactement les 12 anciennes versions et refuserait après une migration de la v2 ;
+3. si possible une répétition sur la branche de recette (offre Pro) : le banc couvre le socle, pas `apply_migration` lui-même ;
+4. côté code, rien pour les 7 comptes. Avant de rouvrir les inscriptions : l'écran d'attente et la traduction dans `translateAuthError` (section 7) ;
+5. en cas de problème, `annulation_socle` seule.
+
+Squelette, droits et fonctions suivent quand l'écran « Nouveau client » est prêt. Recommandation : couper les inscriptions dès aujourd'hui, puis appliquer les quatre migrations ensemble à la fin du sprint. Si les inscriptions doivent rester ouvertes, appliquer le socle seul dès la bascule faite.
+
+## 4. Les tests
+
+### Les lancer
+Prérequis : Docker. Le conteneur `capsul-pg` et sa base modèle se créent au premier lancement.
+
+```bash
+test/rls/lancer.sh --db capsul_moi                # base vide, migrations, puis tous les tests
+test/rls/lancer.sh --db capsul_moi --empreintes   # migration de base comparée aux empreintes de production
+test/rls/essai_sur_existant.sh --db capsul_moi    # répétition sur des données comme en production
+```
+
+Résultats du 3 décembre, sur les fichiers de ce dossier : 438 tests, 0 échec (3 s) ; migration de base identique à la production (94 empreintes) ; répétition : 81 vérifications, 0 échec (26 s).
+
+| Fichier | Ce qu'il vérifie | Tests |
+|---|---|---|
+| `01_comptes.sql` | un compte inactif ne lit ni n'écrit rien, sauf sa ligne de `users` ; annuaire ; admin désactivé ; `users` en lecture seule ; domaine à l'inscription et au changement d'adresse (deux arobases, espace, sous-domaine, partie locale vide) ; compte qui ne se supprime plus ; codes des fonctions | 103 |
+| `02_existant.sql` | fiches, photos et bucket `project-images` aux chemins exacts du code ; dossier d'une fiche supprimée ; capture d'un dossier refusée ; upsert du propriétaire ; villes et bucket `villes` ; lecture anonyme des 5 colonnes du PDF diagnostic | 92 |
+| `03_clients.sql` | option 2 : lecture commune, modification par le chargé, les intervenants et les admins ; aucune suppression ; personnes et villes recherchées, déplacements refusés ; contraintes ; audit et reprise posés par la base ; changement de chargé | 88 |
+| `04_partenaires.sql` | équipe active, aucune suppression, nom unique sans casse ni accents, contraintes | 23 |
+| `05_rpc.sql` | `clients_similaires` (index trigramme, 5 au plus, motifs) et `creer_client` (couple à deux téléphones, client pour un collègue, clés refusées, tout ou rien, compte inactif) | 39 |
+| `06_squelette.sql` | tables du suivi fermées à tous, admins compris, aucun droit pour `anon` | 59 |
+| `07_hygiene.sql` | conventions : `search_path`, droits d'exécution, index des clés étrangères, pas d'ENUM, RLS, `anon`, aucun trigger dépendant d'une colonne d'auth ou de storage | 17 |
+| `08_session_api.sql` | joué comme PostgREST (rôle de connexion `authenticator`) : réglage de reprise sans effet depuis l'API ; écritures de `service_role` | 13 |
+| `lancer.sh` | les deux bornes de verrouillage en tête de chaque migration | 4 |
+
+Les tests tournent sur le banc local, pas en production ni sur la branche : leurs données fictives (8 comptes, 4 fiches, 4 clients) se chargent en superutilisateur.
+
+### Répétition sur des données comme en production
+`essai_sur_existant.sh` part de la migration de base chargée de données comme celles de la production (7 comptes, fiches, photos, fichiers des deux buckets) et applique les migrations comme `apply_migration`. Scénarios : (1) Lucas admin, tout passe, 52 vérifications dont chaque propriétaire qui garde ses fiches et ses photos ; (2) Lucas pas encore admin ; (3) compte gmail ; (4) trois admins ; (5) adresse gmail dans `auth.users` seulement ; (6, 7) policy posée à la main sur `storage.objects` puis sur `projects` : le socle s'annule chaque fois en nommant la cause, base identique (100 empreintes, contenu compris, 101 avec la policy posée à la main) ; (8) verrou tenu plus de 5 s ; (9) attentes cumulées au-delà de 6 s : annulé, et la page qui attendait répond avant 8 s ; (10) interblocage : la page échoue une fois, le socle passe, la page rechargée lit ses fiches.
+
+### Tests de mutation
+On modifie une règle (une condition retirée, un droit en trop) et on vérifie qu'un test échoue. Sur 67 mutations de la campagne d'origine :
+- 40 détectées par le banc de départ (un test en échec, ou pour m28b, m29, x25 et x38 le contrôle intégré à une migration) ;
+- 14 survivantes, toutes tuées ensuite par des tests ajoutés : règle du domaine (m06), garde de la reprise depuis l'API (m17), contrôles d'activation (m27b, m27c) et des policies inconnues (m28, m28f), déplacement d'une personne ou d'une ville recherchée (x02, x03, x03b), colonnes d'audit (x04), règles de `creer_client` et des personnes (x06 à x09) ;
+- 2 variantes de m28 (même contrôle retiré), non rejouées : le contrôle est désormais exercé par les scénarios 6 et 7 ;
+- 11 équivalentes au sprint 1, sans effet tant qu'aucune policy ne s'en sert. Elles cessent de l'être au sprint 2 (écritures sur une fiche rattachée d'un collègue : m07b, m10b, m21, x17 ; `peut_modifier_operation` : x12), au sprint 3 (droits de `notifications` : m35, x10) et au sprint 5 (`peut_voir_confidentiel` : x11). Ces sprints doivent ajouter les tests correspondants. m37 le reste tant que toute lecture des fiches exige un compte actif ; x01 et x19 le restent par les chemins de l'API (PostgREST refuse un UPDATE sans WHERE).
+
+Les correcteurs ont muté chacune de leurs corrections : 8 mutations au premier tour, 11 au deuxième, 1 au troisième, toutes tuées. Les contre-vérifications en ont ajouté 7 puis 1, tuées aussi, et ont recréé de leur côté les précédentes, plus 5 de la campagne d'origine : chaque fois un test en échec, jamais une migration en erreur.
+
+### Ce que les revues et les contre-vérifications ont rejoué
+- Les parcours de l'application avec les requêtes réelles de PostgREST et de Storage (code source de l'API Storage lu) : tableau de bord, création, envoi et suppression de photo, duplication avec copie des photos, suppression d'une fiche, PDF d'un admin sur la fiche d'un collègue, écran Villes, lecture anonyme du PDF diagnostic.
+- 36 opérations du service Auth (inscription, confirmation, connexion, rafraîchissement, mot de passe, changement d'adresse, bannissement, suppression douce) sur une table `auth.users` au format de production.
+- Les verrous, relevés à la milliseconde, et les interblocages dans les deux sens.
+- 75 essais d'un compte inactif pour deviner si un dossier est occupé : 75 refus 42501. Détournements par upsert, course à la capture d'un dossier, inscription gmail pendant le socle : refusés.
+- La bascule de l'historique (vérification, retour arrière, gardes, variante sans psql) et les quatre annulations (section 6.6).
+
+Revue de départ : 24 constats, 20 corrigés et 4 reportés : questions 5 et 8 (8.2), écart E9, ordre de livraison du code (section 7). Les contre-vérifications qui ont suivi chaque tour de corrections ont trouvé 6 problèmes, puis 2, tous corrigés, puis 1, resté ouvert (8.3, N1).
+
+**Non couvert par le banc** : `apply_migration` lui-même (à vérifier sur la branche, section 6.3), le dashboard, l'API d'administration d'Auth, la charge réelle, le traitement de « .. » dans un chemin de fichier par le service Storage. En production, supautils verrouille 24 tables d'auth, de storage et de realtime, contre 6 tables présentes sur le banc. Le scénario 9 suppose l'ordre de verrouillage de supautils 3.4.0 : s'il échoue par « lock timeout » après une mise à jour de l'image, relire cet ordre.
+
+## 5. Ce qui a été vérifié en production, en lecture seule
+
+Le 3 décembre 2026, sans aucune écriture :
+- **Schéma** : 94 empreintes (`test/rls/empreintes.sql`) identiques à la migration de base, le matin puis dans la journée. Région `eu-central-1` (Francfort). Historique : 12 migrations, dont aucune ne crée `projects`, `users`, `project_images` ni `config`.
+- **Rôle `postgres`** : il lit `auth.users`, a `rolbypassrls`, hérite d'`authenticated` et de `pg_read_all_data`. Il a le droit TRIGGER sur `auth.users` (propriétaire `supabase_auth_admin`) et tous les droits sur `storage.objects` (propriétaire `supabase_storage_admin`).
+- **Plateforme** : seul trigger sur `auth.users`, `on_auth_user_created` ; `supautils.policy_grants` et `drop_trigger_grants` listent les mêmes 24 tables que sur le banc ; délais des rôles identiques au banc (`authenticated` 8 s, `anon` 3 s, `authenticator` 8 s) ; PostgreSQL 17.6 ; `pg_trgm` et `unaccent` absentes ; `pg_graphql` et `pg_cron` absentes.
+- **Comptes** : 7, tous en `@capsul-france.com`, même adresse dans `auth.users` et `public.users`, aucun compte Auth sans ligne `users`, aucun non confirmé, aucun anonyme. 1 seul admin : le socle s'annulerait aujourd'hui, comme prévu.
+- **Photos** : 697 fichiers dans `project-images`, tous avec un auteur et tous dans le dossier d'une fiche existante, l'auteur étant toujours le chargé de la fiche. 697 lignes `project_images`, exactement un fichier par ligne et une ligne par fichier. Aucun fichier ne deviendra impossible à supprimer pour son propriétaire.
+- **Villes et fiches** : 9 villes, 23 fichiers dans le bucket `villes` (tous avec un auteur), 130 fiches.
+
+### À relancer le jour même, juste avant (SQL Editor ou `execute_sql`)
+```sql
+-- 1. Droits de postgres. Attendu : t | t | t | t (sinon le socle s'annule, ou la création de fiche échoue).
+select has_table_privilege('postgres', 'auth.users', 'TRIGGER'), has_table_privilege('postgres', 'auth.users', 'SELECT'),
+       has_table_privilege('postgres', 'storage.objects', 'SELECT'), (select rolbypassrls from pg_roles where rolname = 'postgres');
+-- 2. supautils. Attendu : auth.users et storage.objects dans les deux listes.
+select name, setting from pg_settings where name in ('supautils.policy_grants', 'supautils.drop_trigger_grants');
+-- 3. Triggers de auth.users. Attendu : on_auth_user_created seul.
+select tgname from pg_trigger where tgrelid = 'auth.users'::regclass and not tgisinternal;
+-- 4. Comptes. Attendu : 2 admins (après la promotion de Lucas), tous t, aucun compte Auth sans ligne users.
+select u.id, u.role, u.email = a.email as meme_adresse, u.email ~* '^[^@\s]+@capsul-france\.com$' as domaine,
+       a.confirmed_at is not null as confirme
+  from public.users u left join auth.users a on a.id = u.id order by u.role, u.id;
+select count(*) filter (where role = 'admin') as admins,
+       (select count(*) from auth.users a where not exists (select 1 from public.users u where u.id = a.id)) as auth_seul
+  from public.users;
+-- 5. Policies. Attendu : les 16 de la migration de base, aucune autre.
+select schemaname, tablename, policyname from pg_policies
+ where (schemaname = 'public' and tablename in ('projects', 'project_images', 'villes', 'users'))
+    or (schemaname = 'storage' and tablename = 'objects') order by 1, 2, 3;
+-- 6. Extensions. Attendu : aucune ligne.
+select extname, extnamespace::regnamespace from pg_extension where extname in ('pg_trgm', 'unaccent');
+-- 7. Photos. Attendu : hors_fiche = 0.
+select count(*) as fichiers, count(*) filter (where not exists (select 1 from public.projects p
+         where p.id::text = (storage.foldername(o.name))[1])) as hors_fiche
+  from storage.objects o where o.bucket_id = 'project-images';
+-- 8. Délais des rôles. Attendu : anon 3s, authenticated 8s, authenticator 8s.
+select rolname, rolconfig from pg_roles where rolname in ('anon', 'authenticated', 'authenticator');
+-- 9. Juste avant chaque migration : transactions longues, puis verrous tenus par d'autres sessions.
+-- Attendu : aucune ligne pour la première ; pour la seconde, aucune ligne qui reste d'un relevé à l'autre.
+select pid, usename, state, xact_start, left(query, 80) from pg_stat_activity
+ where xact_start < now() - interval '30 seconds' and pid <> pg_backend_pid();
+select a.pid, a.usename, a.xact_start, n.nspname || '.' || c.relname as verrou, l.mode
+  from pg_locks l join pg_class c on c.oid = l.relation join pg_namespace n on n.oid = c.relnamespace
+  join pg_stat_activity a on a.pid = l.pid
+ where n.nspname in ('public', 'auth', 'storage', 'realtime') and a.pid <> pg_backend_pid();
+```
+Puis les empreintes : `test/rls/empreintes.sql` en production, comparé à `test/rls/empreintes_production.tsv` (commande en 6.5). Ces requêtes ont été essayées sur le banc, sur une copie au niveau de la production.
+
+## 6. Mise en production pas à pas
+
+### 6.1 Prérequis
+1. Réponses de la section 8. Code « avant la migration » en service (section 7). Banc au vert sur le commit à appliquer (section 4).
+2. Offre Pro active, accord de traitement signé.
+3. Lucas admin : dashboard, Table Editor, `public.users`, sa ligne, `role` = `admin`.
+4. Décision prise sur le second compte d'Alvin.
+5. Le jour même : accord écrit d'Alvin, sauvegarde quotidienne présente, `pg_dump` juste avant (spécification, section 13, Alvin n°9).
+
+### 6.2 Bascule de l'historique
+Suivre `docs/v2/sprint-1/historique-migrations.md`, section 4 : par psql depuis la racine du dépôt, jamais par `apply_migration`, juste avant de créer la branche. Elle exige des empreintes de production identiques et une migration de base au md5 `755f50fab5465e16bf0b824af7737d15`. Elle ne touche pas au schéma, et son retour arrière reste possible tant qu'aucune autre migration n'est enregistrée.
+
+### 6.3 Branche de recette
+1. Créer la branche persistante (même document, section 5). Vérifier que son historique ne contient que `20261203100000` et que ses empreintes sont celles de la production, extensions de la plateforme mises à part.
+2. Régler son Auth (confirmation d'email, SMTP, modèles, URL du site et de redirection) et sa Vault. La peupler avec le script de peuplement (comptes en `.test@capsul-france.com`, villes, fiches), avec un seul admin.
+3. Appliquer `v2_socle` : il doit s'annuler (« 1 compte(s) admin au lieu de 2 ») sans rien changer (mêmes empreintes avant et après : ni `users.actif`, ni `pg_trgm`, ni `unaccent`) et sans ligne dans `list_migrations`. C'est la preuve, sur la plateforme, qu'`apply_migration` joue le fichier en une seule transaction, ce que le banc ne peut pas montrer.
+4. Passer un second compte admin, puis appliquer les quatre migrations dans l'ordre, avec les contrôles de 6.5 après chacune.
+5. Recette S1 (spécification, section 11) : une adresse gmail refusée par l'API avec le message en français ; un compte inactif sur l'écran d'attente ; les comptes gardent leurs fiches, R4 passe ; un couple à deux téléphones créé en moins d'une minute, un deuxième contact principal et un mail invalide refusés ; Quentin crée un client pour Eloïse ; « Kevin De Testeville » propose « Kévin de Testeville », et « Paul et Mathilde » propose « Mathilde et Paul » ; une écriture refusée affiche « Échec » ; `/clients` répond 404 drapeau éteint.
+
+### 6.4 Production
+Hors des heures de travail. Prévenir l'équipe la veille, puis juste avant, par exemple : « Ce soir vers 21 h, Studio est mis à jour pendant quelques minutes. Si une page, un enregistrement, une connexion ou un envoi de photo échoue, recommencez : ça passera. »
+
+1. Contrôles de la section 5, puis `pg_dump` (schéma et données).
+2. `apply_migration`, `name` = `v2_socle`, `query` = le fichier à l'identique.
+   - Refus avec un message (« activation annulée... », « durcissement annulé... ») : rien n'a changé. Corriger la cause, relancer.
+   - « canceling statement due to lock timeout » (55P03), « deadlock detected » (40P01) ou « terminating connection due to transaction timeout » : rien n'a changé. Relancer tel quel, au besoin après le contrôle 9.
+3. Juste après le socle, les fonctions des comptes (SQL ci-dessous).
+4. `v2_squelette`, `v2_droits_clients`, `v2_rpc_clients`, de la même façon, avec les contrôles de 6.5 après chacune.
+5. Relever les versions données par la production et renommer les fichiers (`git mv`, `historique-migrations.md`, section 6), migrations et annulations. Les quatre dans un seul commit, après les quatre applications : le socle renommé seul passerait après le squelette dans l'ordre des noms, et le banc échouerait. Si le socle part seul (question 3), renommer en même temps les trois autres avec une version provisoire postérieure à la sienne. Dans le même commit, mettre à jour le chemin du socle dans `test/rls/essai_sur_existant.sh` (ligne 55), sinon le script s'arrête (« Migration de base ou socle introuvable dans supabase/migrations. »), et les commandes du README des annulations (point N5). Relancer le banc : 438 tests et 81 vérifications attendus (essayé sur une copie renommée).
+6. Livrer le code « après la migration » (section 7), rouvrir les inscriptions si elles ont été coupées, laisser Enzo s'inscrire, puis l'activer.
+
+```sql
+-- Identifiants des comptes (lecture seule).
+select id, full_name, role, actif, fonctions from public.users order by full_name;
+-- Fonctions, juste après le socle. Attendu : 1, 1 et 4 lignes.
+update public.users set fonctions = '{gestion}'          where id = '<uuid du compte admin Alvin>';
+update public.users set fonctions = '{direction,charge}' where id = '<uuid du compte Lucas>';
+update public.users set fonctions = '{charge}' where id in ('<uuid Quentin>', '<uuid Eloïse>', '<uuid Florian>', '<uuid Jules>');
+-- Second compte d'Alvin, s'il ne sert pas (à bannir avant une éventuelle annulation du socle).
+update public.users set actif = false where id = '<uuid du second compte Alvin>';
+-- Enzo, après son inscription et la mise en ligne de l'écran d'attente. Attendu : 1 ligne.
+-- 0 ligne : adresse non confirmée, hors du domaine, ou différente de celle de users.
+update public.users u set actif = true, fonctions = '{deco}'
+  from auth.users a
+ where u.id = '<uuid du compte Enzo>' and a.id = u.id and a.email = u.email
+   and private.adresse_autorisee(a.email) and a.confirmed_at is not null;
+```
+
+### 6.5 Contrôles après chaque étape
+- `list_migrations` montre la nouvelle ligne, et `select version, name, md5(statements[1]) from supabase_migrations.schema_migrations order by version desc limit 5;` donne le même md5 que `md5sum` sur le fichier.
+- Nombre de lignes de `test/rls/empreintes.sql` : 123 après le socle, 425 après le squelette, 452 après les droits, 454 après les fonctions (sur la branche, une extension de la plateforme peut en ajouter une). Après les quatre, comparaison ligne à ligne avec le banc :
+  ```bash
+  test/rls/lancer.sh --db capsul_ref --migrations-seules
+  docker exec -i capsul-pg psql -X -q -U postgres -h localhost -d capsul_ref -At -F $'\t' \
+    < test/rls/empreintes.sql | grep -v '^SET$' | sort > /tmp/empreintes-banc.tsv
+  psql "<chaîne de connexion de production>" -X -q -At -F $'\t' -f test/rls/empreintes.sql \
+    | grep -v '^SET$' | sort > /tmp/empreintes-prod.tsv
+  diff /tmp/empreintes-banc.tsv /tmp/empreintes-prod.tsv && echo identiques
+  ```
+  Avant toute migration, la sortie de production comparée à `test/rls/empreintes_production.tsv` (`diff <(sort test/rls/empreintes_production.tsv) /tmp/empreintes-prod.tsv`) doit être identique : 94 lignes.
+- `get_advisors` (sécurité et performance) : aucun `function_search_path_mutable` ni `unindexed_foreign_keys`.
+- PDF diagnostic (R4) : `/api/diagnostic-pdf` répond 200 avec la clé et 401 sans. La lecture anonyme des villes répond toujours :
+  ```bash
+  curl -s "$NEXT_PUBLIC_SUPABASE_URL/rest/v1/villes?select=nom,prix_m2_min,prix_m2_max,rendement_moyen_pct&slug=eq.reims" \
+    -H "apikey: $NEXT_PUBLIC_SUPABASE_ANON_KEY"      # attendu : une ligne, Reims
+  ```
+- Une connexion par rôle. Alvin et Lucas (admins) lisent toutes les fiches et téléchargent le PDF d'une fiche d'un collègue. Un chargé lit ses fiches, envoie puis supprime une photo, duplique une fiche avec ses photos et modifie une ville. Une fois l'écran livré, un compte de test inscrit voit l'écran d'attente.
+
+### 6.6 Si quelque chose échoue
+- Migration refusée : rien n'a changé, puisqu'elle tient en une transaction. Son message dit pourquoi.
+- Problème après application : d'abord une migration corrective, sous un nouveau nom. Sinon, les annulations dans l'ordre inverse, par `apply_migration` sous leur nom, en suivant `supabase/retour_arriere/README.md` :
+  - redéployer d'abord un code qui ne lit plus ce qu'on retire (sans `users.actif` avant `annulation_socle`, sinon toute lecture de `users` échoue) ;
+  - avant d'annuler, chercher les fonctions d'autres schémas qui citent un objet du sprint 1 (requête de la section 8 de `supabase/retour_arriere/README.md`) : les garde-fous des scripts ne les voient pas ;
+  - avant `annulation_socle`, relever comptes, fonctions et `private.fiches_supprimees`. S'il reste des comptes inactifs, les bannir (API d'administration d'Auth), attendre l'expiration de leurs jetons, puis appliquer la version forcée : sinon l'annulation leur rendrait les droits d'avant la v2, et un admin désactivé redeviendrait admin (lui retirer aussi ce rôle) ;
+  - les annulations des droits et du socle verrouillent aussi les tables d'auth et de storage : une connexion en cours (droits, socle) ou un envoi de photo en cours (socle) peut échouer une fois (« deadlock detected »). Si c'est l'annulation qui échoue, rien n'a changé : la relancer ;
+  - après `annulation_socle`, couper les inscriptions tant que le socle n'est pas rétabli.
+- Plus tard, si les connexions échouent après une mise à jour du service Auth : regarder d'abord les triggers de `auth.users` (`on_auth_user_created`, `on_auth_user_email_change`). Si Auth a renommé ou supprimé `email` ou `email_change`, supprimer `on_auth_user_email_change` (étape 2 de l'annulation du socle), puis l'adapter.
+- Éprouvé sur le banc : les quatre annulations ramènent exactement les 94 empreintes de production, refusent une seconde exécution, un ordre faux ou un objet inconnu, et les migrations se rejouent ensuite (446 tests, 0 échec). Au sprint 1, tables du suivi vides et comptes tous actifs, elles passent sans réglage. Deux vérifications indépendantes : la première a trouvé 5 problèmes, corrigés ; la seconde 4, restés ouverts (N2 à N5).
+
+## 7. Code de l'application à prévoir au sprint 1
+
+Ordre de livraison : Lucas admin, puis les migrations (le socle au moins, s'il part seul), puis seulement le code qui lit `users.actif`, puis `lib/supabase/clients.ts` (après la migration des fonctions), enfin l'inscription et l'activation d'Enzo. Livré avant le socle, un code qui lit `users.actif` casse la lecture de `users` pour toute l'équipe (42703), sauf s'il tolère l'absence de la colonne.
+
+**Avant la migration** (indépendant du schéma, utile dès maintenant)
+1. `lib/supabase/authErrors.ts` : `translateAuthError` traduit « Database error saving new user » par « Inscription réservée aux adresses @capsul-france.com. ».
+2. `app/inscription/page.tsx` : la même règle que la base, après passage en minuscules et retrait des espaces autour (une arobase, aucun espace, domaine exact). Aujourd'hui, `endsWith('@capsul-france.com')` refuse une adresse en majuscules que la base accepte, et laisse passer une adresse à deux arobases que la base refuse.
+3. `lib/supabase/projects.ts` : `ecritureVerifiee()` sur les `update*` et sur `deleteProject` (spécification 2.8). Une écriture refusée par la RLS (0 ligne, sans erreur) doit afficher « Échec », jamais « Enregistré ».
+4. Vérifier la longueur rendue par `remove()`, car un refus de la RLS rend une liste vide sans erreur : `deletePhoto` (`lib/supabase/storage.ts`), `deleteProject` (`lib/supabase/projects.ts`), `envoyerImageVille`, `retirerImageVille`, `supprimerVille` (`lib/supabase/villes.ts`).
+5. `uploadPhoto` (`lib/supabase/storage.ts`) retire le fichier déposé quand l'insertion de la ligne `project_images` échoue, comme `copierPhotosProjet` (point N1).
+6. `supprimerVille` : message de l'erreur 23503, « Des fiches, des opérations ou des clients utilisent cette ville. » (exact dès le squelette).
+7. Script R4 (spécification, section 7) : `chargerMarketData('Reims')` avec la clé anonyme, en échec si `villeConnue` est faux.
+
+**Avec la migration**
+8. Script de peuplement de la recette : comptes en `.test@capsul-france.com`, villes, échantillon de fiches. Il active les comptes créés après le socle, sinon ils restent inactifs.
+
+**Après la migration**
+9. Écran « Compte en attente d'activation » : `useUtilisateur` (`components/layout/navigation.ts`) lit `actif`, et `components/layout/AppLayout.tsx` affiche l'écran d'attente, sauf sur les pages d'authentification (`/api/diagnostic-pdf` ne passe pas par ce composant). Un compte n'est inactif que si `actif` vaut false. Une erreur de lecture de `users` est un statut inconnu, sans écran d'attente. En ligne avant toute nouvelle inscription.
+10. `estAdministrateur` (`lib/supabase/charge.ts`, appelé par `app/villes/[id]/page.tsx`) et le libellé « Admin » (`LIBELLES_ROLE`, `navigation.ts`) : admin seulement si le compte est actif, comme `private.is_admin()`.
+11. `lib/supabase/clients.ts` : appels de `creer_client` (clés autorisées, en-tête de la migration des RPC) et de `clients_similaires`, traduction des erreurs (`acces_refuse`, `compte_inactif`, `reattribution_reservee`, `champ_non_autorise`, `client_invalide`, `personnes_invalides`, `nom_obligatoire`, `ecriture_refusee`, 23505 pour un deuxième contact principal, 23514 pour une adresse ou un téléphone invalide). Avec `lib/utils/telephone.ts` (format E.164 exigé par la base), `lib/data/suivi.ts` (étapes, comparées à `private.rang_etape()` par un test) et les écrans Clients, Client et Nouveau client derrière `SUIVI_ACTIF`.
+12. Inscription d'Enzo, puis son activation (SQL de 6.4).
+
+Le reste du code du sprint 1 (`lib/data/typesBien.ts`, `lib/hooks/enregistrementAuto.ts`, nouvelle navigation et nouveaux libellés derrière `SUIVI_ACTIF`) suit la spécification, section 11, sans lien avec l'ordre des migrations.
+
+Pour plus tard : si l'application propose un jour de changer d'adresse, traduire l'erreur du service Auth quand l'adresse est hors du domaine. Aucun code n'utilise `service_role` aujourd'hui.
+
+## 8. Écarts avec la spécification et décisions à valider
+
+### 8.1 Écarts assumés
+- **E1.** Activation de tous les comptes existants, sans liste d'adresses dans le fichier (aucune donnée personnelle dans le dépôt) ni le contrôle des 7 comptes actifs de la spécification. Le contrôle annule tout si un compte est hors du domaine, dans `public.users` ou dans `auth.users`, ou s'il n'y a pas exactement 2 admins, avec un message distinct pour « moins » et « plus ». Les fonctions restent vides et se posent après (6.4). Enzo s'inscrit après le socle (décision du 3 décembre ; la section 13 le prévoyait avant).
+- **E2.** Règle du domaine `private.adresse_autorisee` : une arobase, aucun espace, domaine exact (sous-domaines refusés), une seule définition pour l'inscription, le changement d'adresse et l'activation. La règle de la spécification (`split_part(..., '@', 2)`) accepte `x@capsul-france.com@gmail.com` (vérifié).
+- **E3.** `alter default privileges in schema private revoke execute ... from public` est sans effet dans PostgreSQL (vérifié). Il est remplacé par des révocations explicites et des contrôles en fin de fichier.
+- **E4.** Exécutables par `authenticated`, en plus de la liste de la spécification : `en_reprise()` (appelée par des triggers avec les droits de l'appelant), `fiche_existe()` et `dernier_proprietaire()` (lues par la policy de suppression des photos).
+- **E5.** Suppression dans le dossier d'une fiche supprimée : par l'auteur du fichier, par le dernier propriétaire de la fiche (nouvelle table `private.fiches_supprimees`, trigger `c_fiche_supprimee`) ou par un admin. Ainsi `deleteProject` vide tout le dossier sans changement de code. Conséquence : un compte qui a supprimé une fiche ne se supprime plus (clé RESTRICT), il se bannit.
+- **E6.** Nouveau trigger `b_projects_avant` : identifiant d'une fiche figé depuis l'API (`identifiant_fige`), et aucune fiche créée sous l'identifiant d'un dossier de photos encore occupé (`dossier_occupe`). Exceptions : le propriétaire ou un admin qui enregistre sa fiche par un upsert, et un compte inactif, qui reçoit toujours le refus 42501 de la RLS.
+- **E7.** `project_images` : une policy par commande, avec la propriété de la fiche vérifiée explicitement pour l'écriture.
+- **E8.** Le socle supprime les 16 policies relevées le 3 décembre et s'annule si une autre existe, au lieu d'un relevé manuel le jour même.
+- **E9.** L'annuaire (`users_select`) est posé par le socle, pas par la migration des droits : le socle supprime l'ancienne policy et doit en poser une, sinon personne ne lirait plus sa propre ligne entre les deux migrations.
+- **E10.** Nouveau trigger `on_auth_user_email_change` sur `auth.users`, sans liste de colonnes : une liste créerait une dépendance qui bloquerait les migrations du service Auth.
+- **E11.** Index complets sur toutes les clés étrangères (`created_by` et `updated_by` compris), index composites pour les clés composites, contraintes CHECK nommées. `private.resumes_envoyes.user_id` en RESTRICT : la spécification écrit cascade, contre sa propre convention.
+- **E12.** Triggers de garde dès le sprint 1 (le calendrier 2.9 les plaçait au sprint 2) : `b_audit`, `b_clients_avant`, `b_figer_reprise`. Et `b_dates` sur les personnes, que la spécification ne prévoit pas (nommé autrement que `b_horodatage` de 2.6, qui pose aussi un auteur) : la date de création est posée par la base, puis figée. Cela tranche la question déjà ouverte sur `contacts.created_at`.
+- **E13.** Contrat de `creer_client` : clés inconnues refusées, seules les clés présentes insérées, adresses en minuscules et sans espaces, texte vide en null, villes en double ignorées, erreurs nommées, `acces_refuse` en premier pour un compte inactif. `b_clients_avant` ne vérifie rien pour un compte connecté inactif (la RLS le refuse ensuite) : il n'apprend pas quels comptes sont actifs.
+- **E14.** `clients_similaires` : compte inactif refusé (42501), meilleur motif par client, nom d'au moins 2 caractères, 5 résultats au plus, opérateur `%` pour passer par l'index trigramme.
+- **E15.** Bornes `lock_timeout` (5 s) et `transaction_timeout` (6 s) en tête de chaque migration et de chaque annulation : supautils 3.4.0 verrouille les tables d'auth et de storage à chaque policy créée ou supprimée.
+- **E16.** `service_role` reçoit l'usage de `private` et l'exécution de cinq fonctions (`en_reprise`, `est_membre_actif`, `compte_actif`, `is_admin`, `normaliser`). Sans eux, les traitements serveur prévus ne pourraient écrire ni client, ni partenaire, ni personne.
+- **E17.** Les tests RLS tournent sur le banc local (même image), pas sur la branche de recette comme l'écrit la section 7. Sur la branche : empreintes et recette à la main.
+
+### 8.2 Questions pour Alvin
+Chaque question donne ce qui est appliqué aujourd'hui. Répondre « 1 oui, 2 non... ».
+1. Écarts E1 à E17 acceptés, et la spécification mise à jour en conséquence (2.1 à 2.7, 2.9, section 7) ? Défaut : oui.
+2. Couper les inscriptions dès aujourd'hui et vérifier les connexions anonymes (section 3) ? Recommandé : oui. Rien n'est fait.
+3. Les quatre migrations ensemble en fin de sprint, ou le socle seul dès la bascule ? Défaut : ensemble si les inscriptions sont coupées, sinon le socle d'abord.
+4. Second compte d'Alvin : activé par le socle, ou désactivé juste après ? Défaut : activé.
+5. Origine « inconnue » à la création d'un client hors reprise. Appliqué : acceptée. Recommandé : refusée par la base (`b_clients_avant`, erreur `origine_obligatoire`), avant l'écran « Nouveau client » : dans la migration des droits si elle n'est pas encore appliquée, sinon par une migration corrective (tests 01, 03, 05 et 08 à adapter).
+6. Garder la clé RESTRICT de `private.fiches_supprimees` (désactiver puis bannir, jamais supprimer un compte) ? Défaut : oui. L'autre choix, cascade ou pas de clé, serait un écart à la convention.
+7. Droits de `service_role` (E16), plutôt que des triggers en SECURITY DEFINER ? Défaut : les droits.
+8. La lecture des clients et des personnes évalue `peut_voir_client` ligne par ligne (environ 50 µs par ligne d'après la revue : 15 ms pour 300 lignes, 150 ms pour 3 000). Garder le schéma unique de la section 7 ? Défaut : oui, remesurer au sprint 3.
+9. `stade` et `a_completer` restent modifiables par l'API pour qui peut modifier le client (`creer_client` les refuse) ? Défaut : oui ; un trigger pourra les figer au sprint 2.
+10. `anon` garde, hérités de la production, tous les droits de table sur `projects`, `project_images` et `config`, que la RLS ferme ? De même, `authenticated` reçoit par défaut TRUNCATE, REFERENCES et TRIGGER sur les tables du suivi, hors de la RLS mais hors de portée de l'API. Défaut : inchangé, à resserrer par une migration à part.
+11. `public.update_updated_at()` reste exécutable par `public` et `anon` (fonction de trigger, appel direct refusé) ? Défaut : inchangé.
+12. `clients_similaires` en SECURITY DEFINER ? Défaut : oui ; elle ne rend que ce que l'option 2 laisse déjà lire.
+13. Avant l'allumage de `SUIVI_ACTIF`, un membre actif atteint déjà clients, personnes, partenaires et `creer_client` par l'API ? Défaut : accepté (l'équipe seulement).
+14. Un compte inscrit mais non confirmé serait activé par le socle (aucun aujourd'hui) ? Défaut : accepté, avec le contrôle 4 de la section 5 le jour même.
+15. Passage en production : second `apply_migration` puis renommage du fichier, fusion de la branche, ou CLI (`historique-migrations.md`, section 6) ? Défaut : second `apply_migration`.
+16. Demander à Supabase la mise à jour de supautils (la version 3.4.4 ne verrouille plus auth et storage à chaque policy) ? Défaut : non, les bornes suffisent.
+17. Sprint 2 : découper `projects_owner` par commande avant d'ajouter `projects_lire_rattachees`, et tester les écritures sur une fiche rattachée d'un collègue (mutations équivalentes, section 4) ? Défaut : oui.
+
+Réponses par défaut de la spécification appliquées telles quelles (section 13, Alvin n°2 à 5 et 9) : activation depuis le dashboard avec une procédure écrite (6.4), domaine contrôlé par exception dans `handle_new_user`, branche persistante, chaque migration copiée dans le dépôt, `pg_dump` avant chaque migration sensible.
+
+### 8.3 Non résolus, à trancher
+- **N1. En-tête du socle, envoi de photo (contre-vérification, mineur).** L'en-tête dit qu'une requête annulée par un interblocage « échoue alors une fois, sans rien changer ». C'est faux pour un envoi de photo : le fichier est déjà déposé quand l'insertion de la ligne `project_images` échoue, et `uploadPhoto` ne le retire pas. Le fichier reste invisible dans le dossier de la fiche jusqu'à sa suppression. Proposé : corriger la phrase avant toute application (le md5 du socle change, sans conséquence avant), en gardant son début jusqu'à « échoue », que vérifie le scénario 10, par exemple « ... ou un envoi de photo échoue alors une fois et passe quand on recommence ; rien n'est enregistré, sauf le fichier d'un envoi de photo, déjà déposé, qui reste invisible dans le dossier de la fiche » ; et livrer le point 5 de la section 7.
+- **N2. Annulation, réimport (README des annulations, important).** Le réimport de la section 9 échoue en entier si une ligne exportée cite un compte ou une fiche disparus, alors que la section 6 fait supprimer les comptes inactifs sans fiche. Sans effet au sprint 1 tant que les tables du suivi sont vides. À corriger avant les premières données (sprint 2) : bannir tout compte cité par l'export, contrôler avant le réimport, et donner une issue pour une fiche disparue.
+- **N3. Annulation, course (mineur).** `annulation_squelette` compte les lignes et `annulation_socle` les comptes inactifs avant de verrouiller : une écriture validée entre les deux se perd sans refus. Proposé : recompter une fois les verrous pris.
+- **N4. Annulation, index (mineur).** Un index posé sur `users.actif`, `users.fonctions` ou `projects.client_id` disparaît sans refus ni avis, alors que la section 8 du README dit les index examinés. Proposé : ajouter ce cas aux garde-fous, ou corriger le README.
+- **N5. Annulation, renommage (mineur).** Le README demande de renommer les fichiers d'annulation avec les migrations, mais ses commandes et les messages des scripts citent les versions provisoires. Proposé : mettre le README à jour dans le commit du renommage.

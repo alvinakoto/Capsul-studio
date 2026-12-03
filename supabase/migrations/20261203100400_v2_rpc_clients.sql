@@ -24,16 +24,17 @@
 --     invalide, villes inconnues).
 --
 -- Prérequis : les migrations socle, squelette et droits des clients.
--- À appliquer dans une seule transaction (apply_migration le fait), lock_timeout de 5 s en tête comme les
--- migrations précédentes.
+-- À appliquer dans une seule transaction (apply_migration le fait), avec les bornes des migrations précédentes
+-- en tête : 5 s pour chaque attente d'un verrou (lock_timeout), 6 s pour toute la migration (transaction_timeout).
 --
 -- Effet sur l'application en service : aucun (fonctions encore inutilisées par le code).
 --
 -- Annulation (par apply_migration sous le nom annulation_rpc_clients) :
 --   drop function public.creer_client(jsonb, jsonb, uuid[]), public.clients_similaires(text, text[], text[]).
 
--- Au-delà de 5 s d'attente d'un verrou, la migration s'annule sans rien changer.
+-- Au-delà de 5 s d'attente d'un verrou, ou de 6 s pour toute la migration, elle s'annule sans rien changer.
 set local lock_timeout = '5s';
+set local transaction_timeout = '6s';
 
 create or replace function public.creer_client(p_client jsonb, p_contacts jsonb, p_villes uuid[])
 returns uuid

@@ -19,10 +19,20 @@
 --     migration s'annule en les listant ;
 --   - la migration de base 20261203100000_schema_initial.sql.
 --   À appliquer dans une seule transaction (apply_migration le fait) : tout passe ou rien ne change.
---   Chaque create ou drop policy de postgres verrouille aussi, jusqu'à la fin de la transaction, les tables
---   d'auth, de storage et de realtime (supautils 3.4.0, corrigé en 3.4.4). D'où le lock_timeout de 5 s en tête :
---   si une autre session tient l'une de ces tables, la migration s'annule (55P03, ou 40P01 en cas
---   d'interblocage) au lieu de bloquer connexions et photos derrière elle. Il suffit alors de la relancer.
+--   La migration verrouille public.users dès la section 2, et chaque create ou drop policy de postgres verrouille
+--   aussi, jusqu'à la fin de la transaction, les tables d'auth, de storage et de realtime (supautils 3.4.0,
+--   corrigé en 3.4.4) : pages, connexions et photos attendent derrière elle. D'où deux bornes en tête :
+--   lock_timeout de 5 s pour chaque attente d'un verrou (55P03 au-delà) et transaction_timeout de 6 s pour toute
+--   la migration (connexion coupée au-delà, « terminating connection due to transaction timeout »), sous les 8 s
+--   au bout desquelles une requête d'un compte connecté échoue (statement_timeout d'authenticated et
+--   d'authenticator). Si une autre session tient l'une de ces tables, la migration s'annule sans rien changer :
+--   il suffit de la relancer. En cas d'interblocage (40P01), PostgreSQL annule l'une des deux transactions, soit
+--   la migration (à relancer), soit la requête de l'autre session : une page, un enregistrement, une connexion
+--   ou un envoi de photo échoue alors une fois, sans rien changer, et passe quand on recommence. Par exemple, une
+--   page qui lit des fiches verrouille projects, puis attend public.users, que l'ancienne policy projects_owner
+--   lit par private.is_admin() pour les fiches d'un collègue ; la migration, qui tient public.users depuis la
+--   section 2, demande ensuite projects (section 6). Une requête anonyme qui attend plus de 3 s (PDF diagnostic,
+--   qui lit villes) échoue : appliquer en heure creuse.
 --
 -- Effet sur l'application en service :
 --   - comptes existants : tous activés, aucun changement visible (fiches, photos, villes, PDF) ;
@@ -35,15 +45,29 @@
 --     « Database error saving new user » (traduction à ajouter dans translateAuthError) ;
 --   - changement d'adresse de connexion (updateUser, dashboard) : refusé hors domaine dès la demande, erreur
 --     de base de données renvoyée par le service Auth ; dans le domaine, la nouvelle adresse est recopiée dans
---     users.email ;
+--     users.email. Le trigger on_auth_user_email_change n'a pas de liste de colonnes, pour ne pas bloquer une
+--     migration du service Auth qui changerait le type de email ou d'email_change : il s'exécute à chaque mise à
+--     jour de auth.users (connexions comprises) et ne fait rien quand l'adresse ne change pas. Sa fonction lit
+--     email et email_change par leur nom : si le service Auth renommait ou supprimait l'une de ces colonnes,
+--     toute mise à jour de auth.users échouerait ; supprimer alors le trigger (étape 2 de l'annulation) avant de
+--     l'adapter ;
+--   - comptes : un compte qui a supprimé une fiche ne se supprime plus (« Delete user » du dashboard ou API
+--     d'administration d'Auth : « Database error deleting user ») : private.fiches_supprimees garde son
+--     identifiant, avec une clé en RESTRICT comme toutes les clés vers users. La suppression douce de l'API
+--     d'administration d'Auth (adresse remplacée par un condensat) est refusée pour tout compte
+--     (domaine_non_autorise). Un compte qui quitte l'équipe se désactive (users.actif = false) et se bannit
+--     (auth.users.banned_until), il ne se supprime pas ;
 --   - photos : seul le propriétaire de la fiche (ou un admin) dépose, remplace ou supprime un fichier de son
 --     dossier ; après la suppression d'une fiche, son dernier propriétaire peut encore effacer tous les fichiers
 --     restés dans le dossier, même ceux d'un admin ou d'un ancien propriétaire, et l'auteur d'un fichier le
 --     sien (deleteProject supprime la ligne avant les fichiers). Aucun dossier orphelin en production le
 --     3 décembre : rien à reprendre ;
 --   - fiches : l'identifiant ne se modifie plus depuis l'API (identifiant_fige) et une fiche ne se crée pas
---     sous l'identifiant d'un dossier qui contient encore des photos (dossier_occupe). L'application laisse
---     toujours la base choisir l'identifiant : aucun changement visible ;
+--     sous l'identifiant d'un dossier qui contient encore des photos (dossier_occupe), sauf par l'appelant qui
+--     contrôle déjà la fiche de cet identifiant (son propriétaire, ou un admin) : insert ... on conflict, que la
+--     clé primaire et la RLS de la modification tranchent. Un compte inactif reçoit toujours le refus de la
+--     RLS (42501), jamais dossier_occupe. L'application laisse toujours la base choisir l'identifiant : aucun
+--     changement visible ;
 --   - villes : inchangé pour les comptes actifs ; la lecture anonyme des 5 colonnes (PDF diagnostic) reste ;
 --   - annuaire : nom, adresse, téléphone, rôle et fonctions de toute l'équipe lisibles par tout membre actif.
 --
@@ -61,9 +85,11 @@
 --   (update public.users set actif = false where id = '<uuid>').
 --
 -- Annulation (dans une transaction, après avoir annulé les migrations suivantes) :
---   0. avant d'annuler, bannir (auth.users.banned_until, par l'API d'administration d'Auth) ou supprimer les
---      comptes restés inactifs, inscrits ou désactivés depuis ce socle : l'annulation rend à tout compte
---      connecté les droits d'avant la v2 (ses fiches, toutes les villes, tout le bucket project-images).
+--   0. avant d'annuler, bannir (auth.users.banned_until, par l'API d'administration d'Auth) les comptes restés
+--      inactifs, inscrits ou désactivés depuis ce socle : l'annulation rend à tout compte connecté les droits
+--      d'avant la v2 (ses fiches, toutes les villes, tout le bucket project-images). Les supprimer ne marche que
+--      pour un compte sans fiche qui n'en a jamais supprimé (clés RESTRICT de projects et de
+--      private.fiches_supprimees) : bannir.
 --      Jouer chaque annulation par apply_migration, sous un nom explicite (annulation_rpc_clients,
 --      annulation_droits_clients, annulation_squelette, annulation_socle) et copiée dans supabase/migrations/,
 --      pour que l'historique des migrations, et donc les branches, suivent la production ;
@@ -84,8 +110,10 @@
 --   Les droits d'exécution retirés à public sur private.villes_avant_ecriture() et
 --   private.villes_propager_nom() (fonctions de trigger) peuvent rester retirés.
 
--- Au-delà de 5 s d'attente d'un verrou, la migration s'annule sans rien changer (voir « Prérequis »).
+-- Au-delà de 5 s d'attente d'un verrou, ou de 6 s pour toute la migration, elle s'annule sans rien changer
+-- (voir « Prérequis ») : lock_timeout borne chaque attente, pas leur somme.
 set local lock_timeout = '5s';
+set local transaction_timeout = '6s';
 
 -- 1. Extensions --------------------------------------------------------------------------------------------
 
@@ -243,7 +271,8 @@ comment on function private.fiche_existe(text) is
 -- Dernier propriétaire de chaque fiche supprimée (trigger c_fiche_supprimee). Après la suppression de la ligne,
 -- il peut encore vider le dossier de photos de la fiche, y compris les fichiers déposés par un admin ou par un
 -- ancien propriétaire (fiche réattribuée depuis le dashboard) : deleteProject efface la ligne, puis les fichiers.
--- Clé vers users en RESTRICT, comme les autres (un compte se désactive, il ne se supprime pas).
+-- Clé vers users en RESTRICT, comme les autres (un compte se désactive, il ne se supprime pas) : un compte qui a
+-- supprimé une fiche ne se supprime donc plus, il se bannit (voir « Effet sur l'application en service »).
 create table private.fiches_supprimees (
   id uuid primary key,                                                     -- identifiant de la fiche supprimée
   charge_id uuid not null references public.users(id) on delete restrict,  -- son propriétaire à la suppression
@@ -281,6 +310,14 @@ comment on function private.noter_fiche_supprimee() is
 -- les fichiers d'un collègue). L'application laisse toujours la base choisir l'identifiant. SECURITY DEFINER :
 -- le contrôle voit tout le bucket, quels que soient les droits de l'appelant. Sans effet sans jeton (dashboard,
 -- reprise).
+-- À l'insertion, le dossier n'est pas contrôlé :
+--   - pour un compte inactif : ce trigger passe avant la RLS, qui refusera l'insertion (42501) ; dossier_occupe
+--     lui dirait sinon quels dossiers contiennent des photos, alors qu'il ne liste pas le bucket ;
+--   - quand l'appelant contrôle déjà la fiche de cet identifiant (son propriétaire, ou un admin) : ce n'est pas
+--     une création mais un upsert (insert ... on conflict), un trigger before insert passant avant la détection
+--     du conflit ; la clé primaire et la RLS de la modification tranchent. Pour tout autre appelant, le dossier
+--     reste contrôlé même si une fiche porte cet identifiant : sinon, une suppression de cette fiche entre ce
+--     contrôle et l'insertion lui laisserait créer une fiche sous l'identifiant de son dossier encore plein.
 create or replace function private.projects_avant() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -292,9 +329,13 @@ begin
       raise exception 'identifiant_fige'
         using hint = 'L''identifiant d''une fiche ne se modifie pas.';
     end if;
-  elsif exists (select 1 from storage.objects o
-                 where o.bucket_id = 'project-images'
-                   and o.name like new.id::text || '/%') then
+  elsif private.est_membre_actif()
+        and not exists (select 1 from public.projects p
+                         where p.id = new.id
+                           and (p.charge_id = auth.uid() or private.is_admin()))
+        and exists (select 1 from storage.objects o
+                     where o.bucket_id = 'project-images'
+                       and o.name like new.id::text || '/%') then
     raise exception 'dossier_occupe'
       using hint = 'Des photos sont encore rangées sous cet identifiant de fiche.';
   end if;
@@ -334,7 +375,10 @@ $function$;
 -- demande (email_change, adresse en attente de confirmation) et à la confirmation (email). Une nouvelle adresse
 -- du domaine est recopiée dans users.email (annuaire, procédure d'activation). Le service Auth réécrit souvent
 -- toute la ligne : seule une adresse qui change vraiment est contrôlée, un compte plus ancien hors domaine
--- garde donc ses connexions jusqu'à sa suppression.
+-- garde donc ses connexions tant qu'il n'est pas banni.
+-- Trigger sans liste de colonnes (« update of email, email_change ») : une telle liste crée une dépendance sur
+-- ces colonnes, gérées par le service Auth, et ferait échouer toute migration d'Auth qui en changerait le type
+-- (0A000) ou en supprimerait une (2BP01). La fonction compare déjà l'ancienne et la nouvelle valeur.
 create or replace function private.adresse_auth_modifiee() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -355,7 +399,7 @@ end
 $$;
 comment on function private.adresse_auth_modifiee() is
   'Trigger on_auth_user_email_change : adresse de connexion dans le domaine, recopiée dans users.email.';
-create trigger on_auth_user_email_change before update of email, email_change on auth.users
+create trigger on_auth_user_email_change before update on auth.users
   for each row execute function private.adresse_auth_modifiee();
 
 -- 5. Droits d'exécution ----------------------------------------------------------------------------------

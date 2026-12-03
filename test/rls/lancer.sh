@@ -8,6 +8,8 @@
 # rôle postgres et dans une seule transaction (comme apply_migration) -> pgTAP et aides de test -> données de
 # test -> fichiers test/rls/[0-9]*.sql, sous le rôle postgres, sauf ceux dont le nom finit par « _api.sql » :
 # ceux-là sont joués dans une session ouverte comme celle de PostgREST (rôle de connexion authenticator).
+# Sans fichier désigné, il vérifie aussi que chaque migration postérieure à la migration de base commence par
+# ses bornes de verrouillage (lock_timeout et transaction_timeout).
 #
 # Usage, depuis la racine du dépôt (ou de n'importe où) :
 #   test/rls/lancer.sh                      # tout : migrations, données, tous les tests
@@ -74,6 +76,18 @@ admin -d "$DB" < "$ICI/donnees_test.sql"
 # 6. Tests
 if [ ${#FICHIERS[@]} -eq 0 ]; then
   while IFS= read -r f; do FICHIERS+=("$f"); done < <(cd "$ICI" && ls [0-9]*.sql 2>/dev/null)
+  # Bornes de verrouillage : chaque migration postérieure à la migration de base commence (après ses commentaires)
+  # par lock_timeout et transaction_timeout. essai_sur_existant.sh, scénarios 8 et 9, les vérifie en situation
+  # sur le socle ; ce contrôle les garde dans toutes les migrations, annulations comprises.
+  for m in "$REPO"/supabase/migrations/[0-9]*.sql; do
+    [ "$(basename "$m")" = "20261203100000_schema_initial.sql" ] && continue
+    if [ "$(grep -v -E '^[[:space:]]*(--|$)' "$m" | head -2)" = "set local lock_timeout = '5s';
+set local transaction_timeout = '6s';" ]; then
+      constat 1 "$(basename "$m") commence par lock_timeout (5 s) et transaction_timeout (6 s)"
+    else
+      constat 0 "$(basename "$m") commence par lock_timeout (5 s) et transaction_timeout (6 s)"
+    fi
+  done
 fi
 for f in ${FICHIERS[@]+"${FICHIERS[@]}"}; do
   if [ ! -f "$ICI/$f" ]; then

@@ -5,7 +5,7 @@
 -- Les objets qui appartiennent à une extension (pg_trgm, unaccent, uuid-ossp...) sont exclus.
 begin;
 set local client_min_messages = warning;
-select plan(16);
+select plan(17);
 
 -- 1. Les 13 tables de 2.2 à 2.5 existent
 select is_empty($$
@@ -145,7 +145,24 @@ select is_empty($$
          end
 $$, 'anon n''a aucun droit, de table ni de colonne, sur les 13 nouvelles tables');
 
--- 7. Les colonnes de users ajoutées par le socle : compte inactif par défaut
+-- 7. Aucun de nos triggers posés sur une table gérée par Supabase (schémas auth, storage, realtime) ne dépend
+--    d'une de ses colonnes, par une liste « update of » ou une clause when : PostgreSQL refuserait alors au
+--    service Auth ou Storage tout changement de type de cette colonne (0A000) et sa suppression (2BP01).
+select is_empty($$
+  select pg_catalog.format('%s : %s (colonne %s)', t.tgrelid::pg_catalog.regclass, t.tgname, a.attname)
+    from pg_catalog.pg_trigger t
+    join pg_catalog.pg_class c on c.oid = t.tgrelid
+    join pg_catalog.pg_proc f on f.oid = t.tgfoid
+    join pg_catalog.pg_depend d on d.classid = 'pg_catalog.pg_trigger'::pg_catalog.regclass and d.objid = t.oid
+                               and d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                               and d.refobjid = t.tgrelid and d.refobjsubid <> 0
+    join pg_catalog.pg_attribute a on a.attrelid = d.refobjid and a.attnum = d.refobjsubid
+   where c.relnamespace::pg_catalog.regnamespace::text in ('auth', 'storage', 'realtime')
+     and f.pronamespace in ('public'::pg_catalog.regnamespace, 'private'::pg_catalog.regnamespace)
+     and not t.tgisinternal
+$$, 'Aucun de nos triggers sur une table d''auth, de storage ou de realtime ne dépend d''une colonne (il bloquerait les migrations du service)');
+
+-- 8. Les colonnes de users ajoutées par le socle : compte inactif par défaut
 select is(tests.valeur($$
   select pg_catalog.pg_get_expr(d.adbin, d.adrelid)
     from pg_catalog.pg_attrdef d

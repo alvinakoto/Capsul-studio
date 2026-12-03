@@ -1,13 +1,13 @@
 -- 01. Comptes : un compte inactif n'a accès à rien, l'inscription et le changement d'adresse de connexion sont
--- réservés au domaine capsul-france.com, users reste en lecture seule depuis l'API et l'annuaire est lisible par
--- l'équipe active.
+-- réservés au domaine capsul-france.com, users reste en lecture seule depuis l'API, l'annuaire est lisible par
+-- l'équipe active, et un compte qui a supprimé une fiche se bannit au lieu de se supprimer.
 -- Sources : spécification 2.1 (socle), section 7 (socle commun, point 6, tests), section 11 (recette S1) ;
 -- décision du 3 décembre : annuaire = lecture de users élargie à l'équipe active.
 -- Comptes inactifs du jeu de test : ancien (ancien collaborateur, propriétaire de données), attente
 -- (vient de s'inscrire), externe (adresse gmail créée avant le contrôle du domaine).
 begin;
 set local client_min_messages = warning;
-select plan(97);
+select plan(103);
 
 -- 1. Un compte inactif ne lit rien, nulle part, pas même ses propres données
 select tests.se_connecter('ancien');
@@ -237,6 +237,29 @@ select is(tests.executer($$update auth.users set email_change = '', last_sign_in
   'Une demande de changement d''adresse se vide sans contrôle (confirmation ou annulation)');
 select is(tests.executer($$update auth.users set email = email, last_sign_in_at = now() where id = tests.uid('externe')$$), '1',
   'Une réécriture de la ligne sans changement d''adresse passe, même pour un compte externe plus ancien');
+
+-- 7 ter. Un compte se désactive et se bannit, il ne se supprime pas (effet écrit dans l'en-tête du socle) : un compte
+--    qui a supprimé une fiche garde une ligne dans private.fiches_supprimees (clé RESTRICT vers users), et la
+--    suppression douce du service Auth (adresse remplacée par un condensat) est refusée par le contrôle du domaine.
+--    Joué en postgres, qui écrit dans auth.users comme le service Auth.
+select is(tests.executer($$insert into auth.users (id, email, raw_user_meta_data, aud, role)
+                           values ('2a000000-0000-4000-8000-00000000000b', 'stagiaire.test@capsul-france.com',
+                                   '{"full_name":"Stagiaire TEST"}', 'authenticated', 'authenticated')$$), '1',
+  'Préparation : un stagiaire s''inscrit');
+select is(tests.executer($$update public.users set actif = true where id = '2a000000-0000-4000-8000-00000000000b'$$), '1',
+  'Préparation : le compte du stagiaire est activé depuis le dashboard');
+select tests.se_connecter_uid('2a000000-0000-4000-8000-00000000000b');
+select is(tests.executer($$insert into public.projects (id, name, city, charge_id, prix_achat)
+                           values ('2c000000-0000-4000-8000-0000000000b1', 'Fiche du stagiaire', 'Reims', auth.uid(), 1)$$), '1',
+  'Préparation : le stagiaire crée une fiche');
+select is(tests.executer($$delete from public.projects where id = '2c000000-0000-4000-8000-0000000000b1'$$), '1',
+  'Préparation : le stagiaire supprime sa fiche, il n''en a plus aucune');
+select tests.revenir();
+select matches(tests.executer($$delete from auth.users where id = '2a000000-0000-4000-8000-00000000000b'$$), '^erreur 23503',
+  'Un compte qui a supprimé une fiche ne se supprime plus (clé RESTRICT de private.fiches_supprimees) : il se bannit');
+select matches(tests.executer($$update auth.users set email = 'Qm9ndXNoYXNoMTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3A'
+                                where id = tests.uid('attente')$$),
+  '^erreur .*domaine_non_autorise', 'La suppression douce du service Auth (adresse remplacée par un condensat) est refusée');
 
 -- 8. Fonctions : seuls les 6 codes prévus, même depuis le dashboard
 select matches(tests.executer($$update public.users set fonctions = '{charge,pirate}' where id = tests.uid('quentin')$$), '^erreur 23514',
