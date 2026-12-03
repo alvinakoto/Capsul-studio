@@ -164,6 +164,18 @@ Capsul Studio est l'app web interne qui remplace le workflow Excel + Canva pour 
 - `IntersectionObserver` ne signale un élément que s'il croise l'écran : un saut de défilement (lien d'ancre, `scrollIntoView`, défilement rapide) le fait passer d'au-dessus à en dessous sans rien déclencher. Pour savoir où se trouve un élément, recalculer sa position au défilement et au redimensionnement (`ResultatFlottant`).
 - Lint `react-hooks/refs` : une fonction utilisée à l'affichage (condition, prop) ne doit lire aucune `ref.current`, même si elle ne sert qu'au clic. Faire cette lecture dans un effet déclenché par l'état (défilement du wizard au changement d'étape, `WizardShell.tsx`).
 
+## Capsul Studio v2 : décisions de cadrage (décembre 2026)
+
+- **Trois phases** voulues par Lucas : Phase 1, Studio remplace Notion (clients, opérations, tâches, fil d'activité, documents) ; Phase 2, prospection (fin de HubSpot) ; Phase 3, partenaires, commissions et tableaux de bord par rôle.
+- **Studio fait foi** : une seule source de vérité. En Phase 1, HubSpot ne garde que les prospects ; le client est créé dans Studio à la signature.
+- **Interne seulement** : pas d'espace client. Les groupes WhatsApp restent, les mails aux clients partent d'Outlook (Alvin administre Microsoft 365).
+- **Hors de Studio** : Calendly (Make vers Excel), la newsletter (Substack).
+- **Admins** : Alvin et Lucas. Droits : option 2 de la spec (lecture commune, modification par les intervenants), points de la section 7 aux réponses par défaut. Fonctions : Alvin gestion, Lucas direction et chargé, Quentin chargé, Eloïse, Florian et Jules chargés, Enzo déco.
+- **Commissions dans les deux sens** : VANETYS paie Capsul ; Capsul paie les CGP et les entreprises qui recommandent ; Capsul facture une rétro-commission à l'entreprise de rénovation. Les conventions restent dans Microsoft 365, Studio garde un lien.
+- **Reprise** : les 115 opérations terminées de Notion, par l'API officielle. L'ancienne base « Projets » de 2024 est ignorée. « Archivé » dans Notion = projet qui n'a pas abouti, mis de côté ; « Montant négocié » = remise obtenue sur le prix d'achat (par exemple −4 000 €).
+- **Moyens** : Supabase Pro, Alvin à 80 % de son temps.
+- **Vocabulaire** : « opération » pour le suivi (« projet » reste la fiche d'analyse), « Terminée », « Abandonnée ». Projet marchand = achat-revente de Lucas ; projet supp. = deuxième projet d'un client ; RP = résidence principale, parfois accompagnée ; LLD = location longue durée meublée (jamais nue) ; LCD = courte durée.
+
 ## Outils & intégrations externes (hors périmètre Capsul Studio mais pertinents pour le contexte business)
 
 - CRM : HubSpot (un seul pipeline en plan gratuit — renommer le pipeline par défaut plutôt que d'en créer un nouveau)
@@ -228,9 +240,11 @@ Site responsive (pas d'app native ni de PWA, choix d'Alvin), pour tous les usage
 - **S10 ✅** Refonte UI (octobre 2026, skill UI/UX Pro Max, maquettes validées par Alvin) — page projet (simulateur sur 2 colonnes, comparaison en tableau, projection avec fourchette Prudent/Réaliste, résultat persistant), dashboard (photo de couverture, filtres avec compteurs), wizard (composants restylés, honoraires détaillés, récap navy), pages d'auth (mise en page commune). Calculs recopiés supprimés (en-tête projet, carte, récap, BlocD) au profit de `depuisProjet.ts` / `calculsSaisie.ts`. PDF hors périmètre.
 - **S11 ✅** Catalogue de villes en base (demande Lucas) et immeubles à plusieurs lots (demande d'Eloïse, novembre 2026) : moteur lot par lot, saisie des lots, simulateur immeuble, page « Les lots » dans la fiche et le rapport. Au passage : unités insécables à l'écran, sous-titre de couverture recomposé, photos copiées à la duplication, virgule décimale des rentabilités du rapport.
 - **S12 ✅** Version mobile (novembre 2026, voir « Version mobile ») : barre d'onglets, simulateur et wizard adaptés au téléphone, clavier virtuel, cibles tactiles de 44px, pages de connexion compactes. Au passage : statut bloqué et écriture perdue de l'enregistrement automatique corrigés. Validée en émulation (375, 768, 1 100 et 1 280px), test sur appareil réel en attente.
+- **v2, Phase 1 (en préparation)** : Capsul Studio remplace Notion pour le suivi des clients et des opérations. Spécification dans `docs/v2/phase-1.md` (modèle de données, 46 tâches types, notifications, droits d'accès, reprise des 115 opérations, 6 sprints). Rien n'est implémenté.
 
 ## Reste à faire / en cours
 
+- **v2, Phase 1** : réponses de Lucas et d'Alvin reportées dans `docs/v2/phase-1.md` (section 13). Avant le sprint 1 : activer Supabase Pro, poser un instantané du schéma actuel comme migration de base (les tables d'origine ont été créées à la main, hors historique des migrations), créer le compte d'Enzo, passer Lucas admin.
 - **Version mobile, test sur appareil réel** : sur la preview de la branche `version-mobile`, vérifier sur un iPhone et un Android le clavier virtuel (bandeaux posés au-dessus, barre d'onglets masquée), l'envoi d'une photo prise sur place et l'encoche / la barre d'accueil, puis fusionner dans `main`.
 - **Mentions de protection, validation juridique** : faire relire `lib/pdf/common/mentions.ts`. Questions ouvertes : la fiche et le diagnostic, qui affichent un taux et une mensualité, sont-ils des publicités pour un crédit ? Statut de Capsul (carte de la loi Hoguet, ORIAS) et mentions d'identification qui en découlent ; rôle de Capsul sur les travaux selon le contrat.
 - **Mentions de protection, priorités 2** : TTC sur les honoraires, « CFE (exonérée 1ère année) », définition de la rentabilité, sources et dates de la page Ville, diagnostic (taux de marché écrit en dur, « 7 % de rendement moyen », « 7 marchés », mentions légales absentes, adresse Gmail).
@@ -255,6 +269,7 @@ Site responsive (pas d'app native ni de PWA, choix d'Alvin), pour tous les usage
 - Avancer sprint par sprint avec portes de validation
 - Qualité avant vitesse
 - Les changements de règles métier (ex : taux d'honoraires) sont historisés avec contexte et capacité d'override
+- **Prévenir avant toute réflexion approfondie** (specs, modèle de données, droits d'accès, choix d'architecture) : l'annoncer et attendre le feu vert d'Alvin, qui change de modèle avant qu'on commence.
 - **Textes UI chargé (hints, descriptions)** : éviter le tiret cadratin (—) pour accoler une clause explicative, ça sonne artificiel en français. Préférer une vraie phrase ou une virgule/deux-points. Retour explicite d'Alvin (S9) après plusieurs hints écrits avec ce tic.
 
 ## Routine de mise à jour de ce fichier

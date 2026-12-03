@@ -31,8 +31,8 @@ Lecture conseillée : Alvin, tout le document. Lucas, les sections 0, 3 et 13 (�
 - Calendly et son lien vers Excel ne changent pas. La newsletter reste hors de Studio. Les conventions partenaires restent dans Microsoft 365 : Studio garde un lien vers chacune.
 
 **Ce qu'on attend de toi**, avec une date pour chaque point (section 13) :
-- avant le sprint 3, le sens de deux colonnes Notion (« Archivé » et « Montant négocié ») ;
-- avant le sprint 4, la validation des 46 tâches types et les « 5 points essentiels au compromis » ;
+- ~~avant le sprint 3, le sens de deux colonnes Notion~~ : reçu le 3 décembre (« Archivé » = projet qui n'a pas abouti ; « Montant négocié » = remise) ;
+- ~~la validation des 46 tâches types~~ : validées le 3 décembre ; avant le sprint 4, les « 5 points essentiels au compromis », sur une proposition d'Alvin ;
 - pendant le sprint 4, la relecture du rapprochement des clients ;
 - les réponses aux autres questions de la section 13.
 
@@ -52,7 +52,7 @@ Chaque question a une réponse par défaut.
 - **Projet supp.** : une case sur l'opération (deuxième opération d'un même client), pas une nature.
 - **Fiche** (`projects`, inchangée) : la fiche d'analyse actuelle (wizard, simulateur, PDF). Le menu « Projets » devient « Fiches », l'adresse /projets ne change pas. Une fiche peut être proposée à un client, et une opération pointe vers la fiche retenue.
 - **Étape** : Sous offre, Offre validée, Compromis, Acte authentique, Travaux, Décoration, Terminée (ou « Terminé » comme dans Notion : section 13).
-- **Statut de l'opération** : En cours, Standby (l'étape est gardée, les rappels de jalons sont suspendus), Terminée, Abandonnée (avec un motif ; ou « Archivée » : section 13). Comme dans Notion, où l'on avait « Étape » et « État ».
+- **Statut de l'opération** : En cours, Standby (l'étape est gardée, les rappels de jalons sont suspendus), Terminée, Abandonnée (avec un motif). Comme dans Notion, où l'on avait « Étape » et « État ».
 - **Statut du client** : les 7 valeurs de Notion. Libre, Sous proposition, Standby, OFF et Terminé sont saisis. Sous offre et Sous projet sont déduits des opérations en cours, et Standby s'affiche aussi quand la seule opération active est en standby : rien n'est saisi deux fois.
 - **Exploitation** : LLD = location meublée longue durée, colocation comprise (jamais la location nue). LCD = courte durée. RP seulement comme critère de recherche d'un client.
 - **Jalon** : une date clé de l'opération (offre validée, compromis, limite d'obtention du prêt, accord de prêt, acte prévu puis signé, travaux, livraison, revente).
@@ -125,7 +125,7 @@ alter table public.users
   add column fonctions text[] not null default '{}'
     check (fonctions <@ array['charge','deco','travaux','gestion','direction','partenariats']);
 update public.users set actif = true where email in (/* les 7 adresses, vérifiées par Alvin */);
--- Fonctions par défaut (section 13) : Alvin {gestion}, Lucas {direction,charge}, Quentin {direction},
+-- Fonctions par défaut (section 13) : Alvin {gestion}, Lucas {direction,charge}, Quentin {charge},
 -- Eloïse, Florian, Jules {charge}, Enzo {deco}.
 do $$ begin                                 -- annule toute la migration si une adresse est fausse
   if (select count(*) from public.users where actif) <> 7
@@ -1224,12 +1224,14 @@ Réglages propres à cette option :
 ### Recommandation et points à trancher
 **Option 2.** La priorité de Lucas est de suivre les dossiers ensemble et de communiquer entre équipes. La lecture doit donc être commune, sinon les questions repartent sur WhatsApp. Limiter l'écriture aux intervenants protège les dates et les montants sans bloquer les échanges. Aucune lecture ne dépend d'une affectation, donc aucun dossier ne « disparaît ». Si « Rejoindre » s'avère pénible après un mois, on passe à l'option 1 en changeant le corps d'une fonction.
 
-À trancher ensemble, chaque point avec sa réponse par défaut :
+**Décidé le 3 décembre : option 2, et les réponses par défaut pour les points 2 à 10** (Quentin : voir le point 5).
+
+Points, avec la réponse retenue :
 1. **Option** 1, 2 ou 3 ? Par défaut : 2.
 2. **Changement de chargé d'un client ou de référent d'une opération.** Par défaut : par la personne en place, qui passe la main, ou par un admin ; par tout le monde si la personne en place n'a plus de compte actif. L'ouvrir à tout intervenant obligerait à fonder la confidentialité sur autre chose.
 3. **Montants facturés et reçus** (honoraires, rétro-commission, commission du courtier) modifiables seulement par la gestion et les admins, par un trigger de garde ? Par défaut : non, chaque modification est tracée dans le fil.
 4. **Catégories confidentielles** : fiche de renseignements et financement. Faut-il ajouter les compromis ? Par défaut : non.
-5. **Quentin** : compte non admin avec la fonction `direction` (par défaut), ou admin ?
+5. **Quentin** : ~~compte non admin avec la fonction `direction`~~ décidé le 3 décembre : compte non admin, fonction `charge`.
 6. **Annuaire** : lecture de `users` élargie à l'équipe active (par défaut), ou une RPC qui n'expose que le nom et les fonctions ?
 7. **Suppression d'un client ou d'une opération** : personne, admins compris (par défaut). Une suppression par les admins demanderait des suppressions en cascade, qui effaceraient le fil et les tâches.
 8. **Partenaires** : lecture, ajout, modification et désactivation par l'équipe active, comme les villes (par défaut) ; aucune suppression.
@@ -1439,7 +1441,7 @@ Sources : [tarifs Supabase](https://supabase.com/pricing), [facturation des bran
   | État Notion | Étape Notion | etape | statut |
   |---|---|---|---|
   | Terminé | toutes | `terminee` | `terminee` (étape Notion autre que Terminé : à vérifier) |
-  | Archivé | Terminé | `terminee` | `terminee` |
+  | Archivé | Terminé | `terminee` | `abandonnee`, motif `archive_notion` (contradictoire : à vérifier) |
   | Archivé | autre, Standby compris | étape correspondante | `abandonnee`, motif `archive_notion` (ou `doublon` après décision) |
   | En cours ou vide | Terminé | `terminee` | `terminee` (à vérifier) |
   | En cours ou vide | Standby | déduite de la dernière date remplie (acte, sinon compromis, sinon offre validée, sinon sous offre) | `standby` (à vérifier) |
@@ -1460,7 +1462,7 @@ Sources : [tarifs Supabase](https://supabase.com/pricing), [facturation des bran
   - acte authentique → `date_acte` si elle est passée, `date_acte_prevue` sinon.
 - **Montants** :
   - Prix d'achat → `prix_affiche` ;
-  - Montant négocié → `prix_achat` s'il vaut au moins la moitié du prix d'achat ; sinon défaut ci-dessus (ce peut être une remise). Le rapport de la reprise n°2 montre la distribution du rapport montant négocié / prix d'achat, pour trancher sur pièces ;
+  - Montant négocié = remise obtenue (réponse de Lucas, 3 décembre) → `prix_achat = prix_affiche − |montant|` (« −4 000 » et « 4 000 » donnent la même remise). Une remise d'au moins la moitié du prix d'achat ressemble à un prix saisi par erreur : `prix_achat` reste vide et la ligne part en anomalie. La valeur brute reste dans `import_notion` ;
   - Budget travaux → `budget_travaux` ; Budget décoration → `budget_decoration` ;
   - Honoraires Capsul sur l'achat → `honoraires_achat_factures` (vide → null, 0 → 0 : la différence compte pour les projets supp.).
 - Type → `type_bien` (Lot de deux appartements → `lot`, Local → `local`).
@@ -1702,21 +1704,21 @@ Chaque question a une réponse par défaut, appliquée si elle reste ouverte.
 
 ### Pour Lucas
 **Avant le sprint 3** (reprise des opérations)
-1. Que signifie « Archivé » dans Notion ? **Par défaut : avec l'étape Terminé, terminée ; sinon abandonnée.**
-2. « Montant négocié » : prix obtenu ou remise ? **Par défaut le prix obtenu**, quand il vaut au moins la moitié du prix d'achat. Sinon il est laissé vide, et la valeur brute est gardée.
+1. Que signifie « Archivé » dans Notion ? **Répondu : un projet qui n'a pas abouti, mis de côté.** Toujours `abandonnee`, motif `archive_notion` ; « Archivé » avec l'étape Terminé part en anomalie.
+2. « Montant négocié » : prix obtenu ou remise ? **Répondu : la remise obtenue sur le prix d'achat** (par exemple −4 000 €). Voir la section 10.
 
 **Avant le sprint 4** (tâches)
 
-3. Validation des 46 modèles (titres, responsables, délais), et qui envoie la liste de matériaux aux artisans, la déco ou le chargé ? **Par défaut la liste de la section 3**, avec la déco.
-4. Quels sont les « 5 points essentiels au compromis » ? **Par défaut, une aide vide à compléter.**
+3. Validation des 46 modèles (titres, responsables, délais), et qui envoie la liste de matériaux aux artisans, la déco ou le chargé ? **Répondu : validés**, avec la déco pour la liste de matériaux.
+4. Quels sont les « 5 points essentiels au compromis » ? **Proposition à préparer par Claude après recherche**, à valider par Alvin et Lucas avant le sprint 4.
 
 **Pendant le sprint 4** : relecture du rapport de rapprochement des clients et des défauts appliqués (section 10).
 
 **Vocabulaire**
 
-5. Libellé du suivi : « Opérations » ou « Projets », comme dans Notion ? **Par défaut « Opérations ».** Dans Studio, « projet » désigne depuis un an la fiche d'analyse (adresse `/projets`, PDF « fiche projet », habitudes des chargés) : réutiliser le mot pour le suivi lui garderait deux sens pendant des mois. Si Lucas préfère « Projets », seul le libellé change.
-6. Étape finale : « Terminé », comme dans Notion, ou « Terminée » ? **Par défaut « Terminée »**, accordé avec « opération ».
-7. Opération arrêtée avec un motif : « Archivée », comme dans Notion, ou « Abandonnée » ? **Par défaut « Abandonnée »**, plus clair à côté des motifs.
+5. Libellé du suivi : « Opérations » ou « Projets », comme dans Notion ? **Répondu : « Opérations ».** Dans Studio, « projet » désigne depuis un an la fiche d'analyse (adresse `/projets`, PDF « fiche projet », habitudes des chargés) : réutiliser le mot pour le suivi lui garderait deux sens pendant des mois. Si Lucas préfère « Projets », seul le libellé change.
+6. Étape finale : « Terminé », comme dans Notion, ou « Terminée » ? **Répondu : « Terminée »**, accordé avec « opération ».
+7. Opération arrêtée avec un motif : « Archivée », comme dans Notion, ou « Abandonnée » ? **Répondu : « Abandonnée »**, plus clair à côté des motifs.
 
 **Fonctionnement**
 
@@ -1741,15 +1743,15 @@ Chaque question a une réponse par défaut, appliquée si elle reste ouverte.
 23. Conservation : notifications lues 90 jours, documents des clients terminés conservés, clients OFF sans opération effacés après 3 ans ? **Par défaut oui**, à confirmer avec un juriste.
 
 ### Pour Alvin
-1. Option de droits et les 10 points de la section 7 ? **Par défaut l'option 2 et les réponses par défaut.**
+1. Option de droits et les 10 points de la section 7 ? **Répondu : l'option 2 et les réponses par défaut**, Quentin chargé.
 2. Lucas peut-il activer ou désactiver un compte, et changer ses fonctions, sans le dashboard, par une fonction réservée aux admins (`users` restant sans droit d'écriture depuis l'API) ? **Par défaut non**, avec une procédure écrite pour Alvin.
 3. Contrôle du domaine par une exception dans `handle_new_user`, ou par le hook « Before User Created » ? **Par défaut l'exception**, plus simple à tester, avec la traduction du message générique dans `translateAuthError`.
-4. Recette : branche persistante sur Pro, ou projet séparé gratuit ? **Par défaut la branche.** À vérifier d'abord : `list_migrations` couvre-t-il tout le schéma, alors qu'une partie a été créée à la main dans le dashboard ? Sinon, poser d'abord un instantané du schéma comme migration de base.
+4. Recette : branche persistante sur Pro, ou projet séparé gratuit ? **Par défaut la branche.** Vérifié le 3 décembre : l'historique commence en juillet 2026 (12 migrations) et ne contient pas la création de `projects`, `users`, `project_images` ni `config`. Le sprint 1 commence donc par un instantané du schéma actuel, posé comme migration de base, sinon une branche de recette naît sans ces tables.
 5. Copier chaque migration de la v2 dans `supabase/migrations/` du dépôt, toujours appliquée par `apply_migration` ? **Par défaut oui**, pour la rejouer sur la recette et la relire.
 6. Graph : permission d'application limitée par le rôle Exchange, certificat en production seulement ? **Par défaut oui.** La délégation par utilisateur est écartée : jetons à stocker, reconnexions imposées par la double authentification.
 7. Envoi Graph au sprint 5, ou en Phase 2 si l'application n'est pas prête ? Et pour la fiche jointe, variante « mail » ou session d'envoi (qui demande la lecture des 7 boîtes) ? **Par défaut le sprint 5 et la variante « mail »**, sans jamais retarder la bascule.
 8. Préférences de notification par personne ? **Par défaut aucune en Phase 1** ; une table à deux interrupteurs si quelqu'un le demande.
 9. Restauration à un instant donné (PITR) la première année ? **Par défaut non** : 100 $ par mois, plus une instance plus grosse. On garde les sauvegardes quotidiennes de Pro, un `pg_dump` avant chaque migration sensible et la copie mensuelle du stockage.
-10. Hébergement du projet dans l'Union européenne et accords de traitement en place ? **Par défaut : vérification le premier jour du sprint 1.** Si la région est hors de l'Union, on la garde en Phase 1 à condition que l'accord de traitement et les clauses types de Supabase soient signés et inscrits au registre RGPD. Sinon, on recrée le projet dans l'Union avant la migration socle, seul moment où aucune donnée client n'a encore été reprise.
-11. Fonctions des comptes : Alvin gestion ; Lucas direction et chargé ; Quentin direction ; Eloïse, Florian et Jules chargés ; Enzo déco ; Quentin non admin ? **Par défaut oui.**
+10. Hébergement du projet dans l'Union européenne et accords de traitement en place ? **Vérifié le 3 décembre : région `eu-central-1` (Francfort).** Reste à signer l'accord de traitement de Supabase (DPA) et à l'inscrire au registre RGPD. Si la région est hors de l'Union, on la garde en Phase 1 à condition que l'accord de traitement et les clauses types de Supabase soient signés et inscrits au registre RGPD. Sinon, on recrée le projet dans l'Union avant la migration socle, seul moment où aucune donnée client n'a encore été reprise.
+11. Fonctions des comptes : **Répondu : Alvin gestion ; Lucas direction et chargé ; Quentin chargé ; Eloïse, Florian et Jules chargés ; Enzo déco.** Constaté le 3 décembre : 7 comptes, dont 2 au nom d'Alvin (un admin, un chargé), aucun pour Enzo, Lucas pas encore admin. Avant la migration socle : créer le compte d'Enzo, passer Lucas admin, décider du second compte d'Alvin (la migration vérifie 7 comptes actifs et 2 admins).
 12. Écran de modification des modèles au sprint 6, ou corrections par migration ? **Par défaut au sprint 6, si le temps le permet.**
