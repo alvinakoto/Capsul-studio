@@ -3,10 +3,10 @@
 -- Pourquoi : une partie du schéma (projects, users, project_images, config) a été créée à la main dans le
 -- dashboard, hors de l'historique des migrations. Rejouer cet historique sur une base vierge (branche de
 -- recette, base locale) échouait donc dès la deuxième migration. Ce fichier remplace les 12 migrations
--- de juillet à novembre 2026, archivées dans supabase/migrations/_archive/.
+-- de juillet à novembre 2026, archivées dans supabase/historique/.
 --
 -- En production, ce fichier n'est JAMAIS exécuté : tout y existe déjà. Il y est seulement enregistré
--- comme appliqué (voir docs/v2/sprint-1/migrations.md, « Historique des migrations »).
+-- comme appliqué (voir docs/v2/sprint-1/historique-migrations.md).
 --
 -- Vérifié par empreintes : appliqué sur une base vierge identique à la plateforme, il produit exactement
 -- le même catalogue que la production (colonnes, contraintes, index, fonctions, triggers, RLS, policies,

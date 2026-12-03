@@ -1,0 +1,213 @@
+-- Droits des clients, personnes, villes recherchées et partenaires (sprint 1, spécification docs/v2/phase-1.md,
+-- section 7, option 2 décidée le 3 décembre : lecture commune, modification par les intervenants).
+--
+-- Objet :
+--   1. fonctions de droits : private.est_intervenant_client, peut_voir_client et peut_modifier_client (corps
+--      de l'option 2), peut_voir_confidentiel, peut_modifier_operation, telles que spécifiées ;
+--   2. triggers de garde dont l'option 2 a besoin dès le premier jour sur ces tables : b_audit (clients,
+--      partenaires), b_figer_reprise et b_clients_avant (clients), b_horodatage (contacts.updated_at).
+--      Écart assumé avec le calendrier 2.9, qui les plaçait au sprint 2 : sans b_clients_avant, n'importe
+--      quel intervenant remplacerait le chargé actif d'un collègue, et creer_client (migration suivante)
+--      s'appuie sur la vérification du compte actif. Aucun trigger d'événement ni de notification ;
+--   3. policies : clients (lire, créer, modifier ; aucune suppression), contacts et client_villes (lire par
+--      peut_voir_client, ajouter, modifier, supprimer par peut_modifier_client), partenaires (lire, ajouter,
+--      modifier par l'équipe active ; aucune suppression).
+--
+-- Règles de l'option 2 :
+--   - tout membre actif lit les clients, leurs personnes et leurs villes recherchées ;
+--   - modifient un client : son chargé, les intervenants de l'une de ses opérations et les admins ; tout
+--     membre actif tant que le client n'a pas de chargé actif (pour se l'attribuer) ;
+--   - un chargé actif ne change que par lui-même ou par un admin (b_clients_avant) ; un chargé attribué est
+--     toujours un compte actif.
+--
+-- Prérequis : 20261203100100_v2_socle.sql et 20261203100200_v2_squelette.sql.
+-- À appliquer dans une seule transaction (apply_migration le fait).
+--
+-- Effet sur l'application en service : aucun (tables encore inutilisées par le code).
+--
+-- Annulation (dans une transaction, après avoir annulé la migration des RPC) :
+--   drop policy clients_lire, clients_creer, clients_modifier on public.clients (une instruction par policy),
+--     de même contacts_*, client_villes_*, partenaires_* ;
+--   drop trigger b_audit on public.clients ; drop trigger b_audit on public.partenaires ;
+--   drop trigger b_clients_avant on public.clients ; drop trigger b_figer_reprise on public.clients ;
+--   drop trigger b_horodatage on public.contacts ;
+--   drop function private.peut_modifier_operation(uuid), private.peut_voir_confidentiel(uuid),
+--     private.peut_modifier_client(uuid), private.peut_voir_client(uuid), private.est_intervenant_client(uuid),
+--     private.clients_avant(), private.figer_reprise().
+
+-- 1. Fonctions de droits ---------------------------------------------------------------------------------
+
+-- Chargé du client, ou intervenant de l'une de ses opérations.
+create or replace function private.est_intervenant_client(p_client uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.clients c where c.id = p_client and c.charge_id = (select auth.uid()))
+      or exists (select 1 from public.operation_membres m join public.operations o on o.id = m.operation_id
+                  where o.client_id = p_client and m.user_id = (select auth.uid()))
+$$;
+comment on function private.est_intervenant_client(uuid) is
+  'Vrai si l''appelant est le chargé du client ou un intervenant de l''une de ses opérations.';
+
+-- Option 2 : lecture commune.
+create or replace function private.peut_voir_client(p_client uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.est_membre_actif()
+$$;
+comment on function private.peut_voir_client(uuid) is
+  'Droit de lecture d''un client et de ce qui s''y rattache. Option 2 : tout membre actif.';
+
+-- Option 2 : modification par le chargé, les intervenants et les admins, ou par tous sans chargé actif.
+create or replace function private.peut_modifier_client(p_client uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.est_membre_actif() and (private.is_admin()
+    or exists (select 1 from public.clients c where c.id = p_client
+               and (c.charge_id is null or not private.compte_actif(c.charge_id)))
+    or private.est_intervenant_client(p_client))
+$$;
+comment on function private.peut_modifier_client(uuid) is
+  'Droit de modification d''un client. Option 2 : chargé, intervenants, admins, ou tous si aucun chargé actif.';
+
+-- Pièces confidentielles (sprint 5) : chargé du client, référent de l'une de ses opérations, admins.
+create or replace function private.peut_voir_confidentiel(p_client uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.est_membre_actif() and (private.is_admin()
+    or exists (select 1 from public.clients c where c.id = p_client and c.charge_id = (select auth.uid()))
+    or exists (select 1 from public.operations o where o.client_id = p_client and o.charge_id = (select auth.uid())))
+$$;
+comment on function private.peut_voir_confidentiel(uuid) is
+  'Droit de lire les pièces confidentielles d''un client : son chargé, le référent d''une opération, les admins.';
+
+create or replace function private.peut_modifier_operation(p_op uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.peut_modifier_client((select client_id from public.operations where id = p_op))
+$$;
+comment on function private.peut_modifier_operation(uuid) is
+  'Droit de modification d''une opération : celui de son client.';
+
+-- 2. Triggers de garde -------------------------------------------------------------------------------------
+
+-- notion_id et import_notion ne sont posés que par la reprise et ne se modifient jamais depuis l'API.
+-- Version clients ; operations (charge_historique, intervenants_historiques) et documents (notion_ref)
+-- s'y ajouteront aux sprints 2 et 5.
+create or replace function private.figer_reprise() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if private.en_reprise() or auth.uid() is null then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    new.notion_id := null;
+    new.import_notion := null;
+  else
+    new.notion_id := old.notion_id;
+    new.import_notion := old.import_notion;
+  end if;
+  return new;
+end
+$$;
+comment on function private.figer_reprise() is
+  'Trigger b_figer_reprise : colonnes de la reprise Notion non modifiables depuis l''API.';
+
+-- Un chargé attribué est un compte actif ; un chargé actif ne change que par lui-même ou par un admin.
+create or replace function private.clients_avant() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if private.en_reprise() then
+    return new;
+  end if;
+  if new.charge_id is not null and (tg_op = 'INSERT' or new.charge_id is distinct from old.charge_id)
+     and not private.compte_actif(new.charge_id) then
+    raise exception 'compte_inactif';
+  end if;
+  if tg_op = 'UPDATE' and old.charge_id is not null and new.charge_id is distinct from old.charge_id
+     and private.compte_actif(old.charge_id) and old.charge_id <> (select auth.uid()) and not private.is_admin() then
+    raise exception 'reattribution_reservee';
+  end if;
+  return new;
+end
+$$;
+comment on function private.clients_avant() is
+  'Trigger b_clients_avant : chargé actif exigé, réattribution par le chargé en place ou un admin.';
+
+-- Noms en b_ : gardes et horodatage, exécutés dans l'ordre alphabétique.
+create trigger b_audit before insert or update on public.partenaires
+  for each row execute function private.horodater();
+create trigger b_audit before insert or update on public.clients
+  for each row execute function private.horodater();
+create trigger b_clients_avant before insert or update on public.clients
+  for each row execute function private.clients_avant();
+create trigger b_figer_reprise before insert or update on public.clients
+  for each row execute function private.figer_reprise();
+create trigger b_horodatage before update on public.contacts
+  for each row execute function public.update_updated_at();
+
+-- 3. Policies ------------------------------------------------------------------------------------------------
+
+-- Clients. Aucune policy de suppression, admins compris (section 7, point 7).
+create policy clients_lire on public.clients for select to authenticated
+  using (private.peut_voir_client(id));
+create policy clients_creer on public.clients for insert to authenticated
+  with check ((select private.est_membre_actif()));
+create policy clients_modifier on public.clients for update to authenticated
+  using (private.peut_modifier_client(id))
+  with check (private.peut_modifier_client(id));
+
+-- Personnes.
+create policy contacts_lire on public.contacts for select to authenticated
+  using (private.peut_voir_client(client_id));
+create policy contacts_ajouter on public.contacts for insert to authenticated
+  with check (private.peut_modifier_client(client_id));
+create policy contacts_modifier on public.contacts for update to authenticated
+  using (private.peut_modifier_client(client_id))
+  with check (private.peut_modifier_client(client_id));
+create policy contacts_supprimer on public.contacts for delete to authenticated
+  using (private.peut_modifier_client(client_id));
+
+-- Villes recherchées.
+create policy client_villes_lire on public.client_villes for select to authenticated
+  using (private.peut_voir_client(client_id));
+create policy client_villes_ajouter on public.client_villes for insert to authenticated
+  with check (private.peut_modifier_client(client_id));
+create policy client_villes_modifier on public.client_villes for update to authenticated
+  using (private.peut_modifier_client(client_id))
+  with check (private.peut_modifier_client(client_id));
+create policy client_villes_supprimer on public.client_villes for delete to authenticated
+  using (private.peut_modifier_client(client_id));
+
+-- Partenaires : l'équipe active lit, ajoute, modifie et désactive ; aucune suppression (point 8).
+create policy partenaires_lire on public.partenaires for select to authenticated
+  using ((select private.est_membre_actif()));
+create policy partenaires_ajouter on public.partenaires for insert to authenticated
+  with check ((select private.est_membre_actif()));
+create policy partenaires_modifier on public.partenaires for update to authenticated
+  using ((select private.est_membre_actif()))
+  with check ((select private.est_membre_actif()));
+
+-- 4. Droits d'exécution ----------------------------------------------------------------------------------
+
+revoke execute on function private.est_intervenant_client(uuid), private.peut_voir_client(uuid),
+  private.peut_modifier_client(uuid), private.peut_voir_confidentiel(uuid), private.peut_modifier_operation(uuid),
+  private.figer_reprise(), private.clients_avant()
+  from public, anon;
+-- est_intervenant_client n'est appelée que par peut_modifier_client (SECURITY DEFINER) ; fonctions de trigger.
+revoke execute on function private.est_intervenant_client(uuid), private.figer_reprise(), private.clients_avant()
+  from authenticated;
+-- Lues par les policies (celles des sprints 2 à 5 pour peut_modifier_operation et peut_voir_confidentiel).
+grant execute on function private.peut_voir_client(uuid), private.peut_modifier_client(uuid),
+  private.peut_modifier_operation(uuid), private.peut_voir_confidentiel(uuid)
+  to authenticated;
+
+-- Contrôle final : aucune fonction de private exécutable par public ou anon.
+do $$
+declare
+  v_ouvertes text;
+begin
+  select string_agg(p.oid::regprocedure::text, ', ')
+    into v_ouvertes
+    from pg_catalog.pg_proc p
+   where p.pronamespace = 'private'::regnamespace
+     and (pg_catalog.has_function_privilege('public', p.oid, 'execute')
+          or pg_catalog.has_function_privilege('anon', p.oid, 'execute'));
+  if v_ouvertes is not null then
+    raise exception 'droits annulés : fonctions de private exécutables par public ou anon (%)', v_ouvertes;
+  end if;
+end $$;
