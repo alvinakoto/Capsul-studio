@@ -4,9 +4,12 @@
 --   1. extensions pg_trgm et unaccent (schéma extensions) ;
 --   2. users.actif et users.fonctions, activation de tous les comptes existants, contrôlée ;
 --   3. fonctions du socle dans private (compte actif, admin, date de Paris, reprise, normalisation, horodatage) ;
---   4. contrôle du domaine à l'inscription par la base (handle_new_user) ; un nouveau compte est inactif ;
+--   4. contrôle du domaine par la base, à l'inscription (handle_new_user) et à chaque changement d'adresse de
+--      connexion (trigger on_auth_user_email_change sur auth.users) ; un nouveau compte est inactif ;
 --   5. durcissement de l'existant : toutes les policies de projects, project_images, villes, users et des
 --      buckets project-images et villes réécrites avec une clause « to » explicite et un compte actif exigé ;
+--      identifiant d'une fiche figé depuis l'API (b_projects_avant) et dernier propriétaire de chaque fiche
+--      supprimée gardé dans private.fiches_supprimees (c_fiche_supprimee), pour le nettoyage de son dossier ;
 --   6. annuaire : tout membre actif lit tous les comptes, chacun lit sa propre ligne même inactif.
 --
 -- Prérequis :
@@ -16,16 +19,31 @@
 --     migration s'annule en les listant ;
 --   - la migration de base 20261203100000_schema_initial.sql.
 --   À appliquer dans une seule transaction (apply_migration le fait) : tout passe ou rien ne change.
+--   Chaque create ou drop policy de postgres verrouille aussi, jusqu'à la fin de la transaction, les tables
+--   d'auth, de storage et de realtime (supautils 3.4.0, corrigé en 3.4.4). D'où le lock_timeout de 5 s en tête :
+--   si une autre session tient l'une de ces tables, la migration s'annule (55P03, ou 40P01 en cas
+--   d'interblocage) au lieu de bloquer connexions et photos derrière elle. Il suffit alors de la relancer.
 --
 -- Effet sur l'application en service :
 --   - comptes existants : tous activés, aucun changement visible (fiches, photos, villes, PDF) ;
 --   - nouveau compte : inactif, il ne lit rien d'autre que sa propre ligne de users tant qu'un admin ne l'a
 --     pas activé (écran « Compte en attente d'activation » à livrer avant toute nouvelle inscription) ;
+--   - le code qui lit users.actif (écran d'attente, estAdministrateur, libellé « Admin ») se livre après les
+--     quatre migrations du sprint 1, jamais avant : sans la colonne, la lecture de users échoue (42703) pour
+--     tout le monde. Il ne traite un compte comme inactif que si actif vaut false ;
 --   - inscription hors domaine, même par appel direct à l'API : refusée par la base, signUp renvoie
 --     « Database error saving new user » (traduction à ajouter dans translateAuthError) ;
+--   - changement d'adresse de connexion (updateUser, dashboard) : refusé hors domaine dès la demande, erreur
+--     de base de données renvoyée par le service Auth ; dans le domaine, la nouvelle adresse est recopiée dans
+--     users.email ;
 --   - photos : seul le propriétaire de la fiche (ou un admin) dépose, remplace ou supprime un fichier de son
---     dossier ; après la suppression d'une fiche, son propriétaire peut encore effacer ses fichiers restés
---     dans le dossier (deleteProject supprime la ligne avant les fichiers) ;
+--     dossier ; après la suppression d'une fiche, son dernier propriétaire peut encore effacer tous les fichiers
+--     restés dans le dossier, même ceux d'un admin ou d'un ancien propriétaire, et l'auteur d'un fichier le
+--     sien (deleteProject supprime la ligne avant les fichiers). Aucun dossier orphelin en production le
+--     3 décembre : rien à reprendre ;
+--   - fiches : l'identifiant ne se modifie plus depuis l'API (identifiant_fige) et une fiche ne se crée pas
+--     sous l'identifiant d'un dossier qui contient encore des photos (dossier_occupe). L'application laisse
+--     toujours la base choisir l'identifiant : aucun changement visible ;
 --   - villes : inchangé pour les comptes actifs ; la lecture anonyme des 5 colonnes (PDF diagnostic) reste ;
 --   - annuaire : nom, adresse, téléphone, rôle et fonctions de toute l'équipe lisibles par tout membre actif.
 --
@@ -33,25 +51,41 @@
 --   update public.users set fonctions = '{gestion}'          where id = '<uuid du compte admin d Alvin>';
 --   update public.users set fonctions = '{direction,charge}' where id = '<uuid de Lucas>';
 --   update public.users set fonctions = '{charge}'           where id in ('<Quentin>', '<Eloïse>', '<Florian>', '<Jules>');
---   Enzo, après son inscription et la mise en ligne de l'écran d'attente :
---   update public.users set actif = true, fonctions = '{deco}' where id = '<uuid d Enzo>';
+--   Enzo, après son inscription et la mise en ligne de l'écran d'attente. L'activation ne passe que si son
+--   adresse de connexion est celle de users, dans le domaine et confirmée (1 ligne attendue, 0 sinon) :
+--   update public.users u set actif = true, fonctions = '{deco}'
+--     from auth.users a
+--    where u.id = '<uuid d Enzo>' and a.id = u.id and a.email = u.email
+--      and private.adresse_autorisee(a.email) and a.confirmed_at is not null;
 --   Second compte d'Alvin (rôle charge) : activé comme les autres ; le désactiver s'il ne sert pas
 --   (update public.users set actif = false where id = '<uuid>').
 --
 -- Annulation (dans une transaction, après avoir annulé les migrations suivantes) :
+--   0. avant d'annuler, bannir (auth.users.banned_until, par l'API d'administration d'Auth) ou supprimer les
+--      comptes restés inactifs, inscrits ou désactivés depuis ce socle : l'annulation rend à tout compte
+--      connecté les droits d'avant la v2 (ses fiches, toutes les villes, tout le bucket project-images).
+--      Jouer chaque annulation par apply_migration, sous un nom explicite (annulation_rpc_clients,
+--      annulation_droits_clients, annulation_squelette, annulation_socle) et copiée dans supabase/migrations/,
+--      pour que l'historique des migrations, et donc les branches, suivent la production ;
 --   1. supprimer les policies créées ici (projects_owner, project_images_lire, project_images_ajouter,
 --      project_images_modifier, project_images_supprimer, users_select, villes_lire_equipe,
 --      villes_lire_anon, villes_ajouter, villes_modifier, villes_supprimer,
 --      project_images_fichiers_lire, _ajouter, _modifier, _supprimer, villes_fichiers_lire, _ajouter,
 --      _modifier, _supprimer) et recréer celles de la migration de base (section « Policies ») ;
---   2. recréer private.is_admin() et public.handle_new_user() avec le texte de la migration de base ;
---   3. drop function private.est_membre_actif(), private.compte_actif(uuid), private.aujourdhui(),
+--   2. drop trigger on_auth_user_email_change on auth.users ; drop trigger b_projects_avant on public.projects ;
+--      drop trigger c_fiche_supprimee on public.projects ;
+--   3. recréer private.is_admin() et public.handle_new_user() avec le texte de la migration de base ;
+--   4. drop function private.est_membre_actif(), private.compte_actif(uuid), private.aujourdhui(),
 --      private.en_reprise(), private.normaliser(text), private.horodater(), private.fiche_existe(text),
---      private.adresse_autorisee(text) ;
---   4. alter table public.users drop column actif, drop column fonctions ;
---   5. drop extension unaccent, pg_trgm, si rien d'autre ne s'en sert.
+--      private.adresse_autorisee(text), private.adresse_auth_modifiee(), private.dernier_proprietaire(text),
+--      private.noter_fiche_supprimee(), private.projects_avant() ; drop table private.fiches_supprimees ;
+--   5. alter table public.users drop column actif, drop column fonctions ;
+--   6. drop extension unaccent, pg_trgm, si rien d'autre ne s'en sert.
 --   Les droits d'exécution retirés à public sur private.villes_avant_ecriture() et
 --   private.villes_propager_nom() (fonctions de trigger) peuvent rester retirés.
+
+-- Au-delà de 5 s d'attente d'un verrou, la migration s'annule sans rien changer (voir « Prérequis »).
+set local lock_timeout = '5s';
 
 -- 1. Extensions --------------------------------------------------------------------------------------------
 
@@ -102,6 +136,7 @@ do $$
 declare
   v_hors_domaine text;
   v_admins integer;
+  v_liste_admins text;
 begin
   if not exists (select 1 from public.users) then
     return;
@@ -121,9 +156,14 @@ begin
     raise exception 'activation annulée : comptes hors du domaine capsul-france.com (%). Les supprimer ou corriger leur adresse avant d''appliquer.', v_hors_domaine;
   end if;
 
-  select count(*) into v_admins from public.users where actif and role = 'admin';
-  if v_admins <> 2 then
+  -- Exactement 2 admins (Alvin et Lucas, décision du 3 décembre) : ni moins, ni un compte promu par erreur.
+  select count(*), string_agg(email, ', ' order by email)
+    into v_admins, v_liste_admins
+    from public.users where actif and role = 'admin';
+  if v_admins < 2 then
     raise exception 'activation annulée : % compte(s) admin au lieu de 2. Poser le rôle admin de Lucas depuis le dashboard avant d''appliquer.', v_admins;
+  elsif v_admins > 2 then
+    raise exception 'activation annulée : % comptes admin au lieu de 2 (%). Retirer le rôle admin en trop depuis le dashboard avant d''appliquer.', v_admins, v_liste_admins;
   end if;
 end $$;
 
@@ -200,6 +240,70 @@ $$;
 comment on function private.fiche_existe(text) is
   'Vrai si le dossier project-images donné correspond à une fiche existante (comparaison en texte).';
 
+-- Dernier propriétaire de chaque fiche supprimée (trigger c_fiche_supprimee). Après la suppression de la ligne,
+-- il peut encore vider le dossier de photos de la fiche, y compris les fichiers déposés par un admin ou par un
+-- ancien propriétaire (fiche réattribuée depuis le dashboard) : deleteProject efface la ligne, puis les fichiers.
+-- Clé vers users en RESTRICT, comme les autres (un compte se désactive, il ne se supprime pas).
+create table private.fiches_supprimees (
+  id uuid primary key,                                                     -- identifiant de la fiche supprimée
+  charge_id uuid not null references public.users(id) on delete restrict,  -- son propriétaire à la suppression
+  supprimee_le timestamptz not null default now()
+);
+create index fiches_supprimees_charge_id_idx on private.fiches_supprimees (charge_id);
+comment on table private.fiches_supprimees is
+  'Dernier propriétaire de chaque fiche supprimée, pour le nettoyage de son dossier de photos.';
+alter table private.fiches_supprimees enable row level security;
+revoke all on table private.fiches_supprimees from public, anon, authenticated;
+
+-- Lue par la policy de suppression du bucket project-images, quels que soient les droits de l'appelant.
+create or replace function private.dernier_proprietaire(p_dossier text) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select f.charge_id from private.fiches_supprimees f where f.id::text = p_dossier
+$$;
+comment on function private.dernier_proprietaire(text) is
+  'Propriétaire, au moment de sa suppression, de la fiche dont le dossier project-images est donné (texte).';
+
+create or replace function private.noter_fiche_supprimee() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into private.fiches_supprimees (id, charge_id)
+  values (old.id, old.charge_id)
+  on conflict (id) do update set charge_id = excluded.charge_id, supprimee_le = pg_catalog.now();
+  return null;
+end
+$$;
+comment on function private.noter_fiche_supprimee() is
+  'Trigger c_fiche_supprimee : garde le dernier propriétaire d''une fiche supprimée.';
+
+-- Garde de l'identifiant des fiches (trigger b_projects_avant). Le premier segment du chemin d'une photo est
+-- l'identifiant de sa fiche : une fiche créée sous l'identifiant d'un dossier qui contient encore des photos,
+-- ou dont on change l'identifiant pour celui d'un tel dossier, en prendrait le contrôle (remplacer ou effacer
+-- les fichiers d'un collègue). L'application laisse toujours la base choisir l'identifiant. SECURITY DEFINER :
+-- le contrôle voit tout le bucket, quels que soient les droits de l'appelant. Sans effet sans jeton (dashboard,
+-- reprise).
+create or replace function private.projects_avant() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if private.en_reprise() or auth.uid() is null then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' then
+    if new.id is distinct from old.id then
+      raise exception 'identifiant_fige'
+        using hint = 'L''identifiant d''une fiche ne se modifie pas.';
+    end if;
+  elsif exists (select 1 from storage.objects o
+                 where o.bucket_id = 'project-images'
+                   and o.name like new.id::text || '/%') then
+    raise exception 'dossier_occupe'
+      using hint = 'Des photos sont encore rangées sous cet identifiant de fiche.';
+  end if;
+  return new;
+end
+$$;
+comment on function private.projects_avant() is
+  'Trigger b_projects_avant : identifiant d''une fiche figé, jamais celui d''un dossier de photos occupé.';
+
 -- 4. Inscription : domaine vérifié par la base ------------------------------------------------------------
 
 -- Même corps qu'avant, précédé du contrôle du domaine. Le compte créé est inactif (défaut de users.actif).
@@ -226,6 +330,34 @@ begin
 end;
 $function$;
 
+-- Changement d'adresse de connexion (updateUser, dashboard) : même règle qu'à l'inscription, vérifiée dès la
+-- demande (email_change, adresse en attente de confirmation) et à la confirmation (email). Une nouvelle adresse
+-- du domaine est recopiée dans users.email (annuaire, procédure d'activation). Le service Auth réécrit souvent
+-- toute la ligne : seule une adresse qui change vraiment est contrôlée, un compte plus ancien hors domaine
+-- garde donc ses connexions jusqu'à sa suppression.
+create or replace function private.adresse_auth_modifiee() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.email is distinct from old.email then
+    if not private.adresse_autorisee(new.email) then
+      raise exception 'domaine_non_autorise'
+        using hint = 'Seules les adresses @capsul-france.com peuvent se connecter à Capsul Studio.';
+    end if;
+    update public.users set email = new.email where id = new.id;
+  end if;
+  if coalesce(new.email_change, '') <> '' and new.email_change is distinct from old.email_change
+     and not private.adresse_autorisee(new.email_change) then
+    raise exception 'domaine_non_autorise'
+      using hint = 'Seules les adresses @capsul-france.com peuvent se connecter à Capsul Studio.';
+  end if;
+  return new;
+end
+$$;
+comment on function private.adresse_auth_modifiee() is
+  'Trigger on_auth_user_email_change : adresse de connexion dans le domaine, recopiée dans users.email.';
+create trigger on_auth_user_email_change before update of email, email_change on auth.users
+  for each row execute function private.adresse_auth_modifiee();
+
 -- 5. Droits d'exécution ----------------------------------------------------------------------------------
 
 -- Une fonction nouvelle est exécutable par public : on retire ce droit à chacune. La ligne de la
@@ -234,15 +366,20 @@ $function$;
 -- est remplacée par ces révocations explicites et par le contrôle de fin de fichier.
 revoke execute on function private.est_membre_actif(), private.compte_actif(uuid), private.aujourdhui(),
   private.en_reprise(), private.normaliser(text), private.horodater(), private.fiche_existe(text),
-  private.adresse_autorisee(text)
+  private.adresse_autorisee(text), private.adresse_auth_modifiee(), private.dernier_proprietaire(text),
+  private.noter_fiche_supprimee(), private.projects_avant()
   from public, anon;
-revoke execute on function private.horodater(), private.adresse_autorisee(text) from authenticated;
+-- Fonctions de trigger (aucun droit d'exécution n'est demandé quand un trigger se déclenche) et règle du domaine.
+revoke execute on function private.horodater(), private.adresse_autorisee(text), private.adresse_auth_modifiee(),
+  private.noter_fiche_supprimee(), private.projects_avant()
+  from authenticated;
 
 -- authenticated : fonctions lues par les policies, les index ou les triggers qui s'exécutent avec les droits
 -- de l'appelant. en_reprise() s'ajoute à la liste de la spécification : horodater(), clients_avant() et
--- figer_reprise() l'appellent avec les droits de l'appelant.
+-- figer_reprise() l'appellent avec les droits de l'appelant ; fiche_existe() et dernier_proprietaire() sont
+-- lues par la policy de suppression du bucket project-images.
 grant execute on function private.est_membre_actif(), private.compte_actif(uuid), private.aujourdhui(),
-  private.en_reprise(), private.normaliser(text), private.fiche_existe(text)
+  private.en_reprise(), private.normaliser(text), private.fiche_existe(text), private.dernier_proprietaire(text)
   to authenticated;
 
 -- Fonctions déjà présentes dans private (villes_avant_ecriture, villes_propager_nom) : droits par défaut
@@ -283,6 +420,12 @@ begin
     raise exception 'durcissement annulé : policies inattendues (%). Les relever et les intégrer avant d''appliquer.', v_restantes;
   end if;
 end $$;
+
+-- Fiches : identifiant figé depuis l'API, dernier propriétaire gardé à la suppression (fonctions plus haut).
+create trigger b_projects_avant before insert or update of id on public.projects
+  for each row execute function private.projects_avant();
+create trigger c_fiche_supprimee after delete on public.projects
+  for each row execute function private.noter_fiche_supprimee();
 
 -- Fiches : le propriétaire ou un admin, avec un compte actif.
 create policy projects_owner on public.projects for all to authenticated
@@ -359,8 +502,10 @@ create policy project_images_fichiers_modifier on storage.objects for update to 
               and exists (select 1 from public.projects p
                            where p.id::text = (storage.foldername(objects.name))[1]
                              and (p.charge_id = (select auth.uid()) or (select private.is_admin()))));
--- Suppression : dossier d'une fiche possédée (ou admin) ; ou dossier d'une fiche qui n'existe plus, pour
--- les fichiers qu'on y a déposés (ou pour un admin). deleteProject supprime la fiche puis ses fichiers.
+-- Suppression : dossier d'une fiche possédée (ou admin) ; ou dossier d'une fiche qui n'existe plus, pour son
+-- dernier propriétaire (tous les fichiers restés, même ceux d'un admin ou d'un ancien propriétaire), pour
+-- l'auteur d'un fichier et pour un admin. deleteProject supprime la fiche puis ses fichiers. Personne ne dépose
+-- dans un tel dossier (policy d'ajout) ni ne le reprend sous une nouvelle fiche (b_projects_avant).
 create policy project_images_fichiers_supprimer on storage.objects for delete to authenticated
   using (bucket_id = 'project-images'
          and (select private.est_membre_actif())
@@ -368,7 +513,9 @@ create policy project_images_fichiers_supprimer on storage.objects for delete to
                        where p.id::text = (storage.foldername(objects.name))[1]
                          and (p.charge_id = (select auth.uid()) or (select private.is_admin())))
               or (not private.fiche_existe((storage.foldername(objects.name))[1])
-                  and (objects.owner_id = (select auth.uid())::text or (select private.is_admin())))));
+                  and (objects.owner_id = (select auth.uid())::text
+                       or private.dernier_proprietaire((storage.foldername(objects.name))[1]) = (select auth.uid())
+                       or (select private.is_admin())))));
 
 -- Bucket villes : catalogue partagé, toute l'équipe active ajoute, remplace et supprime les images
 -- (l'ancienne image d'une ville a souvent été envoyée par un autre chargé).
@@ -402,6 +549,7 @@ begin
   if not (pg_catalog.has_function_privilege('authenticated', 'private.est_membre_actif()', 'execute')
           and pg_catalog.has_function_privilege('authenticated', 'private.is_admin()', 'execute')
           and pg_catalog.has_function_privilege('authenticated', 'private.fiche_existe(text)', 'execute')
+          and pg_catalog.has_function_privilege('authenticated', 'private.dernier_proprietaire(text)', 'execute')
           and pg_catalog.has_function_privilege('authenticated', 'private.en_reprise()', 'execute')) then
     raise exception 'socle annulé : une fonction lue par les policies n''est pas exécutable par authenticated';
   end if;

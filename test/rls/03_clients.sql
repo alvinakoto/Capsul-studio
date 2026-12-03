@@ -2,14 +2,15 @@
 -- lecture par toute l'équipe active ; modification par le chargé du client, les intervenants de l'une de ses
 -- opérations et les admins, ou par tout membre actif tant que le client n'a pas de chargé actif ; aucune
 -- suppression de client, admins compris. Changement de chargé : par la personne en place ou par un admin
--- (point 2), jamais vers un compte inactif. Colonnes d'audit et colonnes de la reprise posées par la base.
--- Sources : spécification 2.2, 2.6 (b_audit, b_clients_avant, b_figer_reprise), section 7 (option 2, points 2
--- et 7, tests), section 11 (recette S1).
+-- (point 2), jamais vers un compte inactif. Colonnes d'audit, dates des personnes et colonnes de la reprise
+-- posées par la base. Une personne ou une ville recherchée ne passe pas vers un client qu'on ne peut pas modifier.
+-- Sources : spécification 2.2, 2.6 (b_audit, b_clients_avant, b_figer_reprise ; b_dates sur contacts), section 7
+-- (option 2, points 2 et 7, tests), section 11 (recette S1).
 -- Jeu de test : client_eloise (chargée eloise ; enzo, déco de son opération, en est intervenant), client_sans
 -- (sans chargé, repris de Notion), client_ancien (chargé inactif), client_quentin (chargé quentin).
 begin;
 set local client_min_messages = warning;
-select plan(75);
+select plan(88);
 
 -- 1. Lecture commune : chaque membre actif lit tous les clients (4), personnes (5) et villes recherchées (4)
 select tests.se_connecter('alvin');
@@ -95,6 +96,28 @@ select is(tests.executer($$update public.contacts set nom = 'Exemple-Durand' whe
   'Enzo (intervenant) modifie une personne de client_eloise');
 select is(tests.executer($$delete from public.contacts where id = tests.id('contact_eloise_2')$$), '1',
   'Enzo (intervenant) supprime une personne de client_eloise');
+-- Dates d'une personne posées par la base (b_dates) : created_at à l'insertion puis figé, updated_at à chaque écriture
+select is(tests.executer($$update public.contacts set created_at = '2001-01-01', updated_at = '2001-01-01', prenom = prenom
+                           where id = tests.id('contact_eloise')$$), '1',
+  'Enzo modifie une personne de client_eloise en envoyant des dates forgées');
+select tests.revenir();
+select is(tests.valeur($$select (created_at > '2026-01-01' and created_at < now() and updated_at = now())::text
+                          from public.contacts where id = tests.id('contact_eloise')$$), 'true',
+  'La date de création d''une personne ne change pas, et updated_at prend l''heure de la modification');
+select tests.se_connecter('enzo');
+select is(tests.executer($$insert into public.contacts (client_id, prenom, created_at, updated_at)
+                           values (tests.id('client_eloise'), 'Datée', '2030-01-01', '2030-01-01')$$), '1',
+  'Enzo ajoute une personne en envoyant des dates forgées');
+select tests.revenir();
+select is(tests.valeur($$select (created_at = now() and updated_at = now())::text from public.contacts
+                          where client_id = tests.id('client_eloise') and prenom = 'Datée'$$), 'true',
+  'created_at et updated_at d''une nouvelle personne sont l''heure du serveur, pas les dates envoyées');
+-- Déplacer une personne vers un client qu'on ne peut pas modifier : refusé par le with check de contacts_modifier
+-- (personnes non principales, pour que l'index contacts_un_principal ne réponde pas à la place de la RLS)
+select tests.se_connecter('enzo');
+select matches(tests.executer($$update public.contacts set client_id = tests.id('client_quentin')
+                                where client_id = tests.id('client_eloise') and prenom = 'Nina'$$), '^erreur 42501',
+  'Enzo (intervenant chez client_eloise) ne déplace pas une personne de client_eloise vers client_quentin');
 select tests.se_connecter('quentin');
 select matches(tests.executer($$insert into public.contacts (client_id, prenom, telephone)
                                 values (tests.id('client_eloise'), 'Intrus', '+33611000011')$$), '^erreur 42501',
@@ -106,6 +129,14 @@ select is(tests.executer($$delete from public.contacts where id = tests.id('cont
 select is(tests.executer($$insert into public.contacts (client_id, prenom, telephone)
                            values (tests.id('client_sans'), 'Paul', '+33611000012')$$), '1',
   'Quentin ajoute une personne à un client sans chargé');
+select matches(tests.executer($$update public.contacts set client_id = tests.id('client_eloise'), est_principal = false
+                                where id = tests.id('contact_sans')$$), '^erreur 42501',
+  'Quentin ne déplace pas une personne d''un client sans chargé vers client_eloise');
+select is(tests.executer($$insert into public.contacts (client_id, prenom) values (tests.id('client_quentin'), 'Inès')$$), '1',
+  'Quentin ajoute une personne à son client');
+select matches(tests.executer($$update public.contacts set client_id = tests.id('client_eloise')
+                                where client_id = tests.id('client_quentin') and prenom = 'Inès'$$), '^erreur 42501',
+  'Quentin ne déplace pas une personne de son client vers client_eloise');
 
 -- 5. Villes recherchées
 select tests.se_connecter('quentin');
@@ -113,11 +144,20 @@ select matches(tests.executer($$insert into public.client_villes (client_id, vil
   '^erreur 42501', 'Quentin (non intervenant) n''ajoute pas de ville recherchée à client_eloise');
 select is(tests.executer($$delete from public.client_villes where client_id = tests.id('client_eloise') and ville_id = tests.id('reims')$$), '0',
   'Quentin (non intervenant) ne retire pas de ville recherchée à client_eloise');
+select is(tests.executer($$update public.client_villes set ville_id = tests.id('epernay')
+                           where client_id = tests.id('client_eloise') and ville_id = tests.id('reims')$$), '0',
+  'Quentin (non intervenant) ne change pas une ville recherchée de client_eloise');
+select matches(tests.executer($$update public.client_villes set client_id = tests.id('client_eloise'), ville_id = tests.id('epernay')
+                                where client_id = tests.id('client_sans') and ville_id = tests.id('reims')$$), '^erreur 42501',
+  'Quentin ne déplace pas une ville recherchée d''un client sans chargé vers client_eloise');
 select tests.se_connecter('enzo');
 select is(tests.executer($$insert into public.client_villes (client_id, ville_id) values (tests.id('client_eloise'), tests.id('epernay'))$$), '1',
   'Enzo (intervenant) ajoute une ville recherchée à client_eloise');
 select is(tests.executer($$delete from public.client_villes where client_id = tests.id('client_eloise') and ville_id = tests.id('troyes')$$), '1',
   'Enzo (intervenant) retire une ville recherchée de client_eloise');
+select is(tests.executer($$update public.client_villes set ville_id = tests.id('troyes')
+                           where client_id = tests.id('client_eloise') and ville_id = tests.id('reims')$$), '1',
+  'Enzo (intervenant) change une ville recherchée de client_eloise');
 
 -- 6. Contraintes des personnes, imposées par la base
 select tests.se_connecter('eloise');
@@ -166,6 +206,14 @@ select tests.revenir();
 select is(tests.valeur($$select (created_by = tests.uid('quentin') and created_at between now() and clock_timestamp())::text
                           from public.clients where nom = 'Client Audit Essai'$$), 'true',
   'L''auteur et la date de création ne changent pas après une modification');
+select tests.se_connecter('eloise');
+select is(tests.executer($$update public.clients set notes = 'audit', updated_by = tests.uid('alvin'), updated_at = '2001-01-01'
+                           where id = tests.id('client_eloise')$$), '1',
+  'Eloïse modifie son client en envoyant un auteur et une date de modification forgés');
+select tests.revenir();
+select is(tests.valeur($$select (updated_by = tests.uid('eloise') and updated_at = now())::text
+                          from public.clients where id = tests.id('client_eloise')$$), 'true',
+  'updated_by et updated_at d''une modification sont posés par la base, pas par l''appelant');
 select tests.se_connecter('quentin');
 select matches(tests.executer($$insert into public.clients (nom, date_signature_contrat, notion_id, import_notion)
                                 values ('Client Notion Essai', current_date, 'notion-forge', '{"forge": true}')$$), '^(1$|erreur 42501)',

@@ -118,13 +118,15 @@ constat() {
   fi
 }
 
-# Joue des tests pgTAP lus sur l'entrée standard, sous le rôle postgres, et affiche « ✓ libellé : N ok » ou
-# le détail des échecs. Une erreur SQL ou un nombre de tests différent du plan compte comme un échec.
+# Joue des tests pgTAP lus sur l'entrée standard et affiche « ✓ libellé : N ok » ou le détail des échecs. Une
+# erreur SQL ou un nombre de tests différent du plan compte comme un échec. $3 : rôle de connexion, postgres par
+# défaut ; authenticator pour une session ouverte comme celle de PostgREST (connexion locale en trust dans le
+# conteneur, aucun mot de passe).
 # Cumule TOTAL_TESTS et TOTAL_ECHECS : appeler avec une redirection (< fichier, < <(commande)), jamais au bout
 # d'un tube, qui la ferait tourner dans un sous-shell et perdrait les totaux.
 jouer_tap() {
-  local db="$1" libelle="$2" sortie n_ok n_ko erreurs
-  sortie="$(pg_db "$db" -At 2>&1 || true)"
+  local db="$1" libelle="$2" connexion="${3:-postgres}" sortie n_ok n_ko erreurs
+  sortie="$(docker exec -i "$CONTENEUR" psql -X -q -v ON_ERROR_STOP=1 -U "$connexion" -h localhost -d "$db" -At 2>&1 || true)"
   n_ok=$(grep -c '^ok ' <<<"$sortie" || true)
   n_ko=$(grep -c '^not ok ' <<<"$sortie" || true)
   erreurs=$(grep -E '^(psql:|ERROR|ERREUR)|# Looks like' <<<"$sortie" || true)

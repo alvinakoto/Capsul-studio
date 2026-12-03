@@ -6,7 +6,8 @@
 #
 # Étapes : base vierge -> toutes les migrations de supabase/migrations, dans l'ordre de leur nom, chacune en
 # rôle postgres et dans une seule transaction (comme apply_migration) -> pgTAP et aides de test -> données de
-# test -> fichiers test/rls/[0-9]*.sql.
+# test -> fichiers test/rls/[0-9]*.sql, sous le rôle postgres, sauf ceux dont le nom finit par « _api.sql » :
+# ceux-là sont joués dans une session ouverte comme celle de PostgREST (rôle de connexion authenticator).
 #
 # Usage, depuis la racine du dépôt (ou de n'importe où) :
 #   test/rls/lancer.sh                      # tout : migrations, données, tous les tests
@@ -80,7 +81,10 @@ for f in ${FICHIERS[@]+"${FICHIERS[@]}"}; do
     TOTAL_ECHECS=$((TOTAL_ECHECS + 1))
     continue
   fi
-  jouer_tap "$DB" "$f" < "$ICI/$f"
+  case "$f" in
+    *_api.sql) jouer_tap "$DB" "$f" authenticator < "$ICI/$f" ;;   # session comme celle de PostgREST
+    *) jouer_tap "$DB" "$f" < "$ICI/$f" ;;
+  esac
 done
 echo "$TOTAL_TESTS tests, $TOTAL_ECHECS échecs."
 [ "$TOTAL_ECHECS" -eq 0 ]

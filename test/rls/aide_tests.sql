@@ -1,9 +1,10 @@
 -- Aides des tests RLS : schéma tests, chargé par test/rls/lancer.sh en supabase_admin, après pgTAP et avant
 -- donnees_test.sql. Il n'existe que dans la base de test locale, jamais en production.
 --
--- Changer de compte. Chaque fichier de test tourne en psql sous le rôle postgres, dans une transaction annulée
--- à la fin. Pour agir comme un compte, on change de rôle et de jeton dans cette transaction, comme le fait
--- PostgREST (set_config(..., true) : réglage local à la transaction, effacé par le rollback final).
+-- Changer de compte. Chaque fichier de test tourne en psql sous le rôle postgres (sauf les fichiers *_api.sql,
+-- joués dans une session authenticator comme celle de PostgREST), dans une transaction annulée à la fin. Pour
+-- agir comme un compte, on change de rôle et de jeton dans cette transaction, comme le fait PostgREST
+-- (set_config(..., true) : réglage local à la transaction, effacé par le rollback final).
 --   select tests.se_connecter('quentin');  -- rôle authenticated, jeton de Quentin : sa RLS s'applique
 --   select tests.se_connecter_uid('<uuid>'); -- même chose pour un compte désigné par son identifiant
 --   select tests.anonyme();                -- rôle anon, sans compte

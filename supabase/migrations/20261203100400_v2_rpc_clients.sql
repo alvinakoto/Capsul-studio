@@ -3,9 +3,11 @@
 -- Objet :
 --   1. public.creer_client(p_client, p_contacts, p_villes) : crée en une transaction le client, ses personnes
 --      et ses villes recherchées, puis pose le chargé en dernier. SECURITY INVOKER : chaque écriture passe
---      par la RLS de l'appelant. Un non-admin peut ainsi créer un client pour un collègue ;
+--      par la RLS de l'appelant. Un non-admin peut ainsi créer un client pour un collègue. Compte actif
+--      vérifié en première ligne, comme clients_similaires : un compte inactif n'apprend rien ;
 --   2. public.clients_similaires(p_nom, p_emails, p_telephones) : au plus 5 clients proches, pour signaler
---      un doublon pendant la saisie. SECURITY DEFINER, compte actif vérifié en première ligne.
+--      un doublon pendant la saisie. SECURITY DEFINER, compte actif vérifié en première ligne. La branche du
+--      nom passe par l'index trigramme clients_nom_trgm (opérateur %, seuil 0,3 par défaut, sous le 0,5 exigé).
 --
 -- Contrat de creer_client :
 --   - p_client : objet JSON aux clés type_client, nom, statut, date_signature_contrat, budget,
@@ -16,16 +18,22 @@
 --   - p_contacts : tableau JSON de personnes aux clés prenom, nom, email, telephone, est_principal,
 --     hubspot_id ; l'adresse est enregistrée en minuscules et sans espaces autour, un texte vide devient null ;
 --   - p_villes : identifiants de villes du catalogue ;
---   - erreurs : compte_inactif (chargé choisi inactif), champ_non_autorise, client_invalide,
---     personnes_invalides, nom_obligatoire, ecriture_refusee ; et celles des contraintes (personne
---     principale en double, adresse ou téléphone invalide, villes inconnues).
+--   - erreurs : acces_refuse (42501, appelant inactif, avant toute autre vérification), compte_inactif (chargé
+--     choisi inactif), champ_non_autorise, client_invalide, personnes_invalides, nom_obligatoire,
+--     ecriture_refusee ; et celles des contraintes (personne principale en double, adresse ou téléphone
+--     invalide, villes inconnues).
 --
 -- Prérequis : les migrations socle, squelette et droits des clients.
--- À appliquer dans une seule transaction (apply_migration le fait).
+-- À appliquer dans une seule transaction (apply_migration le fait), lock_timeout de 5 s en tête comme les
+-- migrations précédentes.
 --
 -- Effet sur l'application en service : aucun (fonctions encore inutilisées par le code).
 --
--- Annulation : drop function public.creer_client(jsonb, jsonb, uuid[]), public.clients_similaires(text, text[], text[]).
+-- Annulation (par apply_migration sous le nom annulation_rpc_clients) :
+--   drop function public.creer_client(jsonb, jsonb, uuid[]), public.clients_similaires(text, text[], text[]).
+
+-- Au-delà de 5 s d'attente d'un verrou, la migration s'annule sans rien changer.
+set local lock_timeout = '5s';
 
 create or replace function public.creer_client(p_client jsonb, p_contacts jsonb, p_villes uuid[])
 returns uuid
@@ -42,6 +50,10 @@ declare
   v_id uuid;
   v_lignes integer;
 begin
+  -- Un compte inactif n'apprend rien, pas même si le chargé choisi est actif.
+  if not private.est_membre_actif() then
+    raise exception 'acces_refuse' using errcode = '42501';
+  end if;
   if p_client is null or pg_catalog.jsonb_typeof(p_client) <> 'object' then
     raise exception 'client_invalide' using detail = 'p_client doit être un objet JSON.';
   end if;
@@ -149,10 +161,13 @@ begin
      where k.telephone in (select te.numero from telephones te)
     union all
     -- Sinon, similarité trigramme du nom sans accents ni casse, au-dessus de 0,5 (l'ordre des mots ne
-    -- compte pas : « Hugo et Katelyne » et « Katelyne et Hugo » ont les mêmes trigrammes).
+    -- compte pas : « Hugo et Katelyne » et « Katelyne et Hugo » ont les mêmes trigrammes). L'opérateur %
+    -- (similarité au-dessus de pg_trgm.similarity_threshold, 0,3 par défaut) fait passer la recherche par
+    -- l'index clients_nom_trgm ; le filtre exact à 0,5 qui suit garde le même résultat.
     select c.id, 'nom'::text, extensions.similarity(private.normaliser(c.nom), v_nom), 3
       from public.clients c
      where char_length(v_nom) >= 2
+       and private.normaliser(c.nom) operator(extensions.%) v_nom
        and extensions.similarity(private.normaliser(c.nom), v_nom) > 0.5
   ), meilleurs as (
     select distinct on (ca.client_id) ca.client_id, ca.motif, ca.score

@@ -1,12 +1,13 @@
--- 01. Comptes : un compte inactif n'a accès à rien, l'inscription est réservée au domaine capsul-france.com,
--- users reste en lecture seule depuis l'API et l'annuaire est lisible par l'équipe active.
+-- 01. Comptes : un compte inactif n'a accès à rien, l'inscription et le changement d'adresse de connexion sont
+-- réservés au domaine capsul-france.com, users reste en lecture seule depuis l'API et l'annuaire est lisible par
+-- l'équipe active.
 -- Sources : spécification 2.1 (socle), section 7 (socle commun, point 6, tests), section 11 (recette S1) ;
 -- décision du 3 décembre : annuaire = lecture de users élargie à l'équipe active.
 -- Comptes inactifs du jeu de test : ancien (ancien collaborateur, propriétaire de données), attente
 -- (vient de s'inscrire), externe (adresse gmail créée avant le contrôle du domaine).
 begin;
 set local client_min_messages = warning;
-select plan(87);
+select plan(97);
 
 -- 1. Un compte inactif ne lit rien, nulle part, pas même ses propres données
 select tests.se_connecter('ancien');
@@ -173,7 +174,7 @@ select is(tests.valeur($$select actif::text from public.users where id = tests.u
   'Le compte en attente existe toujours et reste inactif');
 
 -- 7. Inscription : la base n'accepte que le domaine capsul-france.com (contrôle dans handle_new_user, en
---    minuscules, adresse vide comprise). Joué en postgres, qui insère dans auth.users comme le service Auth.
+--    minuscules, adresse vide comprise). Joué en postgres, qui écrit dans auth.users comme le service Auth.
 select matches(tests.executer($$insert into auth.users (id, email, raw_user_meta_data, aud, role)
                                 values ('2a000000-0000-4000-8000-000000000001', 'pirate.test@gmail.com',
                                         '{"full_name":"Pirate TEST"}', 'authenticated', 'authenticated')$$),
@@ -204,6 +205,38 @@ select is(tests.executer($$insert into auth.users (id, email, aud, role)
                            values ('2a000000-0000-4000-8000-000000000006', 'Autre.Recrue@Capsul-France.com',
                                    'authenticated', 'authenticated')$$), '1',
   'Le domaine est comparé sans tenir compte des majuscules');
+-- Une seule arobase, aucune espace, partie locale non vide, pas de sous-domaine (règle private.adresse_autorisee)
+select matches(tests.executer($$insert into auth.users (id, email, aud, role)
+                                values ('2a000000-0000-4000-8000-000000000007', 'pirate.test@gmail.com@capsul-france.com',
+                                        'authenticated', 'authenticated')$$),
+  '^erreur .*domaine_non_autorise', 'Une adresse à deux arobases qui finit par @capsul-france.com est refusée');
+select matches(tests.executer($$insert into auth.users (id, email, aud, role)
+                                values ('2a000000-0000-4000-8000-000000000008', 'pirate test@capsul-france.com',
+                                        'authenticated', 'authenticated')$$),
+  '^erreur .*domaine_non_autorise', 'Une adresse qui contient une espace est refusée');
+select matches(tests.executer($$insert into auth.users (id, email, aud, role)
+                                values ('2a000000-0000-4000-8000-000000000009', '@capsul-france.com', 'authenticated', 'authenticated')$$),
+  '^erreur .*domaine_non_autorise', 'Une adresse sans partie locale est refusée');
+select matches(tests.executer($$insert into auth.users (id, email, aud, role)
+                                values ('2a000000-0000-4000-8000-00000000000a', 'pirate.test@sous.capsul-france.com',
+                                        'authenticated', 'authenticated')$$),
+  '^erreur .*domaine_non_autorise', 'Un sous-domaine de capsul-france.com est refusé');
+
+-- 7 bis. Changement d'adresse de connexion (updateUser, dashboard) : même règle, dès la demande (email_change)
+--    et à la confirmation (email) ; une adresse du domaine est recopiée dans users. Le service Auth réécrit
+--    souvent toute la ligne : une adresse inchangée, même hors domaine (compte externe plus ancien), passe.
+select matches(tests.executer($$update auth.users set email = 'quentin.perso.test@gmail.com' where id = tests.uid('quentin')$$),
+  '^erreur .*domaine_non_autorise', 'Un compte du domaine ne change pas son adresse de connexion pour une adresse gmail');
+select matches(tests.executer($$update auth.users set email_change = 'quentin.perso.test@gmail.com' where id = tests.uid('quentin')$$),
+  '^erreur .*domaine_non_autorise', 'Une demande de changement vers une adresse gmail est refusée dès la demande (email_change)');
+select is(tests.executer($$update auth.users set email = 'quentin.nouveau.test@capsul-france.com' where id = tests.uid('quentin')$$), '1',
+  'Un changement d''adresse dans le domaine est accepté');
+select is(tests.valeur($$select email from public.users where id = tests.uid('quentin')$$), 'quentin.nouveau.test@capsul-france.com',
+  'La nouvelle adresse de connexion est recopiée dans users (annuaire, activation)');
+select is(tests.executer($$update auth.users set email_change = '', last_sign_in_at = now() where id = tests.uid('quentin')$$), '1',
+  'Une demande de changement d''adresse se vide sans contrôle (confirmation ou annulation)');
+select is(tests.executer($$update auth.users set email = email, last_sign_in_at = now() where id = tests.uid('externe')$$), '1',
+  'Une réécriture de la ligne sans changement d''adresse passe, même pour un compte externe plus ancien');
 
 -- 8. Fonctions : seuls les 6 codes prévus, même depuis le dashboard
 select matches(tests.executer($$update public.users set fonctions = '{charge,pirate}' where id = tests.uid('quentin')$$), '^erreur 23514',

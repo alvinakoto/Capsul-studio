@@ -5,10 +5,12 @@
 --   1. fonctions de droits : private.est_intervenant_client, peut_voir_client et peut_modifier_client (corps
 --      de l'option 2), peut_voir_confidentiel, peut_modifier_operation, telles que spécifiées ;
 --   2. triggers de garde dont l'option 2 a besoin dès le premier jour sur ces tables : b_audit (clients,
---      partenaires), b_figer_reprise et b_clients_avant (clients), b_horodatage (contacts.updated_at).
---      Écart assumé avec le calendrier 2.9, qui les plaçait au sprint 2 : sans b_clients_avant, n'importe
---      quel intervenant remplacerait le chargé actif d'un collègue, et creer_client (migration suivante)
---      s'appuie sur la vérification du compte actif. Aucun trigger d'événement ni de notification ;
+--      partenaires), b_figer_reprise et b_clients_avant (clients), b_dates (contacts : created_at posé par la
+--      base à l'insertion et figé ensuite, updated_at à chaque modification ; nommé autrement que le
+--      b_horodatage de la spécification 2.6, qui pose aussi un auteur). Écart assumé avec le calendrier 2.9,
+--      qui les plaçait au sprint 2 : sans b_clients_avant, n'importe quel intervenant remplacerait le chargé
+--      actif d'un collègue, et creer_client (migration suivante) s'appuie sur la vérification du compte
+--      actif. Aucun trigger d'événement ni de notification ;
 --   3. policies : clients (lire, créer, modifier ; aucune suppression), contacts et client_villes (lire par
 --      peut_voir_client, ajouter, modifier, supprimer par peut_modifier_client), partenaires (lire, ajouter,
 --      modifier par l'équipe active ; aucune suppression).
@@ -18,22 +20,29 @@
 --   - modifient un client : son chargé, les intervenants de l'une de ses opérations et les admins ; tout
 --     membre actif tant que le client n'a pas de chargé actif (pour se l'attribuer) ;
 --   - un chargé actif ne change que par lui-même ou par un admin (b_clients_avant) ; un chargé attribué est
---     toujours un compte actif.
+--     toujours un compte actif. Un compte connecté mais inactif n'apprend pas si un compte est actif : ses
+--     écritures sont refusées par la RLS (42501) avant tout contrôle du chargé.
 --
 -- Prérequis : 20261203100100_v2_socle.sql et 20261203100200_v2_squelette.sql.
--- À appliquer dans une seule transaction (apply_migration le fait).
+-- À appliquer dans une seule transaction (apply_migration le fait). lock_timeout de 5 s en tête, comme le
+-- socle : les create policy de postgres verrouillent aussi auth, storage et realtime (supautils 3.4.0) ; en cas
+-- d'attente, la migration s'annule sans rien changer et se relance.
 --
 -- Effet sur l'application en service : aucun (tables encore inutilisées par le code).
 --
--- Annulation (dans une transaction, après avoir annulé la migration des RPC) :
+-- Annulation (par apply_migration sous le nom annulation_droits_clients, dans une transaction, après avoir
+-- annulé la migration des RPC) :
 --   drop policy clients_lire, clients_creer, clients_modifier on public.clients (une instruction par policy),
 --     de même contacts_*, client_villes_*, partenaires_* ;
 --   drop trigger b_audit on public.clients ; drop trigger b_audit on public.partenaires ;
 --   drop trigger b_clients_avant on public.clients ; drop trigger b_figer_reprise on public.clients ;
---   drop trigger b_horodatage on public.contacts ;
+--   drop trigger b_dates on public.contacts ;
 --   drop function private.peut_modifier_operation(uuid), private.peut_voir_confidentiel(uuid),
 --     private.peut_modifier_client(uuid), private.peut_voir_client(uuid), private.est_intervenant_client(uuid),
---     private.clients_avant(), private.figer_reprise().
+--     private.clients_avant(), private.figer_reprise(), private.dater().
+
+-- Au-delà de 5 s d'attente d'un verrou, la migration s'annule sans rien changer.
+set local lock_timeout = '5s';
 
 -- 1. Fonctions de droits ---------------------------------------------------------------------------------
 
@@ -114,6 +123,11 @@ begin
   if private.en_reprise() then
     return new;
   end if;
+  -- Appelant connecté mais inactif : ce trigger passe avant la RLS, qui refusera l'écriture (42501). Rien n'est
+  -- vérifié pour lui, sinon compte_inactif lui dirait quels comptes sont encore actifs.
+  if auth.uid() is not null and not private.est_membre_actif() then
+    return new;
+  end if;
   if new.charge_id is not null and (tg_op = 'INSERT' or new.charge_id is distinct from old.charge_id)
      and not private.compte_actif(new.charge_id) then
     raise exception 'compte_inactif';
@@ -128,6 +142,25 @@ $$;
 comment on function private.clients_avant() is
   'Trigger b_clients_avant : chargé actif exigé, réattribution par le chargé en place ou un admin.';
 
+-- Dates d'une table sans colonnes d'auteur (contacts) : created_at posé par la base à l'insertion (sauf en
+-- reprise) et jamais modifiable ensuite, updated_at à chaque écriture. Jamais l'heure du téléphone.
+create or replace function private.dater() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    if not private.en_reprise() then
+      new.created_at := pg_catalog.now();
+    end if;
+  else
+    new.created_at := old.created_at;
+  end if;
+  new.updated_at := pg_catalog.now();
+  return new;
+end
+$$;
+comment on function private.dater() is
+  'Trigger b_dates : created_at posé à l''insertion puis figé, updated_at à chaque écriture.';
+
 -- Noms en b_ : gardes et horodatage, exécutés dans l'ordre alphabétique.
 create trigger b_audit before insert or update on public.partenaires
   for each row execute function private.horodater();
@@ -137,8 +170,8 @@ create trigger b_clients_avant before insert or update on public.clients
   for each row execute function private.clients_avant();
 create trigger b_figer_reprise before insert or update on public.clients
   for each row execute function private.figer_reprise();
-create trigger b_horodatage before update on public.contacts
-  for each row execute function public.update_updated_at();
+create trigger b_dates before insert or update on public.contacts
+  for each row execute function private.dater();
 
 -- 3. Policies ------------------------------------------------------------------------------------------------
 
@@ -186,10 +219,11 @@ create policy partenaires_modifier on public.partenaires for update to authentic
 
 revoke execute on function private.est_intervenant_client(uuid), private.peut_voir_client(uuid),
   private.peut_modifier_client(uuid), private.peut_voir_confidentiel(uuid), private.peut_modifier_operation(uuid),
-  private.figer_reprise(), private.clients_avant()
+  private.figer_reprise(), private.clients_avant(), private.dater()
   from public, anon;
 -- est_intervenant_client n'est appelée que par peut_modifier_client (SECURITY DEFINER) ; fonctions de trigger.
-revoke execute on function private.est_intervenant_client(uuid), private.figer_reprise(), private.clients_avant()
+revoke execute on function private.est_intervenant_client(uuid), private.figer_reprise(), private.clients_avant(),
+  private.dater()
   from authenticated;
 -- Lues par les policies (celles des sprints 2 à 5 pour peut_modifier_operation et peut_voir_confidentiel).
 grant execute on function private.peut_voir_client(uuid), private.peut_modifier_client(uuid),

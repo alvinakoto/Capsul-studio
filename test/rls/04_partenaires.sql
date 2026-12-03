@@ -5,7 +5,7 @@
 -- Jeu de test : VANETYS (courtier) et QLOWER (expert-comptable).
 begin;
 set local client_min_messages = warning;
-select plan(21);
+select plan(23);
 
 -- 1. Lecture par l'équipe active
 select tests.se_connecter('eloise');
@@ -29,6 +29,14 @@ select is(tests.executer($$update public.partenaires set notes = 'Interlocuteur 
 select tests.se_connecter('eloise');
 select is(tests.executer($$update public.partenaires set actif = false where id = tests.id('qlower')$$), '1',
   'Eloïse désactive un partenaire');
+select tests.se_connecter('quentin');
+select is(tests.executer($$update public.partenaires set notes = 'audit', updated_by = tests.uid('alvin'), updated_at = '2001-01-01'
+                           where id = tests.id('vanetys')$$), '1',
+  'Quentin modifie un partenaire en envoyant un auteur et une date de modification forgés');
+select tests.revenir();
+select is(tests.valeur($$select (updated_by = tests.uid('quentin') and updated_at = now())::text
+                          from public.partenaires where id = tests.id('vanetys')$$), 'true',
+  'updated_by et updated_at d''un partenaire modifié sont posés par la base, pas par l''appelant');
 
 -- 3. Aucune suppression, admins compris : un partenaire se désactive
 select tests.se_connecter('alvin');

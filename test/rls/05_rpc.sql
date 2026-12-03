@@ -8,7 +8,20 @@
 -- prénoms d'un couple). Aucune donnée réelle dans ce dépôt de tests.
 begin;
 set local client_min_messages = warning;
-select plan(29);
+select plan(39);
+
+-- 0. La recherche par nom de clients_similaires passe par l'index trigramme clients_nom_trgm : sans parcours
+--    séquentiel permis, le compteur d'index de la transaction augmente. Premier appel de la session, pour que
+--    le plan de la fonction soit calculé avec ce réglage.
+select pg_catalog.pg_stat_get_xact_numscans('public.clients_nom_trgm'::pg_catalog.regclass) as scans_avant \gset
+select tests.se_connecter('eloise');
+select pg_catalog.set_config('enable_seqscan', 'off', true);
+select is(tests.compter($$select 1 from public.clients_similaires('Kevin De Testeville', '{}', '{}') where id = tests.id('client_quentin')$$), '1',
+  'Sans parcours séquentiel permis, « Kevin De Testeville » propose toujours « Kévin de Testeville »');
+select pg_catalog.set_config('enable_seqscan', 'on', true);
+select tests.revenir();
+select cmp_ok(pg_catalog.pg_stat_get_xact_numscans('public.clients_nom_trgm'::pg_catalog.regclass), '>', :scans_avant::bigint,
+  'La recherche par nom de clients_similaires utilise l''index trigramme clients_nom_trgm');
 
 -- 1. clients_similaires : au plus 5 candidats, score 1 sur une adresse ou un téléphone identique, sinon
 --    similarité du nom sans accents ni majuscules
@@ -22,6 +35,9 @@ select is(tests.compter($$select 1 from public.clients_similaires('Paul et Mathi
 select is(tests.valeur($$select (score = 1)::text from public.clients_similaires('Nom Sans Rapport', array['martin.exemple@example.com'], '{}')
                           where id = tests.id('client_eloise')$$), 'true',
   'Une adresse identique à celle d''une personne donne le score 1');
+select is(tests.compter($$select 1 from public.clients_similaires('Nom Sans Rapport', array['  Martin.Exemple@Example.com '], '{}')
+                           where id = tests.id('client_eloise')$$), '1',
+  'Une adresse saisie en majuscules, avec des espaces autour, retrouve la personne du client');
 select is(tests.valeur($$select (score = 1)::text from public.clients_similaires('Nom Sans Rapport', '{}', array['+33611000004'])
                           where id = tests.id('client_quentin')$$), 'true',
   'Un téléphone identique à celui d''une personne donne le score 1');
@@ -81,19 +97,37 @@ select tests.se_connecter('quentin');
 select is(tests.executer($$update public.clients set notes = 'par Quentin' where nom = 'Client Pour Eloise Essai'$$), '0',
   'Quentin, ni chargé ni intervenant, ne modifie plus ce client une fois Eloïse chargée (option 2)');
 
--- 4. creer_client ne lit qu'une liste de colonnes : jamais stade, notion_id ni import_notion, ni l'auteur
+-- 4. creer_client ne lit qu'une liste de colonnes : toute autre clé (stade, notion_id, import_notion, auteur,
+--    faute de frappe) est refusée par champ_non_autorise, dans le client comme dans une personne. Les adresses
+--    sont enregistrées en minuscules, sans espaces autour.
 select tests.se_connecter('eloise');
 select matches(coalesce(tests.valeur($$select public.creer_client(
     jsonb_build_object('nom', 'Client Cles Forgees Essai', 'charge_id', auth.uid(), 'date_signature_contrat', '2026-12-02', 'origine', 'site',
                        'stade', 'prospect', 'notion_id', 'notion-forge', 'import_notion', jsonb_build_object('forge', true),
                        'created_by', tests.uid('alvin')),
     '[]'::jsonb, '{}'::uuid[])::text$$), 'aucune valeur'),
-  '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|erreur)',
-  'Eloïse appelle creer_client en envoyant aussi stade, notion_id, import_notion et created_by');
+  '^erreur .*champ_non_autorise',
+  'creer_client refuse stade, notion_id, import_notion et created_by (champ_non_autorise)');
 select tests.revenir();
 select is(tests.compter($$select 1 from public.clients where nom = 'Client Cles Forgees Essai'
                            and (stade <> 'client' or notion_id is not null or import_notion is not null or created_by <> tests.uid('eloise'))$$), '0',
   'stade, notion_id, import_notion et created_by envoyés à creer_client ne sont pas repris');
+select tests.se_connecter('eloise');
+select matches(tests.valeur($$select public.creer_client(
+    jsonb_build_object('nom', 'Client Faute Essai', 'date_signature_contrat', '2026-12-02', 'origine', 'site', 'note', 'à rappeler'),
+    '[]'::jsonb, '{}'::uuid[])::text$$), '^erreur .*champ_non_autorise',
+  'creer_client refuse une clé inconnue du client (faute de frappe « note ») au lieu de l''ignorer');
+select matches(tests.valeur($$select public.creer_client(
+    jsonb_build_object('nom', 'Client Personne Essai', 'date_signature_contrat', '2026-12-02', 'origine', 'site'),
+    jsonb_build_array(jsonb_build_object('prenom', 'Léo', 'mail', 'leo.essai@example.com')), '{}'::uuid[])::text$$),
+  '^erreur .*champ_non_autorise', 'creer_client refuse une clé inconnue dans une personne (« mail »)');
+select matches(coalesce(tests.valeur($$select public.creer_client(
+    jsonb_build_object('nom', 'Client Casse Essai', 'date_signature_contrat', '2026-12-02', 'origine', 'site'),
+    jsonb_build_array(jsonb_build_object('prenom', 'Julie', 'email', ' Julie.Casse@Example.com ')), '{}'::uuid[])::text$$), 'aucune valeur'),
+  '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', 'creer_client accepte une adresse en majuscules, avec des espaces autour');
+select tests.revenir();
+select is(tests.valeur($$select c.email from public.contacts c join public.clients cl on cl.id = c.client_id where cl.nom = 'Client Casse Essai'$$),
+  'julie.casse@example.com', 'L''adresse de la personne est enregistrée en minuscules et sans espaces');
 
 -- 5. Chargé inactif : refus, et rien n'est créé
 select tests.se_connecter('quentin');
@@ -117,11 +151,25 @@ select tests.revenir();
 select is(tests.compter($$select 1 from public.clients where nom = 'Client Telephone Invalide Essai'$$), '0',
   'Le client n''est pas créé non plus : tout ou rien');
 
--- 7. Compte inactif et anon
+-- 7. Compte inactif et anon. Un compte inactif n'apprend pas si le chargé choisi est actif : même refus
+--    (acces_refuse, 42501) pour un chargé actif ou inactif, et la RLS refuse une insertion directe avant tout
+--    contrôle du chargé.
 select tests.se_connecter('attente');
 select matches(tests.valeur($$select public.creer_client(
     jsonb_build_object('nom', 'Client Attente Essai', 'date_signature_contrat', '2026-12-02', 'origine', 'site'),
     '[]'::jsonb, '{}'::uuid[])::text$$), '^erreur', 'Un compte inactif ne crée pas de client par creer_client');
+select matches(tests.valeur($$select public.creer_client(
+    jsonb_build_object('nom', 'Client Sonde Essai', 'date_signature_contrat', '2026-12-02', 'charge_id', tests.uid('ancien')),
+    '[]'::jsonb, '{}'::uuid[])::text$$), '^erreur 42501 acces_refuse',
+  'Un compte inactif reçoit acces_refuse, et non compte_inactif, en choisissant un chargé inactif');
+select matches(tests.valeur($$select public.creer_client(
+    jsonb_build_object('nom', 'Client Sonde Essai', 'date_signature_contrat', '2026-12-02', 'charge_id', tests.uid('quentin')),
+    '[]'::jsonb, '{}'::uuid[])::text$$), '^erreur 42501 acces_refuse',
+  'Un compte inactif reçoit la même réponse en choisissant un chargé actif');
+select matches(tests.executer($$insert into public.clients (nom, date_signature_contrat, charge_id)
+                                values ('Client Sonde Essai', current_date, tests.uid('ancien'))$$),
+  '^erreur 42501 new row violates row-level security',
+  'Une insertion directe par un compte inactif est refusée par la RLS, sans dire si le chargé choisi est actif');
 select tests.revenir();
 select is(tests.compter($$select 1 from public.clients where nom = 'Client Attente Essai'$$), '0', 'Aucun client n''est créé par un compte inactif');
 select tests.anonyme();

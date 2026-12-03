@@ -5,7 +5,7 @@
 -- Fiches non rattachées à un client : privées à leur propriétaire, lisibles et modifiables par les admins.
 begin;
 set local client_min_messages = warning;
-select plan(73);
+select plan(87);
 
 -- 1. Fiches (projects)
 select tests.se_connecter('quentin');
@@ -137,8 +137,8 @@ select matches(tests.executer($$delete from storage.objects where bucket_id = 'p
 
 -- Supprimer une fiche puis ses photos, dans l'ordre de deleteProject (spécification 2.8 : les photos ne sont
 -- supprimées qu'après la suppression effective de la ligne). Le propriétaire doit encore pouvoir supprimer les
--- fichiers qu'il a déposés dans le dossier de la fiche disparue, un collègue jamais ; un admin peut nettoyer
--- un dossier resté orphelin ; personne n'y dépose plus rien.
+-- fichiers restés dans le dossier de la fiche disparue, un collègue jamais ; un admin peut nettoyer un dossier
+-- resté orphelin ; personne n'y dépose plus rien, ni ne le reprend sous une nouvelle fiche.
 select tests.se_connecter('quentin');
 select is(tests.executer($$insert into public.projects (id, name, city, charge_id, prix_achat)
                            values ('2c000000-0000-4000-8000-000000000001', 'Fiche à supprimer', 'Reims', auth.uid(), 90000)$$), '1',
@@ -178,6 +178,54 @@ select tests.se_connecter('eloise');
 select is(tests.executer($$delete from storage.objects
                            where bucket_id = 'project-images' and name = tests.id('fiche_quentin') || '/cover-1-1764750000000.jpg'$$), '1',
   'Eloïse, nouvelle propriétaire de la fiche, supprime ce fichier');
+
+-- Après la suppression d'une fiche, son dernier propriétaire vide tout son dossier (deleteProject : la ligne,
+-- puis les fichiers), même les fichiers d'un ancien propriétaire ou d'un admin (private.fiches_supprimees).
+select tests.revenir();
+select is(tests.executer($$update public.projects set charge_id = tests.uid('eloise') where id = tests.id('fiche_ancien')$$), '1',
+  'Préparation : la fiche d''Ancien est réattribuée à Eloïse depuis le dashboard');
+select tests.se_connecter('eloise');
+select is(tests.executer($$delete from public.projects where id = tests.id('fiche_ancien')$$), '1',
+  'Eloïse supprime la fiche qui lui a été réattribuée');
+select is(tests.executer($$delete from storage.objects where bucket_id = 'project-images' and name like tests.id('fiche_ancien') || '/%'$$), '1',
+  'Eloïse supprime ensuite le fichier déposé par l''ancien propriétaire de la fiche');
+select tests.se_connecter('alvin');
+select is(tests.executer($$insert into storage.objects (bucket_id, name, owner, owner_id)
+                           values ('project-images', tests.id('fiche_eloise') || '/main-2-1764790000000.jpg', auth.uid(), auth.uid()::text)$$), '1',
+  'Alvin (admin) dépose une photo dans le dossier de la fiche d''Eloïse');
+select tests.se_connecter('eloise');
+select is(tests.executer($$delete from public.projects where id = tests.id('fiche_eloise')$$), '1', 'Eloïse supprime sa fiche');
+select is(tests.executer($$delete from storage.objects where bucket_id = 'project-images' and name like tests.id('fiche_eloise') || '/%'$$), '2',
+  'Eloïse supprime ensuite tous les fichiers de sa fiche, y compris celui d''Alvin');
+
+-- Personne ne prend le dossier d'une fiche supprimée : ni en créant une fiche sous son identifiant, ni en
+-- changeant l'identifiant de la sienne (b_projects_avant). Un collègue n'en efface rien.
+select tests.se_connecter('quentin');
+select is(tests.executer($$insert into public.projects (id, name, city, charge_id, prix_achat)
+                           values ('2c000000-0000-4000-8000-000000000003', 'Fiche orpheline', 'Reims', auth.uid(), 90000)$$), '1',
+  'Quentin crée une fiche');
+select is(tests.executer($$insert into storage.objects (bucket_id, name, owner, owner_id)
+                           values ('project-images', '2c000000-0000-4000-8000-000000000003/cover-1-1764780000000.jpg', auth.uid(), auth.uid()::text)$$), '1',
+  'Quentin dépose une photo de cette fiche');
+select is(tests.executer($$delete from public.projects where id = '2c000000-0000-4000-8000-000000000003'$$), '1',
+  'Quentin supprime la fiche avant d''en supprimer la photo');
+select tests.se_connecter('eloise');
+select matches(tests.executer($$insert into public.projects (id, name, city, charge_id, prix_achat)
+                                values ('2c000000-0000-4000-8000-000000000003', 'Capture', 'Reims', auth.uid(), 1)$$),
+  '^erreur .*dossier_occupe', 'Eloïse ne crée pas de fiche sous l''identifiant d''un dossier qui contient encore une photo');
+select is(tests.executer($$insert into public.projects (id, name, city, charge_id, prix_achat)
+                           values ('2c000000-0000-4000-8000-000000000004', 'Fiche sans photo', 'Reims', auth.uid(), 1)$$), '1',
+  'Eloïse crée une fiche sans photo');
+select matches(tests.executer($$update public.projects set id = '2c000000-0000-4000-8000-000000000003'
+                                where id = '2c000000-0000-4000-8000-000000000004'$$),
+  '^erreur .*identifiant_fige', 'Eloïse ne change pas l''identifiant de sa fiche pour celui du dossier orphelin');
+select is(tests.executer($$delete from storage.objects
+                           where bucket_id = 'project-images' and name like '2c000000-0000-4000-8000-000000000003/%'$$), '0',
+  'Eloïse n''efface pas la photo restée dans le dossier de la fiche supprimée de Quentin');
+select tests.se_connecter('quentin');
+select is(tests.executer($$delete from storage.objects
+                           where bucket_id = 'project-images' and name like '2c000000-0000-4000-8000-000000000003/%'$$), '1',
+  'Quentin, dernier propriétaire de la fiche, efface la photo restée dans son dossier');
 
 -- 4. Villes. anon (PDF diagnostic, chargerMarketData) lit exactement 5 colonnes ; l'équipe active lit, ajoute et
 --    modifie ; seul un admin supprime, et jamais une ville utilisée.

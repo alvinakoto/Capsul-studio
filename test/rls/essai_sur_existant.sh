@@ -8,17 +8,25 @@
 # d'Alvin, fiches, photos et fichiers des deux buckets), puis applique les migrations suivantes comme
 # apply_migration : rôle postgres, une transaction par migration.
 #
-# Scénarios, chacun sur sa base (<préfixe>_1, _2, _3) :
+# Scénarios, chacun sur sa base (<préfixe>_1 à _8) :
 #   1. Lucas a été passé admin depuis le dashboard : toutes les migrations passent ; les 7 comptes sont actifs ;
 #      chaque propriétaire lit et modifie encore ses fiches et ses photos (envoi, copie, suppression) ; un
-#      collègue n'y touche pas ; un compte créé ensuite est inactif.
+#      collègue n'y touche pas ; un compte créé ensuite est inactif, et la requête d'activation de l'en-tête du
+#      socle ne l'active qu'une fois son adresse confirmée.
 #   2. Lucas n'est pas encore admin : le socle s'annule avec son message et la base reste identique (empreintes
 #      du schéma de test/rls/empreintes.sql et contenu des tables) ; une fois Lucas admin, tout passe.
 #   3. Un compte gmail inscrit par l'API avant le correctif : le socle s'annule en le nommant, base identique.
+#   4. Trois comptes admin (Quentin promu par erreur) : le socle s'annule en les nommant, base identique.
+#   5. Adresse changée côté Auth seulement (gmail dans auth.users, domaine dans public.users) : le socle
+#      s'annule en la nommant, base identique.
+#   6. et 7. Une policy posée à la main depuis le dashboard après le relevé du 3 décembre, sur storage.objects
+#      puis sur public.projects : le socle s'annule en la nommant, base identique.
+#   8. Une autre session tient un verrou sur storage.objects (service Storage, sauvegarde) : le socle s'annule
+#      au bout du lock_timeout de 5 s au lieu d'attendre, base identique.
 #
 # Usage, depuis la racine du dépôt (ou de n'importe où) :
-#   test/rls/essai_sur_existant.sh                     # bases capsul_existant_1, _2 et _3
-#   test/rls/essai_sur_existant.sh --db capsul_moi     # bases capsul_moi_1, _2 et _3
+#   test/rls/essai_sur_existant.sh                     # bases capsul_existant_1 à _8
+#   test/rls/essai_sur_existant.sh --db capsul_moi     # bases capsul_moi_1 à _8
 # Sortie : une ligne par constat, puis « N vérifications, M échecs » ; code de retour non nul en cas d'échec.
 # Données toutes fictives : adresses en .test@capsul-france.com, adresses et noms de fiches inventés.
 set -euo pipefail
@@ -219,7 +227,7 @@ verifications_scenario_1() {
   cat <<'SQL'
 begin;
 set local client_min_messages = warning;
-select plan(49);
+select plan(52);
 
 -- 1. Comptes : tous activés, deux admins, aucune fonction posée par la migration
 select is(tests.valeur($$select count(*) filter (where actif) || ' actifs sur ' || count(*) from public.users$$), '7 actifs sur 7',
@@ -351,6 +359,21 @@ select matches(tests.executer($$insert into auth.users (id, email, aud, role)
                                 values ('3a000000-0000-4000-8000-0000000000ff', 'intrus.test@gmail.com', 'authenticated', 'authenticated')$$),
   '^erreur .*domaine_non_autorise', 'Une inscription avec une adresse gmail est refusée après la migration');
 
+-- 10. Activation d'Enzo par la requête de l'en-tête du socle (SQL Editor) : refusée tant que son adresse de
+--     connexion n'est pas confirmée, acceptée ensuite
+select is(tests.executer($$update public.users u set actif = true, fonctions = '{deco}'
+                             from auth.users a
+                            where u.id = essai.uid('enzo') and a.id = u.id and a.email = u.email
+                              and private.adresse_autorisee(a.email) and a.confirmed_at is not null$$), '0',
+  'L''activation d''Enzo ne passe pas tant que son adresse de connexion n''est pas confirmée');
+select is(tests.executer($$update auth.users set confirmed_at = now() where id = essai.uid('enzo')$$), '1',
+  'Enzo confirme son adresse (lien reçu par mail)');
+select is(tests.executer($$update public.users u set actif = true, fonctions = '{deco}'
+                             from auth.users a
+                            where u.id = essai.uid('enzo') and a.id = u.id and a.email = u.email
+                              and private.adresse_autorisee(a.email) and a.confirmed_at is not null$$), '1',
+  'L''activation d''Enzo passe une fois son adresse confirmée, dans le domaine et identique à celle de users');
+
 select * from finish();
 rollback;
 SQL
@@ -380,6 +403,72 @@ DB3="${PREFIXE}_3"
 preparer_base "$DB3" admin "insert into auth.users (id, email, raw_user_meta_data, aud, role)
   values ('3a000000-0000-4000-8000-000000000009', 'intrus.test@gmail.com', '{\"full_name\":\"Intrus TEST\"}', 'authenticated', 'authenticated');"
 socle_annule "$DB3" "activation annulée : comptes hors du domaine capsul-france.com (intrus.test@gmail.com). Les supprimer ou corriger leur adresse avant d'appliquer."
+
+echo "== Scénario 4 : trois comptes admin (Quentin promu par erreur), le socle s'annule sans rien changer"
+DB4="${PREFIXE}_4"
+preparer_base "$DB4" admin "update public.users set role = 'admin' where email = 'quentin.test@capsul-france.com';"
+socle_annule "$DB4" "activation annulée : 3 comptes admin au lieu de 2 (alvin.test@capsul-france.com, lucas.test@capsul-france.com, quentin.test@capsul-france.com). Retirer le rôle admin en trop depuis le dashboard avant d'appliquer."
+
+echo "== Scénario 5 : adresse changée côté Auth seulement, le socle s'annule sans rien changer"
+DB5="${PREFIXE}_5"
+preparer_base "$DB5" admin "update auth.users set email = 'quentin.test@gmail.com' where email = 'quentin.test@capsul-france.com';"
+socle_annule "$DB5" "activation annulée : comptes hors du domaine capsul-france.com (quentin.test@capsul-france.com (auth.users : quentin.test@gmail.com)). Les supprimer ou corriger leur adresse avant d'appliquer."
+
+echo "== Scénario 6 : policy posée à la main sur storage.objects, le socle s'annule sans rien changer"
+DB6="${PREFIXE}_6"
+preparer_base "$DB6" admin "create policy \"villes mise a jour (dashboard)\" on storage.objects for update to authenticated
+  using (bucket_id = 'villes') with check (bucket_id = 'villes');"
+socle_annule "$DB6" "durcissement annulé : policies inattendues (storage.objects : villes mise a jour (dashboard))."
+
+echo "== Scénario 7 : policy posée à la main sur public.projects, le socle s'annule sans rien changer"
+DB7="${PREFIXE}_7"
+preparer_base "$DB7" admin "create policy \"lecture equipe (dashboard)\" on public.projects for select to authenticated using (true);"
+socle_annule "$DB7" "durcissement annulé : policies inattendues (public.projects : lecture equipe (dashboard))."
+
+echo "== Scénario 8 : une autre session tient un verrou sur storage.objects, le socle s'annule au bout de 5 s"
+DB8="${PREFIXE}_8"
+preparer_base "$DB8" admin
+AVANT8="$(etat_base "$DB8")"
+# Lecteur : une transaction restée ouverte après avoir lu storage.objects, comme le service Storage qui sert une
+# image ou une sauvegarde logique. Elle garde son verrou 20 s, bien au-delà du lock_timeout du socle.
+docker exec -i "$CONTENEUR" psql -X -q -U postgres -h localhost -d "$DB8" \
+  -c "begin; select count(*) from storage.objects; select pg_sleep(20); commit;" >/dev/null 2>&1 &
+LECTEUR=$!
+VERROU_PRIS=0
+for _ in $(seq 1 50); do
+  if [ "$(admin -d "$DB8" -Atc "select count(*) from pg_catalog.pg_locks l join pg_catalog.pg_class c on c.oid = l.relation
+                                  join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+                                 where n.nspname = 'storage' and c.relname = 'objects' and l.granted and l.pid <> pg_backend_pid()")" -ge 1 ]; then
+    VERROU_PRIS=1; break
+  fi
+  sleep 0.2
+done
+constat "$VERROU_PRIS" "Une autre session tient un verrou sur storage.objects"
+DEBUT8=$(date +%s)
+if SORTIE8="$(appliquer_migration "$DB8" "$SOCLE" 2>&1)"; then
+  constat 0 "Le socle s'annule quand un verrou est tenu au-delà de 5 s (il a attendu puis il est passé)"
+else
+  if grep -qF "canceling statement due to lock timeout" <<<"$SORTIE8"; then
+    constat 1 "Le socle s'annule avec le message : « canceling statement due to lock timeout »"
+  else
+    constat 0 "Le socle s'annule avec le message attendu « canceling statement due to lock timeout »"
+    printf '%s\n' "$SORTIE8" | head -5
+  fi
+fi
+DUREE8=$(( $(date +%s) - DEBUT8 ))
+if [ "$DUREE8" -le 12 ]; then
+  constat 1 "Le socle n'attend pas le verrou au-delà du lock_timeout (${DUREE8} s)"
+else
+  constat 0 "Le socle n'attend pas le verrou au-delà du lock_timeout (${DUREE8} s)"
+fi
+admin -d "$DB8" -c "select pg_catalog.pg_terminate_backend(pid) from pg_catalog.pg_stat_activity
+                     where datname = '$DB8' and query like '%pg_sleep(20)%' and pid <> pg_backend_pid();" >/dev/null
+wait "$LECTEUR" 2>/dev/null || true
+if [ "$AVANT8" = "$(etat_base "$DB8")" ]; then
+  constat 1 "Base inchangée après l'annulation ($(grep -c . <<<"$AVANT8") empreintes : schéma et contenu des tables)"
+else
+  constat 0 "Base inchangée après l'annulation"
+fi
 
 echo "$TOTAL_TESTS vérifications, $TOTAL_ECHECS échecs."
 [ "$TOTAL_ECHECS" -eq 0 ]

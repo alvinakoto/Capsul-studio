@@ -21,12 +21,15 @@
 --     garde la cascade vers users.
 --
 -- Prérequis : 20261203100100_v2_socle.sql (pg_trgm, unaccent, private.normaliser).
--- À appliquer dans une seule transaction (apply_migration le fait).
+-- À appliquer dans une seule transaction (apply_migration le fait). lock_timeout de 5 s en tête, comme le
+-- socle : l'ajout de projects.client_id verrouille projects jusqu'à la fin ; si une autre session la tient,
+-- la migration s'annule sans rien changer au lieu de bloquer les fiches derrière elle, et se relance.
 --
 -- Effet sur l'application en service : aucun. projects reçoit une colonne client_id toujours vide (le code
 -- écrit des listes de colonnes explicites) et une contrainte unique (id, client_id) toujours satisfaite.
 --
--- Annulation (dans une transaction, après avoir annulé les migrations suivantes, tables vides) :
+-- Annulation (par apply_migration sous le nom annulation_squelette, dans une transaction, après avoir annulé
+-- les migrations suivantes, tables vides) :
 --   drop table public.emails, public.notifications, public.documents, public.taches, public.activites,
 --     public.modeles_taches, public.operation_partenaires, public.operation_membres, public.operations,
 --     public.client_villes, public.contacts ;
@@ -34,6 +37,9 @@
 --   drop table public.clients, public.partenaires ;
 --   drop table private.journal_erreurs, private.journal_cron, private.resumes_envoyes ;
 --   drop function private.rang_etape(text).
+
+-- Au-delà de 5 s d'attente d'un verrou, la migration s'annule sans rien changer.
+set local lock_timeout = '5s';
 
 -- Ordre des étapes, défini une fois ici et dans ETAPES (lib/data/suivi.ts) ; un test compare les deux.
 create or replace function private.rang_etape(e text) returns integer
