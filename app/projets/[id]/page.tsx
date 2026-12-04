@@ -25,7 +25,7 @@ export default function ProjetDetailPage() {
         const { data: { user } } = await supabase.auth.getUser()
         if (!user) { router.push('/login'); return }
 
-        const data = await getProjectById(id, user.id)
+        const data = await getProjectById(id)
         setProject(data)
       } catch (err) {
         console.error(err)

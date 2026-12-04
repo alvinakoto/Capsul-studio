@@ -84,7 +84,7 @@ export default function ModifierProjetPage() {
         const { data: { user } } = await supabase.auth.getUser()
         if (!user) { router.push('/login'); return }
 
-        const project = await getProjectById(id, user.id)
+        const project = await getProjectById(id)
         const catalogue = !project.ville_infos && project.ville_id ? await trouverVille(project.ville_id) : null
         setInitialData(projectToWizardState(project, catalogue?.infos ?? null))
       } catch {

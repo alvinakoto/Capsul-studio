@@ -164,8 +164,9 @@ export async function getProjects(userId: string) {
 export async function updateProject(
   projectId: string,
   state: WizardState,
-  userId: string
 ): Promise<void> {
+  // Pas de filtre sur le propriétaire : la RLS limite déjà la modification au propriétaire et aux admins
+  // (un admin enregistre aussi la fiche d'un collègue).
   const supabase = getClient()
 
   await ecritureVerifiee(supabase
@@ -222,7 +223,6 @@ export async function updateProject(
       autres_charges_estime: state.autres_charges_estime,
     })
     .eq('id', projectId)
-    .eq('charge_id', userId)
     .select('id'), REFUS_MODIFICATION)
 }
 
@@ -309,7 +309,7 @@ export async function updateProjectName(
 
 export async function duplicateProject(projectId: string, userId: string): Promise<string> {
   const supabase = getClient()
-  const project = await getProjectById(projectId, userId)
+  const project = await getProjectById(projectId)
 
   const { data, error } = await supabase
     .from('projects')
@@ -432,14 +432,14 @@ export async function deleteProject(projectId: string): Promise<void> {
   }
 }
 
-export async function getProjectById(projectId: string, userId: string) {
+// La RLS limite la lecture au propriétaire et aux admins : un admin ouvre aussi la fiche d'un collègue.
+export async function getProjectById(projectId: string) {
   const supabase = getClient()
 
   const { data, error } = await supabase
     .from('projects')
     .select('*')
     .eq('id', projectId)
-    .eq('charge_id', userId)
     .single()
 
   if (error) throw error

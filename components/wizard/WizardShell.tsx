@@ -338,7 +338,7 @@ export default function WizardShell({
 
       if (editProjectId) {
         // ── Mode édition : UPDATE + upload des nouvelles photos ─────────
-        await updateProject(editProjectId, state, user.id)
+        await updateProject(editProjectId, state)
         const uploads: Promise<void>[] = []
         if (coverPhoto)
           uploads.push(uploadPhoto(editProjectId, coverPhoto.file, 0, 'cover', coverPhoto.legende))
