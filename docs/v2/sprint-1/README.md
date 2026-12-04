@@ -2,7 +2,14 @@
 
 Pour Alvin, avant de valider le sprint 1 (spécification `docs/v2/phase-1.md`, sections 2, 7, 11 et 13). Rédigé le 3 décembre 2026, revu le 4 (annulations corrigées, inscriptions coupées, mesures refaites).
 
-**Rien n'a été appliqué en production.** Les migrations ont été jouées sur le banc local (image `supabase/postgres:17.6.1.155`, celle de la production). La production n'a été que lue.
+**Appliqué en production le 4 décembre 2026, vers 23 h 40 (heure de Paris).** Dans l'ordre, après les contrôles de la section 5 (tous conformes, 94 empreintes identiques) :
+- bascule de l'historique : les 12 anciennes lignes archivées (`supabase_migrations.schema_migrations_archive_20261203`), la migration de base enregistrée seule, texte identique au fichier ;
+- branche de recette `recette` (PostgreSQL 17.12, plus récent que la production) : socle refusé avec un seul admin sans rien changer, puis les quatre migrations et des essais en chargé (client créé pour un collègue, doublon signalé, origine « inconnue » refusée). Elle a révélé que les images récentes n'accordent plus par défaut les droits de lecture et d'écriture sur une nouvelle table : droits écrits explicitement dans le squelette et la migration des fonctions (sans effet en production) ;
+- production : `v2_socle` (version `20261204224124`), fonctions posées pour les 8 comptes (Alvin back-office gestion, Lucas direction et chargé, les 5 comptes chargés, Enzo déco), `v2_squelette` (`20261204224414`), `v2_droits_clients` (`20261204224517`), `v2_rpc_clients` (`20261204224601`). Chaque texte enregistré est identique au fichier (même md5).
+
+Après : schéma de production identique au banc (454 empreintes, même empreinte globale) ; fiches, photos, villes, comptes et fichiers inchangés (mêmes empreintes de données avant et après) ; 8 comptes actifs dont 2 admins ; lecture anonyme de Reims (PDF diagnostic) intacte ; un chargé lit ses fiches et l'annuaire, un admin toutes les fiches. Pas de `pg_dump` (aucun accès direct à la base depuis la session de travail) : les migrations n'ajoutent que des colonnes, des tables et des règles, et les empreintes de données le confirment. Fichiers renommés sous ces versions (`git mv`, migrations et annulations) ; banc rejoué : 444 tests, 81 vérifications, 0 échec.
+
+Le reste du dossier décrit la préparation, telle qu'elle a été faite avant l'application.
 
 Le reste du dossier :
 - migrations : `supabase/migrations/` (la migration de base `20261203100000_schema_initial.sql`, puis les quatre du sprint 1) ;
@@ -41,10 +48,10 @@ Le reste du dossier :
 
 | Ordre | Fichier (`supabase/migrations/`) | Nom `apply_migration` | Annulation : fichier de même nom dans `supabase/retour_arriere/`, appliqué sous ce nom |
 |---|---|---|---|
-| 1 | `20261203100100_v2_socle.sql` | `v2_socle` | `annulation_socle`, en dernier |
-| 2 | `20261203100200_v2_squelette.sql` | `v2_squelette` | `annulation_squelette` |
-| 3 | `20261203100300_v2_droits_clients.sql` | `v2_droits_clients` | `annulation_droits_clients` |
-| 4 | `20261203100400_v2_rpc_clients.sql` | `v2_rpc_clients` | `annulation_rpc_clients`, en premier |
+| 1 | `20261204224124_v2_socle.sql` | `v2_socle` | `annulation_socle`, en dernier |
+| 2 | `20261204224414_v2_squelette.sql` | `v2_squelette` | `annulation_squelette` |
+| 3 | `20261204224517_v2_droits_clients.sql` | `v2_droits_clients` | `annulation_droits_clients` |
+| 4 | `20261204224601_v2_rpc_clients.sql` | `v2_rpc_clients` | `annulation_rpc_clients`, en premier |
 
 Règles communes :
 - chaque fichier commence par `set local lock_timeout = '5s';` et `set local transaction_timeout = '6s';`. Au-delà de 5 s d'attente d'un verrou, ou de 6 s en tout, la migration s'annule sans rien changer, avant les 8 s au bout desquelles une page de l'application échoue. Une requête anonyme (PDF diagnostic) échoue, elle, au bout de 3 s : d'où l'heure creuse. Le banc vérifie ces deux lignes ;
