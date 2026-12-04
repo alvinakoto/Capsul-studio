@@ -10,7 +10,7 @@
 -- (sans chargé, repris de Notion), client_ancien (chargé inactif), client_quentin (chargé quentin).
 begin;
 set local client_min_messages = warning;
-select plan(88);
+select plan(94);
 
 -- 1. Lecture commune : chaque membre actif lit tous les clients (4), personnes (5) et villes recherchées (4)
 select tests.se_connecter('alvin');
@@ -179,7 +179,7 @@ select matches(tests.executer($$insert into public.contacts (client_id, prenom, 
 select matches(tests.executer($$insert into public.contacts (client_id, email)
                                 values (tests.id('client_eloise'), 'sans.nom@example.com')$$), '^erreur 23514',
   'Une personne sans prénom ni nom est refusée');
-select matches(tests.executer($$insert into public.clients (nom) values ('Client Sans Date Essai')$$), '^erreur 23514',
+select matches(tests.executer($$insert into public.clients (origine, nom) values ('site', 'Client Sans Date Essai')$$), '^erreur 23514',
   'Un client signé sans date de signature du contrat est refusé');
 select matches(tests.executer($$insert into public.clients (nom, date_signature_contrat, origine)
                                 values ('Client Partenaire Essai', current_date, 'partenaire')$$), '^erreur 23514',
@@ -187,8 +187,8 @@ select matches(tests.executer($$insert into public.clients (nom, date_signature_
 
 -- 7. Colonnes d'audit posées par la base, et colonnes de la reprise figées
 select tests.se_connecter('quentin');
-select is(tests.executer($$insert into public.clients (nom, date_signature_contrat, created_by, created_at, updated_by, updated_at)
-                           values ('Client Audit Essai', current_date, tests.uid('eloise'), '2030-01-01', tests.uid('eloise'), '2030-01-01')$$), '1',
+select is(tests.executer($$insert into public.clients (origine, nom, date_signature_contrat, created_by, created_at, updated_by, updated_at)
+                           values ('site', 'Client Audit Essai', current_date, tests.uid('eloise'), '2030-01-01', tests.uid('eloise'), '2030-01-01')$$), '1',
   'Quentin crée un client en envoyant un auteur et des dates forgés');
 select tests.revenir();
 select is(tests.valeur($$select created_by::text from public.clients where nom = 'Client Audit Essai'$$), tests.uid('quentin')::text,
@@ -215,8 +215,8 @@ select is(tests.valeur($$select (updated_by = tests.uid('eloise') and updated_at
                           from public.clients where id = tests.id('client_eloise')$$), 'true',
   'updated_by et updated_at d''une modification sont posés par la base, pas par l''appelant');
 select tests.se_connecter('quentin');
-select matches(tests.executer($$insert into public.clients (nom, date_signature_contrat, notion_id, import_notion)
-                                values ('Client Notion Essai', current_date, 'notion-forge', '{"forge": true}')$$), '^(1$|erreur 42501)',
+select matches(tests.executer($$insert into public.clients (origine, nom, date_signature_contrat, notion_id, import_notion)
+                                values ('site', 'Client Notion Essai', current_date, 'notion-forge', '{"forge": true}')$$), '^(1$|erreur 42501)',
   'Quentin tente de créer un client avec notion_id et import_notion');
 select tests.revenir();
 select is(tests.compter($$select 1 from public.clients where nom = 'Client Notion Essai' and (notion_id is not null or import_notion is not null)$$), '0',
@@ -246,8 +246,8 @@ select tests.se_connecter('alvin');
 select matches(tests.executer($$update public.clients set charge_id = tests.uid('attente') where id = tests.id('client_sans')$$),
   '^erreur .*compte_inactif', 'Alvin (admin) n''attribue pas un client à un compte inactif (compte_inactif)');
 select tests.se_connecter('quentin');
-select matches(tests.executer($$insert into public.clients (nom, date_signature_contrat, charge_id)
-                                values ('Client Inactif Essai', current_date, tests.uid('ancien'))$$), '^erreur .*compte_inactif',
+select matches(tests.executer($$insert into public.clients (origine, nom, date_signature_contrat, charge_id)
+                                values ('site', 'Client Inactif Essai', current_date, tests.uid('ancien'))$$), '^erreur .*compte_inactif',
   'Un client ne se crée pas avec un chargé inactif (compte_inactif)');
 select tests.se_connecter('eloise');
 select is(tests.executer($$update public.clients set charge_id = tests.uid('quentin') where id = tests.id('client_eloise')$$), '1',
@@ -266,6 +266,27 @@ select is(tests.executer($$update public.clients set charge_id = auth.uid() wher
   'Eloïse s''attribue un client sans chargé');
 select matches(tests.executer($$update public.clients set charge_id = auth.uid() where id = tests.id('client_ancien')$$),
   '^(0$|erreur .*reattribution_reservee)', 'Eloïse ne reprend pas client_ancien à Quentin, désormais chargé actif');
+
+-- 9. Origine « inconnue » réservée à la reprise (décision d'Alvin, 4 décembre 2026) : refusée à la création et
+--    quand on y revient ; un client repris la garde tant qu'on ne la change pas.
+select tests.se_connecter('quentin');
+select matches(tests.executer($$insert into public.clients (nom, date_signature_contrat) values ('Client Sans Origine Essai', current_date)$$),
+  '^erreur .*origine_obligatoire', 'Un client ne se crée pas sans origine (origine_obligatoire)');
+select matches(tests.executer($$insert into public.clients (origine, nom, date_signature_contrat) values ('inconnue', 'Client Origine Inconnue Essai', current_date)$$),
+  '^erreur .*origine_obligatoire', 'Un client ne se crée pas avec l''origine « inconnue » (origine_obligatoire)');
+select matches(tests.executer($$update public.clients set origine = 'inconnue' where id = tests.id('client_eloise')$$),
+  '^erreur .*origine_obligatoire', 'Un client ne revient pas à l''origine « inconnue »');
+select tests.revenir();
+set local capsul.reprise = 'on';
+select is(tests.executer($$update public.clients set origine = 'inconnue' where id = tests.id('client_sans')$$), '1',
+  'Préparation : la reprise pose l''origine « inconnue » sur client_sans');
+set local capsul.reprise = 'off';
+select tests.se_connecter('eloise');
+select is(tests.executer($$update public.clients set budget = 90000 where id = tests.id('client_sans')$$), '1',
+  'Un client repris d''origine « inconnue » se modifie sans qu''on change son origine');
+select is(tests.executer($$update public.clients set origine = 'site' where id = tests.id('client_sans')$$), '1',
+  'Son origine se précise ensuite');
+select tests.revenir();
 
 select * from finish();
 rollback;

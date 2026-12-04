@@ -44,7 +44,7 @@ select is(tests.valeur($$select (score = 1)::text from public.clients_similaires
 select is(tests.compter($$select 1 from public.clients_similaires('Zéphyrin Quintessence', '{}', '{}')$$), '0',
   'Un nom sans rapport ne propose aucun client');
 select tests.revenir();
-select is(tests.executer($$insert into public.clients (nom, date_signature_contrat) select 'Homonyme Essai', current_date from generate_series(1, 7)$$), '7',
+select is(tests.executer($$insert into public.clients (origine, nom, date_signature_contrat) select 'site', 'Homonyme Essai', current_date from generate_series(1, 7)$$), '7',
   'Préparation : 7 clients portent le même nom');
 select tests.se_connecter('eloise');
 select is(tests.compter($$select 1 from public.clients_similaires('Homonyme Essai', '{}', '{}')$$), '5',

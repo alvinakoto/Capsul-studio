@@ -143,6 +143,11 @@ begin
   if auth.uid() is not null and not private.est_membre_actif() then
     return new;
   end if;
+  -- Origine « inconnue » : réservée à la reprise (décision d'Alvin, 4 décembre 2026). Un client repris garde
+  -- la sienne tant qu'on ne la change pas ; on ne peut ni créer un client ainsi, ni y revenir.
+  if new.origine = 'inconnue' and (tg_op = 'INSERT' or new.origine is distinct from old.origine) then
+    raise exception 'origine_obligatoire';
+  end if;
   if new.charge_id is not null and (tg_op = 'INSERT' or new.charge_id is distinct from old.charge_id)
      and not private.compte_actif(new.charge_id) then
     raise exception 'compte_inactif';

@@ -22,8 +22,8 @@ select is(tests.valeur($$select session_user::text || ' ' || current_user::text$
   'La session est celle de l''API : connexion authenticator, rôle authenticated');
 select is(tests.valeur($$select private.en_reprise()::text$$), 'false',
   'Une session de l''API qui pose capsul.reprise n''est pas en reprise');
-select is(tests.executer($$insert into public.clients (nom, date_signature_contrat, notion_id, import_notion, created_by, created_at)
-                           values ('Client Reprise Forgee Essai', current_date, 'notion-forge', '{"forge": true}',
+select is(tests.executer($$insert into public.clients (origine, nom, date_signature_contrat, notion_id, import_notion, created_by, created_at)
+                           values ('site', 'Client Reprise Forgee Essai', current_date, 'notion-forge', '{"forge": true}',
                                    tests.uid('eloise'), '2001-01-01')$$), '1',
   'Quentin crée un client en posant capsul.reprise et des colonnes de reprise et d''audit forgées');
 select is(tests.valeur($$select (notion_id is null and import_notion is null and created_by = tests.uid('quentin')
@@ -34,8 +34,8 @@ select is(tests.executer($$update public.clients set notion_id = 'notion-autre' 
   'Quentin modifie notion_id d''un client repris, sans chargé, en posant capsul.reprise');
 select is(tests.valeur($$select notion_id from public.clients where id = tests.id('client_sans')$$), 'notion-test-client-sans',
   'notion_id d''un client repris ne change pas depuis l''API, même avec capsul.reprise');
-select matches(tests.executer($$insert into public.clients (nom, date_signature_contrat, charge_id)
-                                values ('Client Charge Inactif Reprise Essai', current_date, tests.uid('ancien'))$$),
+select matches(tests.executer($$insert into public.clients (origine, nom, date_signature_contrat, charge_id)
+                                values ('site', 'Client Charge Inactif Reprise Essai', current_date, tests.uid('ancien'))$$),
   '^erreur .*compte_inactif', 'Même avec capsul.reprise, un client ne se crée pas depuis l''API avec un chargé inactif');
 
 -- service_role, sans jeton d'utilisateur (la RLS ne s'applique pas à lui) : il écrit dans clients, partenaires et
@@ -46,12 +46,12 @@ select is(tests.valeur($$select session_user::text || ' ' || current_user::text$
 select is(tests.executer($$insert into public.contacts (client_id, prenom, nom, email)
                            values (tests.id('client_eloise'), 'Serveur', 'Essai', 'serveur.essai@example.com')$$), '1',
   'service_role ajoute une personne (trigger b_dates)');
-select is(tests.executer($$insert into public.clients (nom, date_signature_contrat) values ('Client Serveur Essai', current_date)$$), '1',
+select is(tests.executer($$insert into public.clients (origine, nom, date_signature_contrat) values ('site', 'Client Serveur Essai', current_date)$$), '1',
   'service_role crée un client (b_audit, b_clients_avant, b_figer_reprise, index sur private.normaliser)');
 select is(tests.executer($$insert into public.partenaires (nom) values ('Partenaire Serveur Essai')$$), '1',
   'service_role ajoute un partenaire (b_audit, index sur private.normaliser)');
-select matches(tests.executer($$insert into public.clients (nom, date_signature_contrat, charge_id)
-                                values ('Client Serveur Inactif Essai', current_date, tests.uid('ancien'))$$),
+select matches(tests.executer($$insert into public.clients (origine, nom, date_signature_contrat, charge_id)
+                                values ('site', 'Client Serveur Inactif Essai', current_date, tests.uid('ancien'))$$),
   '^erreur .*compte_inactif', 'service_role ne crée pas de client avec un chargé inactif (b_clients_avant)');
 select matches(tests.compter($$select 1 from private.fiches_supprimees$$), '^erreur 42501',
   'service_role ne lit aucune table de private (private.fiches_supprimees)');
