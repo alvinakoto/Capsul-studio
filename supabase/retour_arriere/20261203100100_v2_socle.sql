@@ -1,5 +1,6 @@
--- Annulation de la migration 20261203100100_v2_socle.sql (sprint 1 de la v2 : socle). À appliquer par
--- apply_migration sous le nom annulation_socle, en dernier, après annulation_squelette.
+-- Annulation de la migration v2_socle (sprint 1 de la v2 : socle). À appliquer par apply_migration sous le nom
+-- annulation_socle, en dernier, après annulation_squelette. Ce fichier porte la version de la migration qu'il
+-- annule ; il la suit quand elle prend sa version de production (git mv, voir le README de ce dossier).
 --
 -- Quand s'en servir : en dernier recours, quand le socle casse l'application en service (fiches, photos, villes,
 -- inscription, connexion) et qu'aucune migration corrective ne peut passer à temps. Elle ramène le schéma
@@ -60,10 +61,13 @@
 --   - refus, sans rien changer, tant qu'un compte est inactif (users.actif = false, compte inscrit en attente
 --     d'activation ou désactivé) : l'annulation lui rendrait les droits d'avant la v2 (ses fiches, toutes les
 --     villes, tout le bucket project-images). Un admin désactivé redevient même admin, avec toutes les fiches et
---     tous les comptes : la private.is_admin() de la migration de base ne regarde pas actif. Pour chacun, le
---     supprimer s'il n'a aucune fiche et n'en a supprimé aucune ; sinon le bannir (API d'administration d'Auth,
---     ban_duration : voir le README) et attendre l'expiration de ses jetons (une heure par défaut). Puis ajouter
---     juste après les deux lignes de bornes la ligne
+--     tous les comptes : la private.is_admin() de la migration de base ne regarde pas actif. Les comptes inactifs
+--     sont comptés une première fois avec les autres garde-fous, puis de nouveau juste après le verrouillage de
+--     users (section 3 du script) : une désactivation validée entre les deux est vue. Pour chacun, le supprimer
+--     s'il n'a aucune fiche, n'en a supprimé aucune et n'est pas cité par un export des tables du suivi (README,
+--     section 6) ; sinon le bannir (API d'administration d'Auth, ban_duration : voir le README) et attendre
+--     l'expiration de ses jetons (une heure par défaut). Puis ajouter juste après les deux lignes de bornes la
+--     ligne
 --       set local capsul.annulation_forcee = 'on';
 --     et appliquer ce texte-là (il est alors celui que l'historique enregistre et que l'on copie dans
 --     supabase/migrations/). Le réglage ne fait passer que ce garde-fou ;
@@ -75,10 +79,14 @@
 --         du socle (une fonction qui cite une fonction du socle dans son corps n'enregistre aucune dépendance :
 --         cette liste la voit) ;
 --       - un objet que PostgreSQL enregistre comme dépendant d'une fonction du socle, de users.actif, de
---         users.fonctions ou de private.fiches_supprimees (index, défaut de colonne, contrainte...).
+--         users.fonctions ou de private.fiches_supprimees (vue, policy, contrainte, colonne générée...) ;
+--       - un objet posé sur users.actif ou users.fonctions, que la suppression des colonnes emporterait sans rien
+--         dire : index (colonne, expression ou condition), statistique étendue, contrainte, séquence liée à la
+--         colonne. Seuls sont attendus la contrainte users_fonctions_check et le défaut de chaque colonne.
 --     Ce qu'il ne voit pas : une fonction d'un autre schéma (schéma extensions, hook d'Auth) qui citerait une
 --     fonction du socle, users.actif ou users.fonctions dans son corps, sauf si elle sert à un trigger de
---     projects, project_images, villes ou users.
+--     projects, project_images, villes ou users ; les objets qui appartiennent à private.fiches_supprimees (index,
+--     contraintes), qui disparaissent avec elle comme son contenu.
 --
 -- Application (détails dans supabase/retour_arriere/README.md) : apply_migration, nom annulation_socle, texte de
 -- ce fichier à l'identique ; il s'exécute en rôle postgres, dans une seule transaction. Puis copier le texte
@@ -95,16 +103,20 @@
 -- Jusqu'à la fin, elle verrouille les tables d'auth, de storage et de realtime (dès la première instruction sur une
 -- policy, par supautils 3.4.0, corrigé en 3.4.4, une table après l'autre : connexions et envois de photos
 -- attendent), puis project_images, projects, villes et users, dans l'ordre où les pages les prennent (fichiers,
--- photos, fiches, villes, comptes) :
+-- photos, fiches, villes, comptes), et compte de nouveau les comptes inactifs juste après :
 -- une page qui lit des fiches, des photos ou des fichiers puis users ne se retrouve pas en interblocage avec elle
 -- (constaté sur le banc local). L'ordre des tables d'auth et de storage, lui, est celui de supautils : une
 -- connexion déjà en cours (sa transaction a mis à jour auth.users et doit encore écrire un jeton ou le journal
--- d'audit), ou un envoi de photo qui a lu le bucket et doit encore écrire dans storage.objects, peut se retrouver
--- en interblocage avec l'annulation (« deadlock detected », constaté sur le banc local), comme avec la migration
--- du socle. PostgreSQL annule alors l'une des deux transactions : le plus souvent la connexion ou l'envoi, qui
--- échoue une fois sans rien changer et passe quand on recommence ; si c'est l'annulation, rien n'a changé, la
--- relancer. Jouer en heure creuse : une requête anonyme qui attend plus de 3 s (PDF diagnostic, qui lit villes)
--- échoue.
+-- d'audit), ou un envoi de photo dont le service Storage a lu le bucket et doit encore déposer le fichier dans
+-- storage.objects, peut se retrouver en interblocage avec l'annulation (« deadlock detected », constaté sur le
+-- banc local), comme avec la migration du socle. PostgreSQL annule alors l'une des deux transactions : la
+-- connexion, qui échoue une fois sans rien enregistrer et passe quand on recommence ; ou le dépôt du fichier,
+-- première requête de l'envoi : rien n'est enregistré, aucun fichier ne reste dans le dossier, et le nouvel essai
+-- passe ; ou l'annulation, qui n'a rien changé : la relancer. Dans les essais du banc local, l'ajout de la ligne
+-- project_images, seconde requête de l'envoi, n'a jamais été annulé : aucun fichier n'est resté sans sa ligne.
+-- Une suppression de ville par un admin au même instant peut aussi échouer une fois en interblocage (constaté sur
+-- le banc local) : elle n'a rien changé et passe quand on recommence.
+-- Jouer en heure creuse : une requête anonyme qui attend plus de 3 s (PDF diagnostic, qui lit villes) échoue.
 
 set local lock_timeout = '5s';
 set local transaction_timeout = '6s';
@@ -157,9 +169,6 @@ declare
   v_inactifs text;
   v_admins_inactifs integer := 0;
   v_risque text;
-  v_fonctions_posees bigint := 0;
-  v_fiches_supprimees bigint := 0;
-  v_effaces text;
 begin
   select coalesce(pg_catalog.array_agg(pg_catalog.to_regprocedure(f)::oid)
                     filter (where pg_catalog.to_regprocedure(f) is not null), '{}')
@@ -182,7 +191,7 @@ begin
                        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
                       where n.nspname || '.' || c.relname || ':' || p.polname = any (v_policies_socle)
                         and not n.nspname || '.' || c.relname || ':' || p.polname = any (v_policies_base)) then
-    raise exception 'annulation_socle refusée : le socle n''est pas en place (migration 20261203100100_v2_socle jamais appliquée, ou déjà annulée). Rien n''a été changé.';
+    raise exception 'annulation_socle refusée : le socle n''est pas en place (migration v2_socle jamais appliquée, ou déjà annulée). Rien n''a été changé.';
   end if;
 
   -- Migrations suivantes encore en place, à annuler d'abord, dans l'ordre.
@@ -255,9 +264,11 @@ begin
   end if;
 
   -- Objets qui dépendent d'une fonction du socle, de users.actif, de users.fonctions ou de private.fiches_supprimees
-  -- (index, défaut de colonne, contrainte...), hors de ceux que le script supprime lui-même : policies et triggers
-  -- du socle, contrainte users_fonctions_check, contraintes de private.fiches_supprimees. Une vue dépend par sa
-  -- règle _RETURN : on nomme la vue.
+  -- (vue, policy, contrainte, colonne générée...  : dépendance de type « n »). Sur users.actif et users.fonctions,
+  -- aussi ce que PostgreSQL supprimerait avec les colonnes sans rien dire (dépendance de type « a ») : index,
+  -- statistique étendue, contrainte, séquence liée à la colonne. Hors de ceux que le script supprime lui-même :
+  -- policies et triggers du socle, contrainte users_fonctions_check, défaut de chaque colonne, contraintes de
+  -- private.fiches_supprimees. Une vue dépend par sa règle _RETURN : on nomme la vue.
   select pg_catalog.string_agg(distinct
            case when d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass
                 then pg_catalog.pg_describe_object('pg_catalog.pg_class'::pg_catalog.regclass,
@@ -265,7 +276,9 @@ begin
                 else pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) end, ', ')
     into v_dependants
     from pg_catalog.pg_depend d
-   where d.deptype = 'n'
+   where (d.deptype = 'n'
+          or (d.deptype = 'a' and d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+              and d.refobjid = 'public.users'::pg_catalog.regclass and d.refobjsubid = any (v_colonnes)))
      and ((d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass and d.refobjid = any (v_oids_socle))
           or (d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
               and d.refobjid = 'public.users'::pg_catalog.regclass and d.refobjsubid = any (v_colonnes))
@@ -284,13 +297,18 @@ begin
      and not exists (select 1 from pg_catalog.pg_constraint k
                       where d.classid = 'pg_catalog.pg_constraint'::pg_catalog.regclass and k.oid = d.objid
                         and (k.conrelid = pg_catalog.to_regclass('private.fiches_supprimees')
-                             or (k.conrelid = 'public.users'::pg_catalog.regclass and k.conname = 'users_fonctions_check')));
+                             or (k.conrelid = 'public.users'::pg_catalog.regclass and k.conname = 'users_fonctions_check')))
+     and not exists (select 1 from pg_catalog.pg_attrdef f
+                      where d.classid = 'pg_catalog.pg_attrdef'::pg_catalog.regclass and f.oid = d.objid
+                        and f.adrelid = 'public.users'::pg_catalog.regclass and f.adnum = any (v_colonnes)
+                        and f.adnum = d.refobjsubid);
   if v_dependants is not null then
-    raise exception 'annulation_socle refusée : des objets se servent encore du socle (%). Annuler d''abord la migration qui les a créés. Rien n''a été changé.', v_dependants;
+    raise exception 'annulation_socle refusée : des objets se servent encore du socle (%). Annuler d''abord la migration qui les a créés, ou les examiner s''ils ont été posés à la main. Rien n''a été changé.', v_dependants;
   end if;
 
   -- Comptes inactifs : l'annulation leur rendrait les droits d'avant la v2, et à un admin désactivé ses droits
-  -- d'admin (la private.is_admin() de la migration de base ne regarde pas actif). Seul garde-fou forçable.
+  -- d'admin (la private.is_admin() de la migration de base ne regarde pas actif). Seul garde-fou forçable. Refus
+  -- ici, avant tout verrou ; compte refait sous le verrou de users (section 3), qui donne aussi les avis.
   if 'actif' = any (select a.attname::text from pg_catalog.pg_attribute a
                      where a.attrelid = 'public.users'::pg_catalog.regclass and a.attnum = any (v_colonnes)) then
     execute 'select pg_catalog.string_agg(u.email || case when u.role = ''admin'' then '' (admin)'' else '''' end, '', ''
@@ -304,29 +322,7 @@ begin
                       then ' ; un admin désactivé redevient admin, avec toutes les fiches et tous les comptes, car la private.is_admin() de la migration de base ne regarde pas actif'
                       else '' end;
   if v_inactifs is not null and not v_forcee then
-    raise exception 'annulation_socle refusée : comptes inactifs (%). L''annulation leur rendrait les droits d''avant la v2 (%). Pour chacun : le supprimer s''il n''a aucune fiche et n''en a supprimé aucune, sinon le bannir et attendre l''expiration de ses jetons ; puis ajouter juste après les deux lignes de bornes en tête du script : set local capsul.annulation_forcee = ''on''; Rien n''a été changé.', v_inactifs, v_risque;
-  elsif v_inactifs is not null then
-    raise notice 'annulation_socle forcée : les comptes inactifs (%) retrouvent les droits d''avant la v2 dès qu''ils se connectent (%).', v_inactifs, v_risque;
-  end if;
-
-  -- Effacés sans refus, avec un avis : les fonctions des comptes et les lignes de private.fiches_supprimees. Ils
-  -- se reposent à la main d'après les relevés faits avant l'annulation.
-  if 'fonctions' = any (select a.attname::text from pg_catalog.pg_attribute a
-                        where a.attrelid = 'public.users'::pg_catalog.regclass and a.attnum = any (v_colonnes)) then
-    execute 'select count(*) from public.users u where u.fonctions <> ''{}''' into v_fonctions_posees;
-  end if;
-  if pg_catalog.to_regclass('private.fiches_supprimees') is not null then
-    execute 'select count(*) from private.fiches_supprimees' into v_fiches_supprimees;
-  end if;
-  if v_fonctions_posees > 0 then
-    v_effaces := pg_catalog.format('les fonctions de %s compte(s)', v_fonctions_posees);
-  end if;
-  if v_fiches_supprimees > 0 then
-    v_effaces := pg_catalog.concat_ws(', ', v_effaces,
-      pg_catalog.format('%s ligne(s) de private.fiches_supprimees (dernier propriétaire d''une fiche supprimée)', v_fiches_supprimees));
-  end if;
-  if v_effaces is not null then
-    raise notice 'annulation_socle : effacés avec le socle, sans refus : %. Ils se reposent d''après les relevés faits avant l''annulation (README, section 2).', v_effaces;
+    raise exception 'annulation_socle refusée : comptes inactifs (%). L''annulation leur rendrait les droits d''avant la v2 (%). Pour chacun : le supprimer s''il n''a aucune fiche, n''en a supprimé aucune et n''est pas cité par un export des tables du suivi, sinon le bannir et attendre l''expiration de ses jetons ; puis ajouter juste après les deux lignes de bornes en tête du script : set local capsul.annulation_forcee = ''on''; Rien n''a été changé.', v_inactifs, v_risque;
   end if;
 end $$;
 
@@ -389,6 +385,58 @@ create policy villes_images_update on storage.objects as permissive for update t
 -- 3. Verrous des tables de l'application, dans l'ordre où elle les prend ----------------------------------------
 
 lock table public.project_images, public.projects, public.villes, public.users in access exclusive mode;
+
+-- Comptes inactifs, comptés de nouveau sous ce verrou : une désactivation validée depuis les garde-fous de la
+-- section 1 est vue ici, et plus aucune ne peut l'être d'ici la suppression des colonnes. Avis sur ce qui est
+-- effacé sans refus, compté au même moment (les fiches ne se suppriment plus : projects est verrouillée).
+do $$
+declare
+  v_forcee constant boolean := coalesce(pg_catalog.current_setting('capsul.annulation_forcee', true), '') = 'on';
+  v_inactifs text;
+  v_admins_inactifs integer := 0;
+  v_risque text;
+  v_fonctions_posees bigint := 0;
+  v_fiches_supprimees bigint := 0;
+  v_effaces text;
+begin
+  if exists (select 1 from pg_catalog.pg_attribute a
+              where a.attrelid = 'public.users'::pg_catalog.regclass and a.attname = 'actif' and not a.attisdropped) then
+    execute 'select pg_catalog.string_agg(u.email || case when u.role = ''admin'' then '' (admin)'' else '''' end, '', ''
+                                          order by u.email),
+                    count(*) filter (where u.role = ''admin'')
+               from public.users u where not u.actif'
+       into v_inactifs, v_admins_inactifs;
+  end if;
+  v_risque := 'leurs fiches, toutes les villes, tout le bucket project-images'
+              || case when v_admins_inactifs > 0
+                      then ' ; un admin désactivé redevient admin, avec toutes les fiches et tous les comptes, car la private.is_admin() de la migration de base ne regarde pas actif'
+                      else '' end;
+  if v_inactifs is not null and not v_forcee then
+    raise exception 'annulation_socle refusée : comptes inactifs (%). L''annulation leur rendrait les droits d''avant la v2 (%). Pour chacun : le supprimer s''il n''a aucune fiche, n''en a supprimé aucune et n''est pas cité par un export des tables du suivi, sinon le bannir et attendre l''expiration de ses jetons ; puis ajouter juste après les deux lignes de bornes en tête du script : set local capsul.annulation_forcee = ''on''; Rien n''a été changé.', v_inactifs, v_risque;
+  elsif v_inactifs is not null then
+    raise notice 'annulation_socle forcée : les comptes inactifs (%) retrouvent les droits d''avant la v2 dès qu''ils se connectent (%).', v_inactifs, v_risque;
+  end if;
+
+  -- Effacés sans refus, avec un avis : les fonctions des comptes et les lignes de private.fiches_supprimees. Ils
+  -- se reposent à la main d'après les relevés faits avant l'annulation.
+  if exists (select 1 from pg_catalog.pg_attribute a
+              where a.attrelid = 'public.users'::pg_catalog.regclass and a.attname = 'fonctions' and not a.attisdropped) then
+    execute 'select count(*) from public.users u where u.fonctions <> ''{}''' into v_fonctions_posees;
+  end if;
+  if pg_catalog.to_regclass('private.fiches_supprimees') is not null then
+    execute 'select count(*) from private.fiches_supprimees' into v_fiches_supprimees;
+  end if;
+  if v_fonctions_posees > 0 then
+    v_effaces := pg_catalog.format('les fonctions de %s compte(s)', v_fonctions_posees);
+  end if;
+  if v_fiches_supprimees > 0 then
+    v_effaces := pg_catalog.concat_ws(', ', v_effaces,
+      pg_catalog.format('%s ligne(s) de private.fiches_supprimees (dernier propriétaire d''une fiche supprimée)', v_fiches_supprimees));
+  end if;
+  if v_effaces is not null then
+    raise notice 'annulation_socle : effacés avec le socle, sans refus : %. Ils se reposent d''après les relevés faits avant l''annulation (README, section 2).', v_effaces;
+  end if;
+end $$;
 
 -- 4. Photos (project_images) --------------------------------------------------------------------------------
 

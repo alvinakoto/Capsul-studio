@@ -20,7 +20,7 @@
 --   - private.resumes_envoyes.user_id est en RESTRICT (la spécification écrit cascade) : seule notifications
 --     garde la cascade vers users.
 --
--- Prérequis : 20261203100100_v2_socle.sql (pg_trgm, unaccent, private.normaliser).
+-- Prérequis : la migration v2_socle (pg_trgm, unaccent, private.normaliser).
 -- À appliquer dans une seule transaction (apply_migration le fait). Bornes en tête, comme le socle : 5 s pour
 -- chaque attente d'un verrou (lock_timeout) et 6 s pour toute la migration (transaction_timeout, connexion
 -- coupée au-delà). L'ajout de projects.client_id verrouille projects jusqu'à la fin ; si une autre session la

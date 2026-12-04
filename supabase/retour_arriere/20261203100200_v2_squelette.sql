@@ -1,5 +1,6 @@
--- Annulation de la migration 20261203100200_v2_squelette.sql (sprint 1 de la v2 : tables du suivi).
--- À appliquer par apply_migration sous le nom annulation_squelette, après annulation_droits_clients.
+-- Annulation de la migration v2_squelette (sprint 1 de la v2 : tables du suivi). À appliquer par apply_migration
+-- sous le nom annulation_squelette, après annulation_droits_clients. Ce fichier porte la version de la migration
+-- qu'il annule ; il la suit quand elle prend sa version de production (git mv, voir le README de ce dossier).
 --
 -- Quand s'en servir : il faut annuler le socle, et cette annulation est alors la troisième des quatre ; ou bien
 -- les tables du suivi elles-mêmes posent un problème (projects.client_id, par exemple) et aucune migration
@@ -22,9 +23,11 @@
 --
 -- Garde-fous :
 --   - refus, sans rien changer, si l'une de ces tables contient une ligne ou si une fiche est rattachée à un
---     client ; le message donne le nombre de lignes par table. Exporter d'abord ce qui doit être gardé : les
---     tables du suivi et les rattachements des fiches (projects.client_id, sans lesquels les opérations rattachées
---     à une fiche ne se réimportent pas), commandes du README, section 2, étape 5. Puis, pour supprimer ces
+--     client ; le message donne le nombre de lignes par table. Le compte se fait une fois ces tables, projects,
+--     villes et users verrouillées (section 2 du script) : aucune écriture ne peut plus se glisser entre le
+--     compte et la suppression. Exporter d'abord ce qui doit être gardé : les tables du suivi, les rattachements
+--     des fiches (projects.client_id, sans lesquels les opérations rattachées à une fiche ne se réimportent pas)
+--     et la liste des comptes qu'elles citent, commandes du README, section 2, étape 5. Puis, pour supprimer ces
 --     données avec les tables, ajouter juste après les deux lignes de bornes la ligne
 --       set local capsul.annulation_forcee = 'on';
 --     et appliquer ce texte-là (il est alors celui que l'historique enregistre et que l'on copie dans
@@ -33,14 +36,19 @@
 --     appliquée, avant annulation_droits_clients, ou en présence d'un objet inattendu :
 --       - une policy ou un trigger sur l'une de ces tables ;
 --       - un objet que PostgreSQL enregistre comme dépendant de ces tables, de projects.client_id ou de
---         rang_etape (vue, clé étrangère d'une autre table, policy d'une autre table, index...) ;
+--         rang_etape (vue, clé étrangère d'une autre table, policy d'une autre table...) ;
+--       - un objet posé sur projects.client_id, que la suppression de la colonne emporterait sans rien dire :
+--         index (colonne, expression ou condition), statistique étendue, contrainte, séquence liée à la colonne.
+--         Seuls ceux de la migration sont attendus : projects_client_id_fkey, projects_id_client_uniq et
+--         projects_client_id_idx ;
 --       - une fonction de public ou de private, ou un trigger de projects, project_images, villes ou users, qui
 --         n'est ni de la migration de base, ni du socle, ni de cette migration. Une fonction de trigger qui lit
 --         new.client_id ou écrit dans une table du suivi ne crée aucune dépendance enregistrée : seule cette liste
 --         la voit (sans elle, tout enregistrement de fiche échouerait après l'annulation).
 --     Ce qu'il ne voit pas : une fonction d'un autre schéma (schéma extensions, hook d'Auth) qui citerait ces
 --     tables ou projects.client_id dans son corps, sauf si elle sert à un trigger de projects, project_images,
---     villes ou users.
+--     villes ou users ; les objets qui appartiennent à l'une des 16 tables (ses index, ses contraintes, ses
+--     statistiques), qui disparaissent avec elle comme son contenu.
 --
 -- Application (détails dans supabase/retour_arriere/README.md) : apply_migration, nom annulation_squelette, texte
 -- de ce fichier à l'identique ; il s'exécute en rôle postgres, dans une seule transaction. Puis copier le texte
@@ -49,10 +57,15 @@
 --
 -- Verrous : bornes en tête, comme les migrations, 5 s pour chaque attente d'un verrou (lock_timeout), 6 s pour
 -- toute la transaction (transaction_timeout) ; au-delà, l'annulation s'arrête sans rien changer : la relancer.
--- Supprimer une clé étrangère verrouille la table qu'elle vise : projects, villes et users restent verrouillées
--- jusqu'à la fin (pages et enregistrements attendent quelques instants). Elles sont verrouillées d'emblée, dans
--- l'ordre où une page les prend (fiches et villes avant les comptes) : sans cela, une page qui lit ses fiches
--- pendant l'annulation la fait échouer en interblocage (constaté sur le banc local). Elle ne touche à aucune
+-- Après les garde-fous, elle verrouille en mode exclusif les 16 tables du suivi, projects, villes et users
+-- jusqu'à la fin (pages et enregistrements attendent quelques instants), puis compte les données, puis supprime :
+-- une écriture validée pendant l'annulation est comptée, jamais perdue sans refus. Ordre (section 2 du script) :
+-- les tables du suivi d'abord, sauf operations, puis projects, operations, villes et users. Constaté sur le banc
+-- local : une page qui lit ses fiches puis users, une suppression de fiche rattachée à un client et un traitement
+-- qui lit une table du suivi puis users, projects ou villes aboutissent sans interblocage. Deux interblocages
+-- restent possibles, comme avec la version précédente de ce script : la suppression d'une ville par un admin au
+-- même instant, et un traitement qui lit operations puis projects. PostgreSQL annule alors l'une des deux
+-- transactions, qui n'a rien changé et passe quand on recommence (l'annulation comprise). Elle ne touche à aucune
 -- policy : contrairement aux annulations des droits et du socle, elle ne verrouille pas les tables d'auth et de
 -- storage, et une connexion en cours ne se retrouve pas en interblocage avec elle (constaté sur le banc local).
 -- Jouer en heure creuse.
@@ -64,7 +77,6 @@ set local transaction_timeout = '6s';
 
 do $$
 declare
-  v_forcee constant boolean := coalesce(pg_catalog.current_setting('capsul.annulation_forcee', true), '') = 'on';
   -- Tables de la migration, dans l'ordre de suppression.
   v_tables constant text[] := array['public.emails', 'public.notifications', 'public.documents', 'public.taches',
     'public.activites', 'public.modeles_taches', 'public.operation_partenaires', 'public.operation_membres',
@@ -93,9 +105,6 @@ declare
   v_gardes text;
   v_dependants text;
   v_inattendus text;
-  v_donnees text;
-  v_table text;
-  v_n bigint;
 begin
   select coalesce(pg_catalog.array_agg(pg_catalog.to_regclass(t)::oid order by o)
                     filter (where pg_catalog.to_regclass(t) is not null), '{}')
@@ -106,7 +115,7 @@ begin
    where a.attrelid = 'public.projects'::pg_catalog.regclass and a.attname = 'client_id' and not a.attisdropped;
 
   if pg_catalog.cardinality(v_oids) = 0 and v_client_id is null and v_rang_etape is null then
-    raise exception 'annulation_squelette refusée : aucune table ni colonne de la migration 20261203100200_v2_squelette n''existe (jamais appliquée, ou déjà annulée). Rien n''a été changé.';
+    raise exception 'annulation_squelette refusée : aucune table ni colonne de la migration v2_squelette n''existe (jamais appliquée, ou déjà annulée). Rien n''a été changé.';
   end if;
 
   -- Migrations suivantes encore en place, à annuler d'abord, dans l'ordre.
@@ -143,10 +152,13 @@ begin
     raise exception 'annulation_squelette refusée : des policies ou des triggers existent encore sur les tables du suivi (%). Annuler d''abord la migration qui les a créés. Rien n''a été changé.', v_gardes;
   end if;
 
-  -- Objets extérieurs qui dépendent de ces tables, de projects.client_id ou de rang_etape : vues, clés étrangères
-  -- d'autres tables, policies d'autres tables, fonctions... Ce qui appartient à l'une de ces tables (index,
-  -- contraintes, clés entre elles) disparaît avec elle, et la clé projects_client_id_fkey avec la colonne. Une
-  -- vue dépend par sa règle _RETURN : on nomme la vue.
+  -- Objets qui dépendent de ces tables, de projects.client_id ou de rang_etape : vues, clés étrangères d'autres
+  -- tables, policies d'autres tables, fonctions... (dépendance de type « n »). Sur projects.client_id, aussi ce
+  -- que PostgreSQL supprimerait avec la colonne sans rien dire (dépendance de type « a ») : index, statistique
+  -- étendue, contrainte, séquence liée à la colonne. Ce qui appartient à l'une des 16 tables (index, contraintes,
+  -- clés entre elles) disparaît avec elle ; les objets de la migration sur la colonne (projects_client_id_fkey,
+  -- projects_id_client_uniq, projects_client_id_idx) et son éventuel défaut, avec elle. Une vue dépend par sa
+  -- règle _RETURN : on nomme la vue.
   select pg_catalog.string_agg(distinct
            case when d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass
                 then pg_catalog.pg_describe_object('pg_catalog.pg_class'::pg_catalog.regclass,
@@ -154,7 +166,9 @@ begin
                 else pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) end, ', ')
     into v_dependants
     from pg_catalog.pg_depend d
-   where d.deptype = 'n'
+   where (d.deptype = 'n'
+          or (d.deptype = 'a' and d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+              and d.refobjid = 'public.projects'::pg_catalog.regclass and d.refobjsubid = v_client_id))
      and ((d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass and d.refobjid = any (v_oids))
           or (d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
               and d.refobjid = 'public.projects'::pg_catalog.regclass and d.refobjsubid = v_client_id)
@@ -174,11 +188,16 @@ begin
                       coalesce((select i.indrelid from pg_catalog.pg_index i where i.indexrelid = d.objid), d.objid)
                   end, 0) <> all (v_oids)
      and not (d.classid = 'pg_catalog.pg_constraint'::pg_catalog.regclass
-              and d.objid = (select c.oid from pg_catalog.pg_constraint c
-                              where c.conrelid = 'public.projects'::pg_catalog.regclass
-                                and c.conname = 'projects_client_id_fkey'));
+              and d.objid in (select c.oid from pg_catalog.pg_constraint c
+                               where c.conrelid = 'public.projects'::pg_catalog.regclass
+                                 and c.conname in ('projects_client_id_fkey', 'projects_id_client_uniq')))
+     and not (d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+              and d.objid = pg_catalog.to_regclass('public.projects_client_id_idx'))
+     and not (d.classid = 'pg_catalog.pg_attrdef'::pg_catalog.regclass
+              and d.objid in (select a.oid from pg_catalog.pg_attrdef a
+                               where a.adrelid = 'public.projects'::pg_catalog.regclass and a.adnum = v_client_id));
   if v_dependants is not null then
-    raise exception 'annulation_squelette refusée : des objets extérieurs dépendent des tables du suivi (%). Annuler d''abord la migration qui les a créés. Rien n''a été changé.', v_dependants;
+    raise exception 'annulation_squelette refusée : des objets se servent encore des tables du suivi, de projects.client_id ou de rang_etape (%). Annuler d''abord la migration qui les a créés, ou les examiner s''ils ont été posés à la main. Rien n''a été changé.', v_dependants;
   end if;
 
   -- Objets inattendus : une fonction qui lit projects.client_id ou une table du suivi dans son corps n'enregistre
@@ -208,8 +227,41 @@ begin
   if v_inattendus is not null then
     raise exception 'annulation_squelette refusée : objets inattendus, ni de la migration de base, ni du socle, ni du squelette (%). Annuler d''abord la migration qui les a créés, ou les examiner s''ils ont été posés à la main. Rien n''a été changé.', v_inattendus;
   end if;
+end $$;
 
-  -- Données qui seraient perdues : lignes de chaque table, fiches rattachées à un client.
+-- 2. Verrous, avant de compter les données ------------------------------------------------------------------
+
+-- Mode exclusif : plus aucune lecture ni écriture de ces tables jusqu'à la fin, et aucune écriture déjà commencée
+-- ne peut plus valider après le compte qui suit. Ordre : les tables du suivi d'abord, qu'un traitement ou un écran
+-- lirait avant users, projects ou villes ; puis projects, operations, villes et users. operations vient juste
+-- après projects : une suppression de fiche rattachée (deleteProject) tient projects, puis lit operations en
+-- validant (clé operations_fiche_du_client, contrôlée à la validation). projects, villes et users gardent l'ordre
+-- où une page les prend (fiches et villes avant les comptes).
+do $$
+begin
+  execute (select 'lock table ' || pg_catalog.string_agg(x.t, ', ' order by x.o) || ' in access exclusive mode'
+             from pg_catalog.unnest(array['public.emails', 'public.notifications', 'public.documents', 'public.taches',
+                    'public.activites', 'public.modeles_taches', 'public.operation_partenaires', 'public.operation_membres',
+                    'public.client_villes', 'public.contacts', 'public.clients', 'public.partenaires',
+                    'private.journal_erreurs', 'private.journal_cron', 'private.resumes_envoyes',
+                    'public.projects', 'public.operations', 'public.villes', 'public.users']) with ordinality as x(t, o)
+            where pg_catalog.to_regclass(x.t) is not null);
+end $$;
+
+-- 3. Données qui seraient perdues, comptées sous les verrous ---------------------------------------------------
+
+do $$
+declare
+  v_forcee constant boolean := coalesce(pg_catalog.current_setting('capsul.annulation_forcee', true), '') = 'on';
+  v_tables constant text[] := array['public.emails', 'public.notifications', 'public.documents', 'public.taches',
+    'public.activites', 'public.modeles_taches', 'public.operation_partenaires', 'public.operation_membres',
+    'public.operations', 'public.client_villes', 'public.contacts', 'public.clients', 'public.partenaires',
+    'private.journal_erreurs', 'private.journal_cron', 'private.resumes_envoyes'];
+  v_donnees text;
+  v_table text;
+  v_n bigint;
+begin
+  -- Lignes de chaque table, fiches rattachées à un client.
   foreach v_table in array v_tables loop
     if pg_catalog.to_regclass(v_table) is not null then
       execute pg_catalog.format('select count(*) from %s', v_table) into v_n;
@@ -218,24 +270,21 @@ begin
       end if;
     end if;
   end loop;
-  if v_client_id is not null then
+  if exists (select 1 from pg_catalog.pg_attribute a
+              where a.attrelid = 'public.projects'::pg_catalog.regclass and a.attname = 'client_id' and not a.attisdropped) then
     execute 'select count(*) from public.projects where client_id is not null' into v_n;
     if v_n > 0 then
       v_donnees := pg_catalog.concat_ws(', ', v_donnees, pg_catalog.format('fiches rattachées à un client : %s', v_n));
     end if;
   end if;
   if v_donnees is not null and not v_forcee then
-    raise exception 'annulation_squelette refusée : les tables du suivi contiennent des données qui seraient perdues (%). Les exporter avec les rattachements des fiches (README, section 2, étape 5), puis, pour les supprimer avec les tables, ajouter juste après les deux lignes de bornes en tête du script : set local capsul.annulation_forcee = ''on''; Rien n''a été changé.', v_donnees;
+    raise exception 'annulation_squelette refusée : les tables du suivi contiennent des données qui seraient perdues (%). Les exporter avec les rattachements des fiches et la liste des comptes cités (README, section 2, étape 5), puis, pour les supprimer avec les tables, ajouter juste après les deux lignes de bornes en tête du script : set local capsul.annulation_forcee = ''on''; Rien n''a été changé.', v_donnees;
   elsif v_donnees is not null then
     raise notice 'annulation_squelette forcée : données supprimées avec les tables (%).', v_donnees;
   end if;
 end $$;
 
--- 2. Verrous, dans l'ordre où l'application les prend ----------------------------------------------------------
-
-lock table public.projects, public.villes, public.users in access exclusive mode;
-
--- 3. Tables du suivi, puis rattachement des fiches, clients et partenaires ------------------------------------
+-- 4. Tables du suivi, puis rattachement des fiches, clients et partenaires ------------------------------------
 
 drop table if exists public.emails, public.notifications, public.documents, public.taches, public.activites,
   public.modeles_taches, public.operation_partenaires, public.operation_membres, public.operations,
@@ -243,12 +292,12 @@ drop table if exists public.emails, public.notifications, public.documents, publ
 alter table public.projects drop constraint if exists projects_id_client_uniq, drop column if exists client_id;
 drop table if exists public.clients, public.partenaires;
 
--- 4. Journaux internes et fonction ---------------------------------------------------------------------------
+-- 5. Journaux internes et fonction ---------------------------------------------------------------------------
 
 drop table if exists private.journal_erreurs, private.journal_cron, private.resumes_envoyes;
 drop function if exists private.rang_etape(text);
 
--- 5. Contrôle final -------------------------------------------------------------------------------------------
+-- 6. Contrôle final -------------------------------------------------------------------------------------------
 
 do $$
 declare

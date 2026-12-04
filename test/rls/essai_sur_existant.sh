@@ -52,8 +52,16 @@ while [ $# -gt 0 ]; do
 done
 
 BASE="$REPO/supabase/migrations/20261203100000_schema_initial.sql"
-SOCLE="$REPO/supabase/migrations/20261203100100_v2_socle.sql"
-[ -f "$BASE" ] && [ -f "$SOCLE" ] || echec "Migration de base ou socle introuvable dans supabase/migrations."
+[ -f "$BASE" ] || echec "Migration de base introuvable : $BASE."
+# Le socle se trouve par son nom, quelle que soit sa version (provisoire, puis celle de la production après le
+# renommage décrit dans docs/v2/sprint-1/historique-migrations.md, section 6) : un seul fichier doit convenir.
+SOCLES=("$REPO"/supabase/migrations/[0-9]*_v2_socle.sql)
+if [ ${#SOCLES[@]} -ne 1 ] || [ ! -f "${SOCLES[0]}" ]; then
+  TROUVES=""
+  for s in "${SOCLES[@]}"; do if [ -f "$s" ]; then TROUVES="$TROUVES $(basename "$s")"; fi; done
+  echec "Il faut exactement une migration supabase/migrations/<version>_v2_socle.sql ; trouvé :${TROUVES:- aucune}."
+fi
+SOCLE="${SOCLES[0]}"
 # Toutes les migrations postérieures à la migration de base, dans l'ordre de leur nom (au sprint 1 : socle,
 # squelette, droits des clients, RPC).
 SUIVANTES=()

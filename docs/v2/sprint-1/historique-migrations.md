@@ -285,6 +285,12 @@ Le script SQL est préféré : il garde les 12 lignes complètes dans la table d
    ```sql
    select version, name from supabase_migrations.schema_migrations order by version desc limit 5;
    ```
+   Quand la migration a un script d'annulation dans `supabase/retour_arriere/` (c'est le cas des quatre migrations du sprint 1), le renommer dans le même commit, avec la même nouvelle version, pour qu'il porte toujours le nom de fichier de sa migration. Par exemple, pour le socle :
+   ```bash
+   git mv supabase/migrations/20261203100100_v2_socle.sql supabase/migrations/<version>_v2_socle.sql
+   git mv supabase/retour_arriere/20261203100100_v2_socle.sql supabase/retour_arriere/<version>_v2_socle.sql
+   ```
+   Rien d'autre à changer : les scripts d'annulation citent les migrations par leur nom, les commandes de `supabase/retour_arriere/README.md` trouvent leurs fichiers par ce nom, `test/rls/lancer.sh` applique les fichiers dans l'ordre de leur nom et `test/rls/essai_sur_existant.sh` trouve le socle par son nom (essayé sur une copie du dépôt renommée avec des versions de production fictives : README, banc et répétition passent sans changement).
 5. Contrôler l'alignement : les deux listes suivantes doivent être identiques, ligne pour ligne (ou `supabase migration list`, colonnes LOCAL et REMOTE) :
    ```bash
    ls supabase/migrations | grep -E '^[0-9]{14}_.*\.sql$'

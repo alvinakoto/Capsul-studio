@@ -1,5 +1,6 @@
--- Annulation de la migration 20261203100400_v2_rpc_clients.sql (sprint 1 de la v2 : fonctions de l'écran
--- « Nouveau client »). À appliquer par apply_migration sous le nom annulation_rpc_clients.
+-- Annulation de la migration v2_rpc_clients (sprint 1 de la v2 : fonctions de l'écran « Nouveau client »). À
+-- appliquer par apply_migration sous le nom annulation_rpc_clients. Ce fichier porte la version de la migration
+-- qu'il annule ; il la suit quand elle prend sa version de production (git mv, voir le README de ce dossier).
 --
 -- Quand s'en servir : creer_client ou clients_similaires posent un problème en production et aucune migration
 -- corrective ne peut passer à temps ; ou bien il faut annuler davantage, et cette annulation est alors la
@@ -7,7 +8,7 @@
 -- annulation_socle). Jouée seule, elle laisse en place le socle, le squelette et les droits des clients.
 --
 -- Prérequis :
---   - la migration 20261203100400_v2_rpc_clients.sql appliquée ;
+--   - la migration v2_rpc_clients appliquée ;
 --   - aucune version de l'application en service qui appelle ces fonctions (écran « Nouveau client » et
 --     détection des doublons, derrière le drapeau SUIVI_ACTIF) : éteindre le drapeau et redéployer d'abord,
 --     sinon l'écran échoue (fonction introuvable) ;
@@ -16,7 +17,7 @@
 --
 -- Ce qui est perdu : aucune donnée. Les deux fonctions disparaissent ; les clients, personnes et villes
 -- recherchées déjà créés par creer_client restent dans leurs tables, lisibles et modifiables comme avant par
--- l'API (droits de la migration 20261203100300). Aucun réglage de forçage n'est donc prévu.
+-- l'API (droits de la migration v2_droits_clients). Aucun réglage de forçage n'est donc prévu.
 --
 -- Garde-fous : le script s'arrête sur un message clair, sans rien changer :
 --   - s'il est joué une seconde fois, ou sur une base où la migration n'est pas appliquée ;
@@ -74,7 +75,7 @@ declare
   v_inattendus text;
 begin
   if v_creer is null and v_similaires is null then
-    raise exception 'annulation_rpc_clients refusée : public.creer_client et public.clients_similaires n''existent pas (migration 20261203100400_v2_rpc_clients jamais appliquée, ou déjà annulée). Rien n''a été changé.';
+    raise exception 'annulation_rpc_clients refusée : public.creer_client et public.clients_similaires n''existent pas (migration v2_rpc_clients jamais appliquée, ou déjà annulée). Rien n''a été changé.';
   end if;
 
   -- Un objet plus récent (vue, policy, index...) dont PostgreSQL enregistre qu'il se sert de l'une des deux

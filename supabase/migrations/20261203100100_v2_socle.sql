@@ -28,7 +28,11 @@
 --   d'authenticator). Si une autre session tient l'une de ces tables, la migration s'annule sans rien changer :
 --   il suffit de la relancer. En cas d'interblocage (40P01), PostgreSQL annule l'une des deux transactions, soit
 --   la migration (à relancer), soit la requête de l'autre session : une page, un enregistrement, une connexion
---   ou un envoi de photo échoue alors une fois, sans rien changer, et passe quand on recommence. Par exemple, une
+--   ou un envoi de photo échoue alors une fois, et passe quand on recommence. La requête annulée n'enregistre
+--   rien. Un envoi de photo tient en deux requêtes (uploadPhoto) : quand c'est la seconde, l'ajout de la ligne
+--   project_images, qui est annulée, le fichier déjà déposé par le service Storage reste dans le dossier de la
+--   fiche sans ligne project_images, invisible dans l'application, jusqu'à la suppression de la fiche
+--   (deleteProject vide le dossier) ; le nouvel essai passe, sous un autre nom de fichier. Par exemple, une
 --   page qui lit des fiches verrouille projects, puis attend public.users, que l'ancienne policy projects_owner
 --   lit par private.is_admin() pour les fiches d'un collègue ; la migration, qui tient public.users depuis la
 --   section 2, demande ensuite projects (section 6). Une requête anonyme qui attend plus de 3 s (PDF diagnostic,
@@ -38,9 +42,10 @@
 --   - comptes existants : tous activés, aucun changement visible (fiches, photos, villes, PDF) ;
 --   - nouveau compte : inactif, il ne lit rien d'autre que sa propre ligne de users tant qu'un admin ne l'a
 --     pas activé (écran « Compte en attente d'activation » à livrer avant toute nouvelle inscription) ;
---   - le code qui lit users.actif (écran d'attente, estAdministrateur, libellé « Admin ») se livre après les
---     quatre migrations du sprint 1, jamais avant : sans la colonne, la lecture de users échoue (42703) pour
---     tout le monde. Il ne traite un compte comme inactif que si actif vaut false ;
+--   - le code qui lit users.actif (écran d'attente, estAdministrateur, libellé « Admin ») se livre après ce
+--     socle, jamais avant : seule la colonne compte, il n'attend pas les trois migrations suivantes. Sans elle,
+--     la lecture de users échoue (42703) pour tout le monde, sauf si ce code tolère son absence. Il ne traite un
+--     compte comme inactif que si actif vaut false ;
 --   - inscription hors domaine, même par appel direct à l'API : refusée par la base, signUp renvoie
 --     « Database error saving new user » (traduction à ajouter dans translateAuthError) ;
 --   - changement d'adresse de connexion (updateUser, dashboard) : refusé hors domaine dès la demande, erreur
@@ -89,7 +94,8 @@
 --      inactifs, inscrits ou désactivés depuis ce socle : l'annulation rend à tout compte connecté les droits
 --      d'avant la v2 (ses fiches, toutes les villes, tout le bucket project-images). Les supprimer ne marche que
 --      pour un compte sans fiche qui n'en a jamais supprimé (clés RESTRICT de projects et de
---      private.fiches_supprimees) : bannir.
+--      private.fiches_supprimees), et ne se fait jamais pour un compte cité par un export des tables du suivi
+--      (supabase/retour_arriere/README.md, section 6) : bannir.
 --      Jouer chaque annulation par apply_migration, sous un nom explicite (annulation_rpc_clients,
 --      annulation_droits_clients, annulation_squelette, annulation_socle) et copiée dans supabase/migrations/,
 --      pour que l'historique des migrations, et donc les branches, suivent la production ;

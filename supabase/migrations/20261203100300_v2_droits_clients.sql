@@ -31,7 +31,7 @@
 --     toujours un compte actif. Un compte connecté mais inactif n'apprend pas si un compte est actif : ses
 --     écritures sont refusées par la RLS (42501) avant tout contrôle du chargé.
 --
--- Prérequis : 20261203100100_v2_socle.sql et 20261203100200_v2_squelette.sql.
+-- Prérequis : les migrations v2_socle et v2_squelette.
 -- À appliquer dans une seule transaction (apply_migration le fait). Bornes en tête, comme le socle (voir son
 -- en-tête) : 5 s pour chaque attente d'un verrou (lock_timeout), 6 s pour toute la migration
 -- (transaction_timeout, connexion coupée au-delà). Les create policy de postgres verrouillent aussi auth,

@@ -1,6 +1,7 @@
--- Annulation de la migration 20261203100300_v2_droits_clients.sql (sprint 1 de la v2 : droits des clients,
--- personnes, villes recherchées et partenaires). À appliquer par apply_migration sous le nom
--- annulation_droits_clients, après annulation_rpc_clients.
+-- Annulation de la migration v2_droits_clients (sprint 1 de la v2 : droits des clients, personnes, villes
+-- recherchées et partenaires). À appliquer par apply_migration sous le nom annulation_droits_clients, après
+-- annulation_rpc_clients. Ce fichier porte la version de la migration qu'il annule ; il la suit quand elle prend
+-- sa version de production (git mv, voir le README de ce dossier).
 --
 -- Quand s'en servir : les droits de l'option 2 ou les triggers de garde des clients posent un problème en
 -- production et aucune migration corrective ne peut passer à temps ; ou bien il faut annuler aussi le squelette
@@ -95,7 +96,7 @@ declare
 begin
   if pg_catalog.to_regprocedure('public.creer_client(jsonb, jsonb, uuid[])') is not null
      or pg_catalog.to_regprocedure('public.clients_similaires(text, text[], text[])') is not null then
-    raise exception 'annulation_droits_clients refusée : la migration 20261203100400_v2_rpc_clients est encore en place. Appliquer d''abord annulation_rpc_clients. Rien n''a été changé.';
+    raise exception 'annulation_droits_clients refusée : la migration v2_rpc_clients est encore en place. Appliquer d''abord annulation_rpc_clients. Rien n''a été changé.';
   end if;
 
   select coalesce(pg_catalog.array_agg(pg_catalog.to_regprocedure(f)::oid)
@@ -116,7 +117,7 @@ begin
      and not exists (select 1 from pg_catalog.unnest(v_service) as f
                       where pg_catalog.to_regprocedure(f) is not null
                         and pg_catalog.has_function_privilege('service_role', pg_catalog.to_regprocedure(f), 'EXECUTE')) then
-    raise exception 'annulation_droits_clients refusée : aucun objet de la migration 20261203100300_v2_droits_clients n''existe (jamais appliquée, ou déjà annulée). Rien n''a été changé.';
+    raise exception 'annulation_droits_clients refusée : aucun objet de la migration v2_droits_clients n''existe (jamais appliquée, ou déjà annulée). Rien n''a été changé.';
   end if;
 
   -- Policies et triggers des tables des clients qui ne sont pas de cette migration (migration plus récente, ou
