@@ -90,6 +90,8 @@ Chaque question a une réponse par défaut.
 
 ## 2. Modèle de données (Alvin)
 
+> **Mise en œuvre du sprint 1, en production depuis le 4 décembre 2026.** Les migrations de `supabase/migrations/` font foi. Elles s'écartent de ce texte sur 17 points acceptés par Alvin le 4 décembre (E1 à E17, détaillés dans `docs/v2/sprint-1/README.md`, section 8.1) et sur deux décisions du même jour : l'origine « inconnue » est réservée à la reprise (`b_clients_avant`, erreur `origine_obligatoire`) ; les droits de table et d'exécution sont écrits explicitement dans chaque migration, sans compter sur les privilèges par défaut de la plateforme. Les passages concernés de cette section sont corrigés, avec le numéro de l'écart.
+
 ### Conventions et ordre d'application
 - **Application.** Migrations appliquées par `apply_migration`, d'abord sur la branche de recette, puis en production. Après chacune, `get_advisors` (sécurité et performance) ne doit montrer aucun avertissement `function_search_path_mutable` ni `unindexed_foreign_keys`. Chaque migration est aussi copiée dans `supabase/migrations/` (section 13).
 - **Types et clés.**
@@ -97,7 +99,7 @@ Chaque question a une réponse par défaut.
   - Codes en `text` + `CHECK`, jamais d'`ENUM`. Montants en `numeric(12,2)`.
   - « Aujourd'hui » est calculé à l'heure de Paris.
   - Chaque clé étrangère est indexée. Les clés étrangères vers `users` sont en `RESTRICT` : un compte se désactive, il ne se supprime pas.
-- **Chaque nouvelle table**, dans la migration qui la crée : `enable row level security` et `revoke all ... from anon`. Supabase accorde en effet tous les droits par défaut sur une nouvelle table de `public`.
+- **Chaque nouvelle table**, dans la migration qui la crée : `enable row level security`, puis ses droits écrits explicitement : `grant all ... to authenticated, service_role` (la RLS filtre les lignes) et `revoke all ... from anon`. La production (image 17.6) accorde encore ces droits par défaut sur une nouvelle table de `public`, mais les images récentes de Supabase ne les accordent plus à `authenticated` ni à `service_role` (constaté sur la branche de recette, 17.12, le 4 décembre 2026) : écrits explicitement, ils donnent le même résultat partout.
 - **Ordre.** Une migration « squelette », au sprint 1, crée toutes les tables de 2.2 à 2.5, dans cet ordre : partenaires, clients, contacts, client_villes, operations, operation_membres, operation_partenaires, modeles_taches, activites, taches, documents, notifications, emails.
   - Ces tables sont vides, avec la RLS activée et sans policy, donc fermées, et sans trigger.
   - Policies, triggers, vues et RPC arrivent ensuite sprint par sprint (tableau 2.9).
@@ -105,7 +107,7 @@ Chaque question a une réponse par défaut.
   - Avant chaque démonstration, toutes les migrations sont rejouées sur la branche de recette remise à zéro (`reset_branch`).
 - **Fonctions.**
   - Toutes portent `set search_path = ''` et des noms qualifiés.
-  - Supabase accorde `EXECUTE` à `anon` et `authenticated` sur toute nouvelle fonction. Chacune reçoit donc un `revoke execute ... from public, anon` explicite, plus `authenticated` quand ni une policy ni l'interface ne l'appelle.
+  - Toute nouvelle fonction est exécutable par `public`, et la production l'accorde aussi par défaut à `anon`, `authenticated` et `service_role`. Chacune reçoit donc un `revoke execute ... from public, anon` explicite, plus `authenticated` quand ni une policy ni l'interface ne l'appelle, et un `grant` explicite à chaque rôle qui doit l'exécuter (`service_role` compris : les images récentes ne le lui accordent plus par défaut). Une migration se termine par un contrôle qui l'annule si une fonction de `private` reste exécutable par `public` ou `anon` (E3).
 - **Triggers.**
   - Tout contrôle fondé sur `auth.uid()` ou `private.is_admin()` est court-circuité par `private.en_reprise()`, car le script de reprise n'a pas de JWT.
   - Les gardes « colonne non modifiable » ne visent que les modifications directes (`pg_trigger_depth() = 1`) : les cascades `on update cascade` et les recalculs internes passent.
@@ -124,15 +126,12 @@ alter table public.users
   add column actif boolean not null default false,          -- un compte inscrit n'a accès à rien avant activation
   add column fonctions text[] not null default '{}'
     check (fonctions <@ array['charge','deco','travaux','gestion','direction','partenariats']);
-update public.users set actif = true where email in (/* les 7 adresses, vérifiées par Alvin */);
--- Fonctions par défaut (section 13) : Alvin {gestion}, Lucas {direction,charge}, Quentin {charge},
--- Eloïse, Florian, Jules {charge}, Enzo {deco}.
-do $$ begin                                 -- annule toute la migration si une adresse est fausse
-  if (select count(*) from public.users where actif) <> 7
-     or (select count(*) from public.users where actif and role = 'admin') <> 2 then
-    raise exception 'activation incomplète : vérifier les 7 adresses et le rôle de Lucas avant de rejouer';
-  end if;
-end $$;
+-- (E1) Mise en œuvre : activation de tous les comptes existants, sans liste d'adresses dans le fichier. Le
+-- contrôle annule toute la migration si un compte est hors du domaine (dans public.users ou auth.users) ou s'il
+-- n'y a pas exactement 2 admins, avec un message distinct pour « moins » et « plus ». Les fonctions se posent
+-- juste après, depuis le dashboard : Alvin {gestion}, Lucas {direction,charge}, Quentin, Eloïse, Florian,
+-- Jules et le compte de chargé d'Alvin {charge}, Enzo {deco} (posées le 4 décembre 2026, 8 comptes).
+update public.users set actif = true;
 
 create or replace function private.est_membre_actif() returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -161,21 +160,29 @@ begin
   new.updated_by := auth.uid(); new.updated_at := now();
   return new;
 end $$;
-alter default privileges in schema private revoke execute on functions from public;   -- aucune fonction ouverte par défaut
+-- (E3) « alter default privileges in schema private revoke execute on functions from public » est sans effet
+-- dans PostgreSQL : remplacé par des révocations explicites et un contrôle en fin de migration.
 -- Droits : revoke execute on all functions in schema private from public, anon ; grant execute à authenticated
--- seulement pour les fonctions lues par les policies ou les index : est_membre_actif, is_admin, compte_actif,
--- aujourdhui, normaliser, peut_voir_client, peut_modifier_client, peut_modifier_operation, peut_voir_confidentiel.
+-- seulement pour les fonctions lues par les policies, les index ou les triggers qui s'exécutent avec les droits de
+-- l'appelant : est_membre_actif, is_admin, compte_actif, aujourdhui, normaliser, peut_voir_client,
+-- peut_modifier_client, peut_modifier_operation, peut_voir_confidentiel, et (E4) en_reprise, fiche_existe,
+-- dernier_proprietaire. (E16) service_role reçoit l'usage de private et l'exécution de en_reprise,
+-- est_membre_actif, compte_actif, is_admin et normaliser, sans lesquels un traitement serveur ne pourrait écrire
+-- ni client, ni partenaire, ni personne.
 
 -- Inscription : le domaine n'est vérifié aujourd'hui que dans app/inscription/page.tsx.
 -- handle_new_user : reprendre la définition actuelle et ajouter en tête :
---   if new.email is null or split_part(lower(new.email), '@', 2) <> 'capsul-france.com' then
---     raise exception 'domaine_non_autorise';
---   end if;
+--   if not private.adresse_autorisee(new.email) then raise exception 'domaine_non_autorise'; end if;
+-- (E2) private.adresse_autorisee est la seule définition du domaine (inscription, changement d'adresse,
+-- activation) : une arobase, aucun espace, domaine exact, sous-domaines refusés. La règle split_part prévue
+-- d'abord acceptait x@capsul-france.com@gmail.com. (E10) Le trigger on_auth_user_email_change applique la même
+-- règle à tout changement d'adresse de connexion, sans liste de colonnes pour ne pas bloquer les migrations
+-- du service Auth, et recopie la nouvelle adresse dans users.email.
 -- signUp ne renvoie alors que « Database error saving new user » : translateAuthError le traduit par
 -- « Inscription réservée aux adresses @capsul-france.com. ». Le contrôle de la page reste fait en premier.
 ```
 
-**Durcissement de l'existant, même migration.** Une partie du schéma a été créée à la main : on relève d'abord les policies existantes.
+**Durcissement de l'existant, même migration.** Une partie du schéma a été créée à la main : on relève d'abord les policies existantes. (E8) Mise en œuvre : le socle supprime les 16 policies relevées le 3 décembre 2026 et s'annule en la nommant si une autre existe, au lieu d'un relevé manuel le jour même. (E15) Chaque migration et chaque annulation commence par `set local lock_timeout = '5s'; set local transaction_timeout = '6s';` : supautils 3.4.0 verrouille les tables d'auth et de storage à chaque policy créée ou supprimée, et une migration qui attend un verrou s'annule sans rien changer au lieu de bloquer l'application.
 ```sql
 select schemaname, tablename, policyname, roles, cmd, qual, with_check from pg_policies
  where (schemaname = 'public' and tablename in ('projects','project_images','villes'))
@@ -197,9 +204,14 @@ create policy project_images_fichiers_lire on storage.objects for select to auth
 create policy villes_lire_equipe on public.villes for select to authenticated using ((select private.est_membre_actif()));
 create policy villes_lire_anon on public.villes for select to anon using (true);  -- colonnes limitées par les GRANT
 ```
-Les 7 comptes sont activés dans la même transaction : sinon `is_admin()` et `projects_owner` durcis couperaient l'accès de tout le monde, admins compris. Le bloc de contrôle annule la migration si une adresse est fausse ou si Lucas n'est pas encore admin : poser son rôle depuis le dashboard avant d'appliquer.
+Mise en œuvre de ce durcissement (sprint 1) :
+- (E7) `project_images` : une policy par commande (lire, ajouter, modifier, supprimer) plutôt qu'une policy « for all », avec la propriété de la fiche vérifiée explicitement pour l'écriture.
+- (E5) Suppression dans le dossier d'une fiche supprimée : par l'auteur du fichier, par le dernier propriétaire de la fiche (table `private.fiches_supprimees`, remplie par le trigger `c_fiche_supprimee`) ou par un admin ; `deleteProject` vide ainsi tout le dossier. Un compte qui a supprimé une fiche ne se supprime plus (clé RESTRICT) : il se désactive et se bannit.
+- (E6) Trigger `b_projects_avant` : l'identifiant d'une fiche ne se modifie pas depuis l'API (`identifiant_fige`), et aucune fiche ne se crée sous l'identifiant d'un dossier de photos encore occupé (`dossier_occupe`), sauf pour le propriétaire ou un admin qui enregistre sa fiche par un upsert ; un compte inactif reçoit toujours le refus de la RLS.
 
-La lecture de l'annuaire par l'équipe (`users_select`) est un choix de la section 7 (point 6). Elle est posée par la migration des droits, au sprint 1 aussi, une fois la réponse connue.
+Tous les comptes existants sont activés dans la même transaction : sinon `is_admin()` et `projects_owner` durcis couperaient l'accès de tout le monde, admins compris. Le bloc de contrôle annule la migration si un compte est hors du domaine ou s'il n'y a pas exactement 2 admins : poser le rôle de Lucas depuis le dashboard avant d'appliquer (fait le 4 décembre 2026).
+
+La lecture de l'annuaire par l'équipe (`users_select`) est un choix de la section 7 (point 6). (E9) Elle est posée par le socle, et non par la migration des droits : le socle supprime l'ancienne policy de `users` et doit en poser une, sinon personne ne lirait plus sa propre ligne entre les deux migrations.
 
 ### 2.2 Clients, personnes, partenaires (squelette au sprint 1)
 ```sql
@@ -510,7 +522,7 @@ create table private.journal_erreurs (id bigint generated always as identity pri
   source text not null, message text, contexte jsonb, created_at timestamptz not null default now());
 create table private.journal_cron (id bigint generated always as identity primary key,
   statut int, detail text, created_at timestamptz not null default now());
-create table private.resumes_envoyes (user_id uuid not null references public.users(id) on delete cascade,
+create table private.resumes_envoyes (user_id uuid not null references public.users(id) on delete restrict, -- (E11)
   jour date not null, envoye_le timestamptz not null default now(), primary key (user_id, jour));
 
 -- Droits de table
@@ -726,7 +738,9 @@ revoke all on public.clients_liste, public.operations_tableau from anon;
   4. il pose le chargé en dernier.
 
   Un non-admin peut ainsi créer un client pour un collègue. La fonction lit une liste explicite de colonnes, jamais `notion_id`, `import_notion` ni `stade`.
-- `clients_similaires(p_nom text, p_emails text[], p_telephones text[])`, `security definer` : vérifie `private.est_membre_actif()` en première ligne, puis renvoie au plus 5 candidats (id, nom, nom du chargé, motif, score). Score 1 si un mail ou un téléphone est identique, sinon similarité trigramme de `private.normaliser(nom)` au-dessus de 0,5.
+
+  (E13) Mise en œuvre : `acces_refuse` (42501) en premier pour un compte inactif ; clés inconnues refusées (`champ_non_autorise`) ; seules les clés présentes sont insérées, les autres prennent la valeur par défaut de la colonne ; adresses en minuscules et sans espaces autour, texte vide en null ; villes en double ignorées ; erreurs nommées (`compte_inactif`, `client_invalide`, `personnes_invalides`, `nom_obligatoire`, `ecriture_refusee`, et `origine_obligatoire` posée par `b_clients_avant`). Pour un compte connecté inactif, `b_clients_avant` ne vérifie rien (la RLS le refuse ensuite) : il n'apprend pas quels comptes sont actifs. Exécutable par `authenticated` et `service_role`.
+- `clients_similaires(p_nom text, p_emails text[], p_telephones text[])`, `security definer` : vérifie `private.est_membre_actif()` en première ligne, puis renvoie au plus 5 candidats (id, nom, nom du chargé, motif, score). Score 1 si un mail ou un téléphone est identique, sinon similarité trigramme de `private.normaliser(nom)` au-dessus de 0,5. (E14) Mise en œuvre : compte inactif refusé (42501), meilleur motif par client, nom d'au moins 2 caractères, opérateur `%` pour passer par l'index trigramme `clients_nom_trgm`.
 - `generer_taches_etape(p_op uuid)`, `security definer` : vérifie `private.peut_modifier_operation(p_op)` et l'absence de tâche issue d'un modèle, puis génère les tâches de l'étape en cours. Réservé aux opérations reprises de Notion.
 - `confirmer_document(p_id uuid)`, `security definer` : exige `ajoute_par = auth.uid()`, le statut « televersement » et l'objet présent dans `storage.objects`, puis passe le document à « disponible » avec la taille et le type réels.
 - `fusionner_clients(p_source uuid, p_cible uuid)`, `security definer`, `private.is_admin()` vérifié en première ligne.
@@ -771,7 +785,7 @@ La création d'une opération n'a pas besoin de RPC : une seule insertion, le re
 ### 2.9 Calendrier des migrations
 | Sprint | Migrations |
 |---|---|
-| 1 | Socle (2.1) ; squelette (toutes les tables de 2.2 à 2.5, fermées) ; droits de l'option retenue pour clients, contacts, client_villes et partenaires ; annuaire (section 7, point 6) ; `creer_client`, `clients_similaires` |
+| 1 | Socle (2.1), avec l'annuaire (section 7, point 6, E9) ; squelette (toutes les tables de 2.2 à 2.5, fermées) ; droits de l'option retenue pour clients, contacts, client_villes et partenaires, avec les triggers de garde `b_audit`, `b_clients_avant`, `b_figer_reprise` et `b_dates` (E12) ; `creer_client`, `clients_similaires` (E13, E14). En production depuis le 4 décembre 2026 |
 | 2 | Policies d'operations, operation_membres, operation_partenaires, activites et des fiches rattachées ; triggers d'opération et de client, sans notification ni génération de tâches ; événements ; vues ; `fusionner_clients` |
 | 3 | `private.notifier`, triggers de commentaires et de mentions, notifications des triggers du sprint 2, Realtime, `pg_cron`, `pg_net`, Vault, `capsul-controle`, `etat_planification`, `reserver_notifications_email` |
 | 4 | Amorçage des modèles, policies de taches, `generer_taches`, triggers d'opération et de client complétés, `generer_rappels`, Realtime sur taches, `generer_taches_etape` |
@@ -1238,7 +1252,7 @@ Points, avec la réponse retenue :
 9. **Fiches rattachées à un client** : lisibles par les collègues, en consultation seulement (par défaut), ou privées à leur auteur comme aujourd'hui ?
 10. **Modèles de tâches** : modifiables par les admins seulement (par défaut), ou aussi par la fonction `direction` ?
 
-**Tests** (`test/rls/*.sql`, joués sur la branche de recette après chaque migration). Chaque test suit ce gabarit : `begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"<uuid>","role":"authenticated"}', true);`, puis les requêtes attendues, puis `rollback`.
+**Tests** (`test/rls/*.sql`, joués sur le banc local, `test/rls/lancer.sh`, avec l'image Postgres de la production ; sur la branche de recette : empreintes et recette à la main, E17). Chaque test suit ce gabarit : `begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"<uuid>","role":"authenticated"}', true);`, puis les requêtes attendues, puis `rollback`.
 - **Profils** : admin, chargé, déco, compte inactif, compte d'un domaine extérieur créé par appel direct à l'API, `anon`.
 - **Cas négatifs obligatoires** :
   - un compte inactif ne lit rien ; `anon` ne lit aucune nouvelle table et lit toujours les 5 colonnes de `villes` ;
