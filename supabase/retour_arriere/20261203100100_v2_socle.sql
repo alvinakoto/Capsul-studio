@@ -34,9 +34,12 @@
 --     estAdministrateur, libellé « Admin ») : sans ces colonnes, la lecture de users échoue (42703) pour tout le
 --     monde. Redéployer d'abord une version qui ne les lit pas ;
 --   - relever avant l'annulation, hors du dépôt (requêtes du README, section 2) : qui est actif et les fonctions
---     de chacun, et les lignes de private.fiches_supprimees. Les comptes inactifs sont traités comme dit
+--     de chacun, et les lignes de private.fiches_supprimees. Les comptes inactifs sont bannis comme dit
 --     ci-dessous ; une nouvelle application du socle active tous les comptes, vide les fonctions et repart d'une
---     table private.fiches_supprimees vide : on les repose alors d'après ces relevés.
+--     table private.fiches_supprimees vide : on les repose alors d'après ces relevés. Elle laisse les
+--     bannissements en place : une fois les comptes redésactivés, on lève celui des comptes qui doivent se
+--     reconnecter, un inscrit en attente ou un compte qu'un admin réactive (README, section 9) ; sinon un tel
+--     compte, une fois activé, reste banni, et Auth refuse sa connexion.
 --
 -- Ce qui est perdu :
 --   - users.actif (qui est activé, qui est désactivé) et users.fonctions ;
@@ -63,15 +66,20 @@
 --     villes, tout le bucket project-images). Un admin désactivé redevient même admin, avec toutes les fiches et
 --     tous les comptes : la private.is_admin() de la migration de base ne regarde pas actif. Les comptes inactifs
 --     sont comptés une première fois avec les autres garde-fous, puis de nouveau juste après le verrouillage de
---     users (section 3 du script) : une désactivation validée entre les deux est vue. Pour chacun, le supprimer
---     s'il n'a aucune fiche, n'en a supprimé aucune et n'est pas cité par un export des tables du suivi (README,
---     section 6) ; sinon le bannir (API d'administration d'Auth, ban_duration : voir le README) et attendre
---     l'expiration de ses jetons (une heure par défaut). Puis, s'il reste un compte inactif (un compte banni ; un
---     compte supprimé n'est plus compté), ajouter juste après les deux lignes de bornes la ligne
+--     users (section 3 du script) : une désactivation validée entre les deux est vue. Les bannir tous (API
+--     d'administration d'Auth, ban_duration : README, section 6) et attendre l'expiration de leurs jetons (une
+--     heure par défaut) ; ne jamais les supprimer (on désactive, on ne supprime pas), sauf décision explicite
+--     d'Alvin pour un compte qui n'a aucune fiche, n'en a supprimé aucune et n'est pas cité par un export des
+--     tables du suivi (comptes_cites.csv). Puis ajouter juste après les deux lignes de bornes la ligne
 --       set local capsul.annulation_forcee = 'on';
 --     et appliquer ce texte-là (il est alors celui que l'historique enregistre et que l'on copie dans
---     supabase/migrations/). Le réglage ne fait passer que ce garde-fou. Si tous les comptes inactifs ont été
---     supprimés, ce texte-ci passe sans réglage : c'est lui qu'on applique et qu'on copie ;
+--     supabase/migrations/), juste après avoir vérifié que ce texte-ci, sans réglage, refuse en nommant
+--     exactement les comptes bannis (README, section 4) : sinon un compte a changé d'état depuis la liste des
+--     comptes bannis (désactivé, ou réactivé par un admin), et cette liste et les relevés, d'après lesquels se
+--     fait le rétablissement, le suivent avant un nouveau contrôle (même section). Le réglage ne fait passer que
+--     ce garde-fou. Si Alvin a fait supprimer tous les comptes inactifs, il n'en reste aucun : ce texte-ci passe
+--     alors sans réglage, et c'est lui qu'on applique et qu'on copie ; il efface comme toujours, sans refus, les
+--     fonctions des comptes et les lignes de private.fiches_supprimees (voir « Ce qui est perdu ») ;
 --   - refus, jamais forçable, si l'annulation est jouée une seconde fois, sur une base où le socle n'est pas
 --     appliqué, avant les annulations des migrations suivantes, ou en présence d'un objet inattendu :
 --       - une policy de projects, project_images, villes, users ou storage.objects qui n'est ni du socle ni de la
@@ -87,14 +95,19 @@
 --         dire : index (colonne, expression ou condition), statistique étendue, contrainte, séquence liée à la
 --         colonne. Seuls sont attendus la contrainte users_fonctions_check et le défaut de chaque colonne ;
 --       - une table qui hérite de users, ou une colonne d'une autre table dont le type est la ligne de users
---         (directement, en tableau, par un domaine, par un type composite, par un type plage ou multiplage), quel
---         que soit son schéma : la suppression des colonnes leur retirerait aussi actif et fonctions, avec leurs
---         valeurs, sans refus.
+--         (directement, en tableau, par un domaine, par un type plage ou multiplage, ou par un type composite qui
+--         la contient : type créé par create type, ou type de ligne d'une vue, d'une table, d'une vue matérialisée
+--         ou d'une table étrangère, et toute combinaison de ces formes), quel que soit son schéma : la suppression
+--         des colonnes leur retirerait aussi actif et fonctions, avec leurs valeurs, sans refus. Une vue
+--         matérialisée qui reprend la ligne de users est refusée de même.
 --     Ce qu'il ne voit pas : une fonction d'un autre schéma (schéma extensions, hook d'Auth) qui citerait une
 --     fonction du socle, users.actif ou users.fonctions dans son corps, sauf si elle sert à un trigger de
 --     projects, project_images, villes ou users (la requête de la section 8 du README les cherche dans le texte
 --     des fonctions) ; les objets qui appartiennent à private.fiches_supprimees (index, contraintes), qui
---     disparaissent avec elle comme son contenu.
+--     disparaissent avec elle comme son contenu ; une vue (non matérialisée) d'un autre schéma que public et
+--     private (où toute vue inconnue est refusée) qui reprend la ligne entière de users (select u from
+--     public.users u) : elle ne stocke rien et passe, puis rend ses lignes sans actif ni fonctions (seule une
+--     colonne de son type de ligne, qui stocke des lignes entières, est refusée).
 --
 -- Application (détails dans supabase/retour_arriere/README.md) : apply_migration, nom annulation_socle, texte de
 -- ce fichier à l'identique ; il s'exécute en rôle postgres, dans une seule transaction. Puis copier le texte
@@ -292,9 +305,11 @@ begin
   -- users.fonctions, aussi ce que PostgreSQL supprimerait avec les colonnes sans rien dire (dépendance de type
   -- « a ») : index, statistique étendue, contrainte, séquence liée à la colonne. Hors de ceux que le script
   -- supprime lui-même : policies et triggers du socle, contrainte users_fonctions_check, défaut de chaque colonne,
-  -- contraintes de private.fiches_supprimees. Une vue dépend par sa règle _RETURN : on nomme la vue.
+  -- contraintes de private.fiches_supprimees. Une vue (ou une vue matérialisée) dépend par sa règle _RETURN : on
+  -- nomme la vue. Une autre règle (create rule) se nomme elle-même, avec sa table (« rule r on table users »).
   select pg_catalog.string_agg(distinct
            case when d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass
+                 and (select r.rulename from pg_catalog.pg_rewrite r where r.oid = d.objid) = '_RETURN'
                 then pg_catalog.pg_describe_object('pg_catalog.pg_class'::pg_catalog.regclass,
                        (select r.ev_class from pg_catalog.pg_rewrite r where r.oid = d.objid), 0)
                 else pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) end, ', ')
@@ -332,9 +347,12 @@ begin
   end if;
 
   -- Tables qui héritent de users, et colonnes d'autres tables dont le type est la ligne de users (directement, en
-  -- tableau, par un domaine, par un type composite, par un type plage ou multiplage), quel que soit leur schéma :
-  -- la suppression de users.actif et users.fonctions leur retirerait aussi ces colonnes et leurs valeurs, sans refus
-  -- et sans dépendance enregistrée sur les colonnes.
+  -- tableau, par un domaine, par un type plage ou multiplage, ou par un type composite qui la contient : type créé
+  -- par create type, ou type de ligne d'une vue, d'une table, d'une vue matérialisée ou d'une table étrangère),
+  -- quel que soit leur schéma : la suppression de users.actif et users.fonctions leur retirerait aussi ces colonnes
+  -- et leurs valeurs, sans refus et sans dépendance enregistrée sur les colonnes. Une vue ne stocke rien : elle-même
+  -- passe, seule une colonne de son type de ligne, qui stocke des lignes entières, est refusée ; une vue
+  -- matérialisée stocke ses lignes, elle est refusée.
   with recursive types_lies(oid) as (
     select c.reltype from pg_catalog.pg_class c where c.oid = 'public.users'::pg_catalog.regclass
     union
@@ -344,7 +362,8 @@ begin
                           union all
                           select c.reltype from pg_catalog.pg_attribute a
                             join pg_catalog.pg_class c on c.oid = a.attrelid
-                           where c.relkind = 'c' and a.atttypid = l.oid and not a.attisdropped
+                           where c.relkind in ('c', 'v', 'm', 'r', 'p', 'f') and c.reltype <> 0
+                             and a.atttypid = l.oid and a.attnum > 0 and not a.attisdropped
                           union all
                           select r.rngtypid from pg_catalog.pg_range r where r.rngsubtype = l.oid
                           union all
@@ -385,7 +404,7 @@ begin
                       then ' ; un admin désactivé redevient admin, avec toutes les fiches et tous les comptes, car la private.is_admin() de la migration de base ne regarde pas actif'
                       else '' end;
   if v_inactifs is not null and not v_forcee then
-    raise exception 'annulation_socle refusée : comptes inactifs (%). L''annulation leur rendrait les droits d''avant la v2 (%). Pour chacun : le supprimer s''il n''a aucune fiche, n''en a supprimé aucune et n''est pas cité par un export des tables du suivi, sinon le bannir et attendre l''expiration de ses jetons ; puis ajouter juste après les deux lignes de bornes en tête du script : set local capsul.annulation_forcee = ''on''; Rien n''a été changé.', v_inactifs, v_risque;
+    raise exception 'annulation_socle refusée : comptes inactifs (%). L''annulation leur rendrait les droits d''avant la v2 (%). Les bannir tous et attendre l''expiration de leurs jetons, sans les supprimer (sauf décision d''Alvin : README, section 6) ; quand ce refus nomme exactement les comptes bannis de la liste gardée (README, sections 4 et 6), ajouter juste après les deux lignes de bornes en tête du script : set local capsul.annulation_forcee = ''on''; Rien n''a été changé.', v_inactifs, v_risque;
   end if;
 end $$;
 
@@ -475,7 +494,7 @@ begin
                       then ' ; un admin désactivé redevient admin, avec toutes les fiches et tous les comptes, car la private.is_admin() de la migration de base ne regarde pas actif'
                       else '' end;
   if v_inactifs is not null and not v_forcee then
-    raise exception 'annulation_socle refusée : comptes inactifs (%). L''annulation leur rendrait les droits d''avant la v2 (%). Pour chacun : le supprimer s''il n''a aucune fiche, n''en a supprimé aucune et n''est pas cité par un export des tables du suivi, sinon le bannir et attendre l''expiration de ses jetons ; puis ajouter juste après les deux lignes de bornes en tête du script : set local capsul.annulation_forcee = ''on''; Rien n''a été changé.', v_inactifs, v_risque;
+    raise exception 'annulation_socle refusée : comptes inactifs (%). L''annulation leur rendrait les droits d''avant la v2 (%). Les bannir tous et attendre l''expiration de leurs jetons, sans les supprimer (sauf décision d''Alvin : README, section 6) ; quand ce refus nomme exactement les comptes bannis de la liste gardée (README, sections 4 et 6), ajouter juste après les deux lignes de bornes en tête du script : set local capsul.annulation_forcee = ''on''; Rien n''a été changé.', v_inactifs, v_risque;
   elsif v_inactifs is not null then
     raise notice 'annulation_socle forcée : les comptes inactifs (%) retrouvent les droits d''avant la v2 dès qu''ils se connectent (%).', v_inactifs, v_risque;
   end if;
@@ -613,8 +632,13 @@ begin
       into v_utilisateurs
       from (
         -- objets hors extension qui dépendent d'un membre de l'extension (les éléments d'une famille
-        -- d'opérateurs de l'extension en font partie : ils dépendent d'un de ses membres en « a » ou « i »)
-        select pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) as objet
+        -- d'opérateurs de l'extension en font partie : ils dépendent d'un de ses membres en « a » ou « i »).
+        -- Une vue (ou une vue matérialisée) dépend par sa règle _RETURN : on nomme la vue, comme les garde-fous.
+        select case when d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass
+                     and (select r.rulename from pg_catalog.pg_rewrite r where r.oid = d.objid) = '_RETURN'
+                    then pg_catalog.pg_describe_object('pg_catalog.pg_class'::pg_catalog.regclass,
+                           (select r.ev_class from pg_catalog.pg_rewrite r where r.oid = d.objid), 0)
+                    else pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) end as objet
           from pg_catalog.pg_depend m
           join pg_catalog.pg_depend d on d.refclassid = m.classid and d.refobjid = m.objid
          where m.refclassid = 'pg_catalog.pg_extension'::pg_catalog.regclass and m.refobjid = v_oid and m.deptype = 'e'

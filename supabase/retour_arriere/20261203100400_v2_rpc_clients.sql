@@ -79,9 +79,11 @@ begin
   end if;
 
   -- Un objet plus récent (vue, policy, index...) dont PostgreSQL enregistre qu'il se sert de l'une des deux
-  -- fonctions. Une vue dépend par sa règle _RETURN : on nomme la vue.
+  -- fonctions. Une vue (ou une vue matérialisée) dépend par sa règle _RETURN : on nomme la vue. Une autre règle
+  -- (create rule) se nomme elle-même, avec sa table (« rule r on table villes »).
   select pg_catalog.string_agg(distinct
            case when d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass
+                 and (select r.rulename from pg_catalog.pg_rewrite r where r.oid = d.objid) = '_RETURN'
                 then pg_catalog.pg_describe_object('pg_catalog.pg_class'::pg_catalog.regclass,
                        (select r.ev_class from pg_catalog.pg_rewrite r where r.oid = d.objid), 0)
                 else pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) end, ', ')

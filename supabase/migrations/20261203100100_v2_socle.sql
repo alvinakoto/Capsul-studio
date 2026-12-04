@@ -91,14 +91,19 @@
 --      and private.adresse_autorisee(a.email) and a.confirmed_at is not null;
 --   Second compte d'Alvin (rôle charge) : activé comme les autres ; le désactiver s'il ne sert pas
 --   (update public.users set actif = false where id = '<uuid>').
+--   Après une annulation de ce socle puis une nouvelle application : un compte banni avant l'annulation le
+--   reste tant qu'on ne lève pas son bannissement (supabase/retour_arriere/README.md, section 9). Le lever au
+--   plus tard en l'activant (API d'administration d'Auth, ban_duration 'none'), sinon Auth refuse sa connexion.
 --
 -- Annulation (dans une transaction, après avoir annulé les migrations suivantes) :
---   0. avant d'annuler, bannir (auth.users.banned_until, par l'API d'administration d'Auth) les comptes restés
---      inactifs, inscrits ou désactivés depuis ce socle : l'annulation rend à tout compte connecté les droits
---      d'avant la v2 (ses fiches, toutes les villes, tout le bucket project-images). Les supprimer ne marche que
---      pour un compte sans fiche qui n'en a jamais supprimé (clés RESTRICT de projects et de
---      private.fiches_supprimees), et ne se fait jamais pour un compte cité par un export des tables du suivi
---      (supabase/retour_arriere/README.md, section 6) : bannir.
+--   0. avant d'annuler, bannir (auth.users.banned_until, par l'API d'administration d'Auth) tous les comptes
+--      restés inactifs, inscrits ou désactivés depuis ce socle : l'annulation rend à tout compte connecté les
+--      droits d'avant la v2 (ses fiches, toutes les villes, tout le bucket project-images). Ne pas les supprimer
+--      (on désactive, on ne supprime pas) : seule exception, sur décision explicite d'Alvin, un compte sans fiche,
+--      qui n'en a jamais supprimé (clés RESTRICT de projects et de private.fiches_supprimees) et que ne cite
+--      aucun export des tables du suivi (supabase/retour_arriere/README.md, section 6). Les bannissements
+--      survivent à une nouvelle application du socle : on lève ensuite celui des comptes qui doivent se
+--      reconnecter (même README, section 9).
 --      Jouer chaque annulation par apply_migration, sous un nom explicite (annulation_rpc_clients,
 --      annulation_droits_clients, annulation_squelette, annulation_socle) et copiée dans supabase/migrations/,
 --      pour que l'historique des migrations, et donc les branches, suivent la production ;
