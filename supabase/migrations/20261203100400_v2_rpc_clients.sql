@@ -187,11 +187,13 @@ comment on function public.clients_similaires(text, text[], text[]) is
   'Au plus 5 clients proches (mail, téléphone ou nom), avec le nom de leur chargé. Membres actifs seulement.';
 
 -- Droits : appelables par les comptes connectés seulement (une nouvelle fonction de public est exécutable
--- par anon et authenticated par défaut).
+-- par public, et en production par anon, authenticated et service_role par défaut). service_role est nommé
+-- explicitement : sur une image plus récente (branche de recette, 17.12), il ne reçoit plus ce droit par
+-- défaut ; ainsi le résultat est le même partout.
 revoke execute on function public.creer_client(jsonb, jsonb, uuid[]), public.clients_similaires(text, text[], text[])
   from public, anon;
 grant execute on function public.creer_client(jsonb, jsonb, uuid[]), public.clients_similaires(text, text[], text[])
-  to authenticated;
+  to authenticated, service_role;
 
 -- Contrôle final.
 do $$

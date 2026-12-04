@@ -488,8 +488,17 @@ alter table public.documents enable row level security;
 alter table public.notifications enable row level security;
 alter table public.emails enable row level security;
 
--- Supabase accorde par défaut tous les droits sur une nouvelle table de public à anon et authenticated, et
--- sur ses séquences (ici celles des colonnes identity, qui n'en ont pas besoin pour une insertion).
+-- Droits de table explicites, pour ne pas dépendre des privilèges par défaut de la plateforme. En production
+-- (image 17.6), une nouvelle table de public et ses séquences (ici celles des colonnes identity, qui n'en ont
+-- pas besoin pour une insertion) reçoivent tous les droits pour anon, authenticated et service_role ; sur une
+-- image plus récente (branche de recette, 17.12, constaté le 4 décembre 2026), authenticated et service_role
+-- n'y reçoivent plus ni lecture ni écriture. Ces lignes donnent le même résultat sur les deux : tous les
+-- droits pour authenticated et service_role (la RLS filtre les lignes), aucun pour anon.
+grant all on table public.partenaires, public.clients, public.contacts, public.client_villes, public.operations,
+  public.operation_membres, public.operation_partenaires, public.modeles_taches, public.activites, public.taches,
+  public.documents, public.notifications, public.emails
+  to authenticated, service_role;
+grant all on sequence public.activites_id_seq, public.notifications_id_seq to authenticated, service_role;
 revoke all on table public.partenaires, public.clients, public.contacts, public.client_villes, public.operations,
   public.operation_membres, public.operation_partenaires, public.modeles_taches, public.activites, public.taches,
   public.documents, public.notifications, public.emails
