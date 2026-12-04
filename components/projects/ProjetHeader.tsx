@@ -4,10 +4,16 @@ import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import { updateProjectStatus, deleteProject, duplicateProject, updateProjectName, nomProjetAuto } from '@/lib/supabase/projects'
+import { EcritureRefusee, FichiersNonSupprimes } from '@/lib/supabase/ecriture'
 import { syntheseProjet } from '@/lib/calculs/depuisProjet'
 import { euros } from '@/lib/utils/format'
 import { STATUS_ORDER, statusConfig, type StatutProjet } from './status'
 import { libelleTypeProjet } from '@/lib/data/immeuble'
+
+/** Explication d'une écriture refusée (droits, projet supprimé), sinon un message générique : le détail technique reste en console. */
+function messageEchec(err: unknown, defaut: string): string {
+  return err instanceof EcritureRefusee ? err.message : defaut
+}
 
 export default function ProjetHeader({ project }: { project: any }) {
   const router = useRouter()
@@ -21,6 +27,7 @@ export default function ProjetHeader({ project }: { project: any }) {
   const [nom, setNom]                 = useState<string>(project.name ?? '')
   const [renaming, setRenaming]       = useState(false)
   const [nomDraft, setNomDraft]       = useState<string>(project.name ?? '')
+  const [erreur, setErreur]           = useState<string | null>(null)
   const statusRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -40,11 +47,13 @@ export default function ProjetHeader({ project }: { project: any }) {
     if (newStatus === status) { setStatusOpen(false); return }
     setStatusSaving(true)
     setStatusOpen(false)
+    setErreur(null)
     try {
       await updateProjectStatus(project.id, newStatus)
       setStatus(newStatus)
     } catch (err) {
       console.error(err)
+      setErreur(messageEchec(err, 'Le statut n’a pas pu être modifié. Réessayez.'))
     } finally {
       setStatusSaving(false)
     }
@@ -54,6 +63,7 @@ export default function ProjetHeader({ project }: { project: any }) {
     setRenaming(false)
     if (nomDraft.trim() === nom) return
     const precedent = nom
+    setErreur(null)
     try {
       const name = await updateProjectName(project.id, nomDraft, {
         adresse: project.adresse,
@@ -64,11 +74,13 @@ export default function ProjetHeader({ project }: { project: any }) {
     } catch (err) {
       console.error(err)
       setNomDraft(precedent)
+      setErreur(messageEchec(err, 'Le nom n’a pas pu être modifié. Réessayez.'))
     }
   }
 
   const handleDuplicate = async () => {
     setDuplicating(true)
+    setErreur(null)
     try {
       const supabase = createBrowserClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -80,6 +92,7 @@ export default function ProjetHeader({ project }: { project: any }) {
       router.push(`/projets/${newId}/modifier`)
     } catch (err) {
       console.error(err)
+      setErreur(messageEchec(err, 'La duplication a échoué. Réessayez.'))
     } finally {
       setDuplicating(false)
     }
@@ -87,13 +100,22 @@ export default function ProjetHeader({ project }: { project: any }) {
 
   const handleDelete = async () => {
     setDeleting(true)
+    setErreur(null)
     try {
       await deleteProject(project.id)
       router.push('/projets')
     } catch (err) {
       console.error(err)
+      if (err instanceof FichiersNonSupprimes) {
+        // Le projet est supprimé, seules ses photos sont restées : on quitte sa page en prévenant
+        window.alert(err.message)
+        router.push('/projets')
+        return
+      }
+      setErreur(messageEchec(err, 'La suppression a échoué. Réessayez.'))
       setDeleting(false)
       setDeleteConfirm(false)
+      setMenuOpen(false)
     }
   }
 
@@ -249,6 +271,12 @@ export default function ProjetHeader({ project }: { project: any }) {
           </div>
         </div>
       </div>
+
+      {erreur && (
+        <p className="mt-4 text-[12.5px] font-medium px-3 py-2 rounded-lg" style={{ color: 'var(--cs-neg)', backgroundColor: 'var(--cs-neg-wash)' }} role="alert">
+          {erreur}
+        </p>
+      )}
 
       {/* Chiffres clés du projet */}
       <div className="cs-card mt-6 grid grid-cols-2 lg:grid-cols-4 overflow-hidden" style={{ boxShadow: 'none' }}>

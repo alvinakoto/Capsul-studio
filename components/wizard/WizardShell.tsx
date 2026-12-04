@@ -198,7 +198,14 @@ export default function WizardShell({
   }, [editProjectId])
 
   const handleDeleteExisting = async (photo: ExistingPhoto) => {
-    await deletePhoto(photo.id, photo.storagePath)
+    try {
+      await deletePhoto(photo.id, photo.storagePath)
+    } catch (err) {
+      // Photo laissée à l'écran : sa ligne existe encore, un nouvel essai reste possible
+      console.error('Erreur lors de la suppression de la photo :', err)
+      alert(`Erreur : ${err instanceof Error ? err.message : 'la photo n’a pas pu être supprimée.'}`)
+      return
+    }
     if (photo.type === 'cover') setExistingCover(null)
     else if (photo.type === 'main') setExistingMain(null)
     else if (photo.type === 'localisation') setExistingLocalisation(null)

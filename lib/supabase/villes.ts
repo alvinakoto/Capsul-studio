@@ -1,6 +1,7 @@
 import { createBrowserClient } from '@supabase/ssr'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ensureJpeg } from '@/lib/utils/convertHeic'
+import { FichiersNonSupprimes, supprimerFichiers } from '@/lib/supabase/ecriture'
 import {
   erreurVilleForm, lignesRenseignees, slugVille,
   type Ville, type VilleForm, type VilleInfos,
@@ -174,23 +175,34 @@ export async function compterProjetsVille(id: string): Promise<number> {
   return count ?? 0
 }
 
-/** Admin uniquement (RLS). Refusée si un projet utilise la ville. */
+/**
+ * Admin uniquement (RLS). Refusée si une fiche, une opération ou un client utilise
+ * la ville. Si ses images restent dans le stockage, la ville est tout de même
+ * supprimée et `FichiersNonSupprimes` le signale.
+ */
 export async function supprimerVille(ville: Ville): Promise<void> {
   const supabase = getClient()
   const { data, error } = await supabase.from('villes').delete().eq('id', ville.id).select('id')
   if (error) {
+    // Clés étrangères en RESTRICT : projects.ville_id, et avec la v2 operations et client_villes
     if (error.code === '23503') {
-      throw new Error('Des projets utilisent cette ville : elle ne peut pas être supprimée.')
+      throw new Error('Des fiches, des opérations ou des clients utilisent cette ville.')
     }
     throw new Error(error.message)
   }
   // RLS : pour un chargé, la suppression ne lève pas d'erreur mais ne touche aucune ligne
   if (!data || data.length === 0) throw new Error('Seul un administrateur peut supprimer une ville.')
 
-  const fichiers = [ville.photo?.path, ville.carte?.path].filter((p): p is string => !!p)
-  if (fichiers.length > 0) {
-    const { error: storageError } = await supabase.storage.from(BUCKET).remove(fichiers)
-    if (storageError) console.error('Images de la ville non supprimées du stockage', storageError)
+  // Ville sans photo ni carte : rien à supprimer
+  const images = [
+    { path: ville.photo?.path, libelle: 'sa photo' },
+    { path: ville.carte?.path, libelle: 'sa carte' },
+  ].filter((i): i is { path: string; libelle: string } => !!i.path)
+  const restants = await supprimerFichiers(supabase, BUCKET, images.map((i) => i.path))
+  if (restants.length > 0) {
+    const libelles = images.filter((i) => restants.includes(i.path)).map((i) => i.libelle)
+    const verbe = libelles.length > 1 ? 'n’ont pas pu être supprimées' : 'n’a pas pu être supprimée'
+    throw new FichiersNonSupprimes(`${ville.nom} est retirée du catalogue, mais ${libelles.join(' et ')} ${verbe} du stockage.`, restants)
   }
 }
 
@@ -215,6 +227,28 @@ export async function preparerImageVille(file: File): Promise<ImagePreparee> {
 }
 
 /**
+ * L'image est enregistrée (`ville` est la ville à jour), mais l'ancien fichier est
+ * resté dans le bucket : seul le nettoyage du stockage a échoué, rien à renvoyer.
+ */
+export class AncienneImageRestee extends FichiersNonSupprimes {
+  readonly ville: Ville
+
+  constructor(ville: Ville, chemins: string[]) {
+    super('L’ancienne image n’a pas pu être supprimée du stockage.', chemins)
+    this.name = 'AncienneImageRestee'
+    this.ville = ville
+  }
+}
+
+/** Supprime le fichier de l'ancienne image, une fois la ville enregistrée sans lui ; `AncienneImageRestee` s'il reste dans le bucket. */
+async function supprimerAncienneImage(supabase: SupabaseClient, ajour: Ville, ancien: string | undefined): Promise<Ville> {
+  if (!ancien) return ajour
+  const restants = await supprimerFichiers(supabase, BUCKET, [ancien])
+  if (restants.length > 0) throw new AncienneImageRestee(ajour, restants)
+  return ajour
+}
+
+/**
  * Envoie une photo ou une carte déjà préparée, l'associe à la ville puis supprime
  * l'ancien fichier. Les dimensions de la carte sont enregistrées pour plafonner
  * sa hauteur dans le PDF sans la rogner.
@@ -235,13 +269,14 @@ export async function envoyerImageVille(ville: Ville, type: TypeImageVille, imag
 
   const { data, error } = await supabase.from('villes').update(colonnes).eq('id', ville.id).select('*').single()
   if (error) {
-    await supabase.storage.from(BUCKET).remove([path])
+    // Pas de fichier sans ville : il ne serait affiché nulle part. L'échec de l'envoi reste l'erreur montrée.
+    const restants = await supprimerFichiers(supabase, BUCKET, [path])
+    if (restants.length > 0) console.error('Image non associée à la ville restée dans le stockage :', path)
     throw new Error(error.message)
   }
 
   const ancien = type === 'photo' ? ville.photo?.path : ville.carte?.path
-  if (ancien) await supabase.storage.from(BUCKET).remove([ancien])
-  return ligneVersVille(data as LigneVille)
+  return supprimerAncienneImage(supabase, ligneVersVille(data as LigneVille), ancien)
 }
 
 export async function retirerImageVille(ville: Ville, type: TypeImageVille): Promise<Ville> {
@@ -253,6 +288,5 @@ export async function retirerImageVille(ville: Ville, type: TypeImageVille): Pro
   if (error) throw new Error(error.message)
 
   const ancien = type === 'photo' ? ville.photo?.path : ville.carte?.path
-  if (ancien) await supabase.storage.from(BUCKET).remove([ancien])
-  return ligneVersVille(data as LigneVille)
+  return supprimerAncienneImage(supabase, ligneVersVille(data as LigneVille), ancien)
 }
