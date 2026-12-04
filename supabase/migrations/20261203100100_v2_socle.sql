@@ -29,14 +29,17 @@
 --   il suffit de la relancer. En cas d'interblocage (40P01), PostgreSQL annule l'une des deux transactions, soit
 --   la migration (à relancer), soit la requête de l'autre session : une page, un enregistrement, une connexion
 --   ou un envoi de photo échoue alors une fois, et passe quand on recommence. La requête annulée n'enregistre
---   rien. Un envoi de photo tient en deux requêtes (uploadPhoto) : quand c'est la seconde, l'ajout de la ligne
---   project_images, qui est annulée, le fichier déjà déposé par le service Storage reste dans le dossier de la
---   fiche sans ligne project_images, invisible dans l'application, jusqu'à la suppression de la fiche
---   (deleteProject vide le dossier) ; le nouvel essai passe, sous un autre nom de fichier. Par exemple, une
---   page qui lit des fiches verrouille projects, puis attend public.users, que l'ancienne policy projects_owner
---   lit par private.is_admin() pour les fiches d'un collègue ; la migration, qui tient public.users depuis la
---   section 2, demande ensuite projects (section 6). Une requête anonyme qui attend plus de 3 s (PDF diagnostic,
---   qui lit villes) échoue : appliquer en heure creuse.
+--   rien. Un envoi de photo tient en deux requêtes (uploadPhoto) : le service Storage dépose le fichier, puis
+--   l'application ajoute la ligne project_images. Quand c'est l'ajout de la ligne qui est annulé, le fichier
+--   déjà déposé reste dans le dossier de la fiche sans ligne project_images, invisible dans l'application :
+--   avec uploadPhoto tel qu'il est le 3 décembre 2026, qui ne le retire pas, jusqu'à la suppression de la fiche
+--   (deleteProject vide le dossier) ; une fois uploadPhoto corrigé comme le prévoit le dossier de livraison
+--   (docs/v2/sprint-1/README.md, section 7, correction à livrer avant cette migration), seulement si ce retrait
+--   échoue aussi. Le nouvel essai passe, sous un autre nom de fichier. Par exemple, une page qui lit des fiches
+--   verrouille projects, puis attend public.users, que l'ancienne policy projects_owner lit par
+--   private.is_admin() pour les fiches d'un collègue ; la migration, qui tient public.users depuis la section 2,
+--   demande ensuite projects (section 6). Une requête anonyme qui attend plus de 3 s (PDF diagnostic, qui lit
+--   villes) échoue : appliquer en heure creuse.
 --
 -- Effet sur l'application en service :
 --   - comptes existants : tous activés, aucun changement visible (fiches, photos, villes, PDF) ;

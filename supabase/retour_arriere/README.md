@@ -1,6 +1,6 @@
 # Annulation des migrations du sprint 1 de la v2
 
-Rédigé le 3 décembre 2026. **Rien de ce dossier n'a été exécuté en production.** Les quatre scripts ont été éprouvés sur le banc local (image `supabase/postgres:17.6.1.155`, celle de la production), voir la section 10.
+Rédigé le 3 décembre 2026, revu le 4. **Rien de ce dossier n'a été exécuté en production.** Les quatre scripts ont été éprouvés sur le banc local (image `supabase/postgres:17.6.1.155`, celle de la production), voir la section 10.
 
 ## En bref
 
@@ -15,10 +15,10 @@ Rédigé le 3 décembre 2026. **Rien de ce dossier n'a été exécuté en produc
 - Chaque script tient en une transaction, en rôle `postgres`, avec les bornes de verrouillage des migrations en tête (5 s par attente de verrou, 6 s en tout), et se termine par un contrôle final. Il refuse, par une exception et sans rien changer :
   - s'il est joué une seconde fois, ou hors de l'ordre ;
   - en présence d'un objet qu'il ne connaît pas, d'une migration plus récente ou posé à la main. La section 8 dit exactement ce que chaque script examine, et ce qu'il ne voit pas ;
-  - quand des données dont la perte compte existent : des lignes dans les tables du suivi ou une fiche rattachée à un client (`annulation_squelette`, qui les compte une fois ces tables verrouillées), un compte inactif (`annulation_socle`, qui les compte de nouveau une fois `users` verrouillée). Une telle écriture, validée pendant l'annulation, est ainsi comptée : elle n'est jamais perdue sans refus.
+  - quand des données dont la perte compte existent : des lignes dans les tables du suivi ou une fiche rattachée à un client (`annulation_squelette`, qui les compte une fois ces tables verrouillées), un compte inactif (`annulation_socle`, qui les compte de nouveau une fois `users` verrouillée). Une écriture validée pendant une annulation jouée sans réglage est ainsi comptée et la fait refuser : elle n'est jamais perdue sans refus. La version forcée (section 4), elle, passe outre : une écriture validée après l'export disparaît avec les tables du suivi, un compte désactivé après le traitement de la section 6 retrouve ses droits, seulement signalés dans son avis. D'où le contrôle de la section 4, juste avant de la jouer (nombres de lignes comparés à ceux de l'export, comptes inactifs comparés aux comptes bannis à la section 6).
 - `annulation_socle` efface aussi, **sans refus**, les fonctions des comptes et les lignes de `private.fiches_supprimees` (dernier propriétaire de chaque fiche supprimée pendant la v2), en plus des drapeaux d'activation (tous à vrai, puisqu'un compte inactif la fait refuser). Un avis compte les fonctions et les lignes effacées, mais `apply_migration` ne l'affiche peut-être pas : les relevés de la section 2 sont la vraie garantie.
 - Deux garde-fous seulement se forcent, par la ligne `set local capsul.annulation_forcee = 'on';` : les données du suivi (`annulation_squelette`) et les comptes inactifs (`annulation_socle`). Voir la section 4.
-- Données du suivi à garder : l'export de la section 2 (étape 5) les sauve avec la liste des comptes qu'elles citent ; aucun compte de cette liste ne se supprime ensuite (section 6) ; le réimport de la section 9 contrôle tout avant d'importer, et donne une issue pour chaque ligne qui cite un compte, une fiche ou une ville disparus.
+- Données du suivi à garder : l'export de la section 2 (étape 5) les sauve avec la liste des comptes qu'elles citent (clés étrangères et mentions des commentaires) ; aucun compte de cette liste ne se supprime ensuite (section 6) ; le réimport de la section 9 contrôle tout avant d'importer, nomme chaque ligne qui cite un compte, une fiche ou une ville disparus, et donne une issue pour chaque cas.
 - L'historique va toujours de l'avant : la migration reste dans l'historique de la production et son annulation s'y ajoute, sous la version que `apply_migration` lui donne. Le texte appliqué est copié dans `supabase/migrations/` sous cette version, pour que le dépôt et la production gardent le même historique, et qu'une branche rejoue la migration puis son annulation.
 - **L'annulation du socle rouvre les failles d'avant la v2** (section 7) : c'est le dernier recours.
 - Les en-têtes et les messages des scripts citent les migrations par leur nom (`v2_socle`, `v2_squelette`, `v2_droits_clients`, `v2_rpc_clients`), et chaque commande de ce README trouve son fichier par ce nom, en vérifiant qu'un seul fichier convient. Quand les migrations prennent leur version de production (`docs/v2/sprint-1/historique-migrations.md`, section 6), une seule chose change ici : chaque fichier de ce dossier est renommé comme sa migration, par `git mv`, dans le même commit que les migrations (`<version de production>_v2_socle.sql`, et ainsi de suite). Ni ce README, ni le texte des scripts, ni le banc (`test/rls/lancer.sh`, `test/rls/essai_sur_existant.sh`) ne sont à modifier (essayé sur une copie renommée, section 10).
@@ -40,14 +40,14 @@ Tant que les écrans du suivi ne sont pas en service (tables du suivi vides) et 
 
 ## 2. Avant d'annuler
 
-1. Accord écrit d'Alvin. Heure creuse : les annulations verrouillent des tables de l'application quelques instants (une requête anonyme, comme celle du PDF diagnostic, échoue au-delà de 3 s d'attente), et une requête en cours peut échouer une fois en interblocage (section 3, étape 2) : une connexion pendant les annulations des droits et du socle, un envoi de photo pendant celle du socle, une suppression de ville par un admin pendant celles du squelette et du socle.
+1. Accord écrit d'Alvin. Heure creuse : les annulations verrouillent des tables de l'application quelques instants (une requête anonyme, comme celle du PDF diagnostic, échoue au-delà de 3 s d'attente), et une requête en cours peut se retrouver en interblocage avec l'une d'elles (section 3, étape 2) : une connexion pendant les annulations des droits et du socle, un envoi de photo pendant celle du socle, une suppression de ville par un admin pendant celles du squelette et du socle, un traitement qui lit les tables de l'application dans l'ordre inverse de ses verrous pendant celle du squelette. L'une des deux échoue alors une fois, sans rien changer : la requête, à refaire, ou l'annulation, à relancer à l'identique.
 2. Sauvegarde : la sauvegarde quotidienne de l'offre Pro, et un `pg_dump` juste avant (spécification, section 13, Alvin n°9).
 3. L'application d'abord : redéployer une version qui ne se sert plus de ce qu'on retire.
    - `annulation_rpc_clients` : aucun appel à `creer_client` ni à `clients_similaires` (drapeau `SUIVI_ACTIF` éteint).
    - `annulation_droits_clients`, `annulation_squelette` : aucun écran du suivi (`SUIVI_ACTIF` éteint).
    - `annulation_socle` : aucune lecture de `users.actif` ni de `users.fonctions` (écran d'attente, `estAdministrateur`, libellé « Admin ») ; sinon toute lecture de `users` échoue (42703) pour tout le monde.
    Le code en service le 3 décembre ne lit aucun de ces objets.
-4. Avant `annulation_socle`, relevés gardés hors du dépôt (données personnelles) ; ils servent si le socle est appliqué de nouveau, qui active tous les comptes, vide les fonctions et repart d'une table `private.fiches_supprimees` vide (section 9) :
+4. Juste avant `annulation_socle`, une fois les trois autres annulations faites (une fiche supprimée entre-temps doit y figurer), relevés gardés hors du dépôt (données personnelles) ; ils servent si le socle est appliqué de nouveau, qui active tous les comptes, vide les fonctions et repart d'une table `private.fiches_supprimees` vide (section 9) :
    ```sql
    -- Comptes : qui est actif, fonctions de chacun.
    select id, email, full_name, role, actif, fonctions from public.users order by email;
@@ -76,20 +76,32 @@ Tant que les écrans du suivi ne sont pas en service (tables du suivi vides) et 
    \copy private.journal_erreurs to 'journal_erreurs.csv' with (format csv, header)
    \copy private.journal_cron to 'journal_cron.csv' with (format csv, header)
    \copy private.resumes_envoyes to 'resumes_envoyes.csv' with (format csv, header)
-   -- Rattachements des fiches (projects.client_id), date de modification comprise, pour la reposer telle quelle.
+   -- Rattachements des fiches (projects.client_id). La date de modification ne sert qu'au contrôle : le réimport
+   -- ne la repose pas.
    \copy (select id, client_id, updated_at from public.projects where client_id is not null order by id) to 'rattachements.csv' with (format csv, header)
-   -- Dernier identifiant donné par chaque colonne identity, et comptes cités par ces tables (clés vers users).
+   -- Dernier identifiant donné par chaque colonne identity ; comptes cités par ces tables (clés vers users, et
+   -- mentions des commentaires : colonne mentions et jetons <@uuid> du contenu, sans clé étrangère) ; nombres de
+   -- lignes, écrits comme dans le message de refus d'annulation_squelette (contrôle de la section 4).
    create temporary table export_identifiants (table_name text, column_name text, last_value bigint, is_called boolean);
    create temporary table export_comptes (id uuid, citation text);
+   create temporary table export_lignes (texte text);
    do $$
    declare
      v_tables constant regclass[] := array['public.partenaires', 'public.clients', 'public.contacts', 'public.client_villes',
        'public.operations', 'public.operation_membres', 'public.operation_partenaires', 'public.modeles_taches',
        'public.activites', 'public.taches', 'public.documents', 'public.notifications', 'public.emails',
        'private.journal_erreurs', 'private.journal_cron', 'private.resumes_envoyes'];
+     -- Ordre du message de refus d'annulation_squelette.
+     v_ordre constant text[] := array['public.emails', 'public.notifications', 'public.documents', 'public.taches',
+       'public.activites', 'public.modeles_taches', 'public.operation_partenaires', 'public.operation_membres',
+       'public.operations', 'public.client_villes', 'public.contacts', 'public.clients', 'public.partenaires',
+       'private.journal_erreurs', 'private.journal_cron', 'private.resumes_envoyes'];
      r record;
      v_dernier bigint;
      v_appele boolean;
+     v_table text;
+     v_n bigint;
+     v_lignes text;
    begin
      for r in select pg_catalog.format('%I.%I', n.nspname, c.relname) as t, a.attname::text as c,
                      pg_catalog.pg_get_serial_sequence(pg_catalog.format('%I.%I', n.nspname, c.relname), a.attname) as s
@@ -109,13 +121,35 @@ Tant que les écrans du suivi ne sont pas en service (tables du suivi vides) et 
        execute pg_catalog.format('insert into pg_temp.export_comptes select %I, %L || '' ('' || count(*) || '')'' from %s where %I is not null group by 1',
                                  r.c, r.t || '.' || r.c, r.t, r.c);
      end loop;
+     insert into pg_temp.export_comptes
+     select m.id, 'public.activites.mentions (' || count(distinct a.id) || ')'
+       from public.activites a cross join lateral pg_catalog.unnest(a.mentions) as m(id)
+      group by m.id;
+     insert into pg_temp.export_comptes
+     select j.t[1]::uuid, 'public.activites.contenu (' || count(distinct a.id) || ')'
+       from public.activites a
+       cross join lateral pg_catalog.regexp_matches(a.contenu,
+         '<@([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})>', 'g') as j(t)
+      group by 1;
+     foreach v_table in array v_ordre loop
+       execute pg_catalog.format('select count(*) from %s', v_table) into v_n;
+       if v_n > 0 then
+         v_lignes := pg_catalog.concat_ws(', ', v_lignes, pg_catalog.format('%s : %s', v_table, v_n));
+       end if;
+     end loop;
+     select count(*) into v_n from public.projects where client_id is not null;
+     if v_n > 0 then
+       v_lignes := pg_catalog.concat_ws(', ', v_lignes, pg_catalog.format('fiches rattachées à un client : %s', v_n));
+     end if;
+     insert into pg_temp.export_lignes values (coalesce(v_lignes, 'aucune ligne'));
    end $$;
    \copy pg_temp.export_identifiants to 'identifiants.csv' with (format csv, header)
    \copy (select c.id, u.email, pg_catalog.string_agg(c.citation, ', ' order by c.citation) as citations from pg_temp.export_comptes c left join public.users u on u.id = c.id group by c.id, u.email order by u.email) to 'comptes_cites.csv' with (format csv, header)
+   \copy pg_temp.export_lignes to 'lignes_exportees.txt'
    commit;
    SQL
    ```
-   Un fichier CSV par table (ligne d'en-tête comprise), plus `rattachements.csv`, `identifiants.csv` et `comptes_cites.csv` (identifiant, adresse et colonnes qui citent chaque compte), tous du même instant, puisqu'ils sortent d'une seule transaction. Garder `comptes_cites.csv` avec l'export : tant que l'export peut servir, aucun compte qui y figure ne se supprime (section 6). Ces fichiers contiennent des données personnelles : ne jamais les mettre dans le dépôt.
+   Un fichier CSV par table (ligne d'en-tête comprise), plus `rattachements.csv`, `identifiants.csv`, `comptes_cites.csv` (identifiant, adresse et colonnes qui citent chaque compte, mentions comprises) et `lignes_exportees.txt` (nombre de lignes de chaque table et des fiches rattachées, sous la forme du message de refus d'`annulation_squelette`, pour le contrôle de la section 4), tous du même instant, puisqu'ils sortent d'une seule transaction. Garder `comptes_cites.csv` avec l'export : tant que l'export peut servir, aucun compte qui y figure ne se supprime (section 6). Ces fichiers contiennent des données personnelles : ne jamais les mettre dans le dépôt.
 6. Avant `annulation_socle` : traiter les comptes inactifs (section 6).
 7. Si la branche de recette existe, y répéter d'abord l'annulation.
 
@@ -124,10 +158,10 @@ Tant que les écrans du suivi ne sont pas en service (tables du suivi vides) et 
 1. `apply_migration` avec `name` = le nom donné dans le tableau « En bref » (`annulation_rpc_clients`, par exemple) et `query` = le contenu du fichier de ce dossier qui porte le nom de la migration (`*_v2_rpc_clients.sql`), **à l'identique** (ou sa version forcée, section 4). La plateforme l'exécute en rôle `postgres`, dans une seule transaction, et l'enregistre dans `supabase_migrations.schema_migrations` sous sa propre version, l'heure UTC de l'exécution : elle ne laisse pas choisir la version.
 2. Si le script refuse, son message dit pourquoi et quoi faire ; rien n'a changé dans le schéma. Vérifier avec `list_migrations` qu'aucune ligne n'a été ajoutée à l'historique. Relancer à l'identique quand le message est l'un de ceux-ci (rien n'a changé non plus) :
    - « canceling statement due to lock timeout » ou « terminating connection due to transaction timeout » : une autre session tenait une table ;
-   - « deadlock detected » : interblocage avec une requête en cours. PostgreSQL annule l'une des deux transactions : la requête, qui échoue une fois sans rien enregistrer et passe quand la personne recommence, ou l'annulation, qui n'a rien changé. Constaté sur le banc local (section 10) :
-     - `annulation_droits_clients` et `annulation_socle` touchent à des policies, et supautils 3.4.0 (corrigé en 3.4.4) verrouille alors les tables d'auth, de storage et de realtime une par une, dans son propre ordre : une connexion en cours (sa transaction a mis à jour `auth.users` et doit encore écrire un jeton) échoue une fois ; pendant `annulation_socle`, un envoi de photo peut échouer au dépôt du fichier, sa première requête (aucun fichier ne reste dans le dossier), ou faire échouer l'annulation ; aucun fichier n'est jamais resté sans sa ligne `project_images` ;
-     - pendant `annulation_squelette` et `annulation_socle`, une suppression de ville par un admin au même instant échoue une fois (la même chose arrivait avec la version précédente des scripts) ;
-     - `annulation_squelette` échoue si un traitement lit `operations` puis `projects` au même instant (voir l'ordre de ses verrous, en tête du script).
+   - « deadlock detected » : interblocage avec une requête en cours. PostgreSQL annule l'une des deux transactions, la première qui constate l'interblocage, une seconde après le début de son attente (`deadlock_timeout`) : la requête, qui échoue une fois sans rien enregistrer et passe quand la personne recommence, ou l'annulation, qui n'a rien changé. Laquelle des deux dépend du moment. Constaté sur le banc local (section 10) :
+     - `annulation_droits_clients` et `annulation_socle` touchent à des policies, et supautils 3.4.0 (corrigé en 3.4.4) verrouille alors les tables d'auth, de storage et de realtime une par une, dans son propre ordre. Une connexion en cours (sa transaction a mis à jour `auth.users` et doit encore écrire un jeton) se retrouve en interblocage avec elles, et l'une des deux échoue une fois : la connexion, à refaire, ou l'annulation, à relancer à l'identique. Sur le banc, la connexion a échoué quand ses deux écritures étaient espacées de 2,5 s, et l'une ou l'autre à 1,5 s ; une vraie connexion écrit son jeton quelques millisecondes après avoir mis à jour `auth.users`, et c'est alors sans doute l'annulation qui échouera (déduction, non mesurée avec le service Auth). Pendant `annulation_socle`, un envoi de photo peut échouer au dépôt du fichier, sa première requête (aucun fichier ne reste dans le dossier), ou faire échouer l'annulation ; aucun fichier n'est jamais resté sans sa ligne `project_images` ;
+     - pendant `annulation_squelette` et `annulation_socle`, une suppression de ville par un admin quand l'annulation attend déjà `projects`, tenue par une autre requête : l'une des deux échoue une fois, la suppression, à refaire, ou l'annulation, à relancer à l'identique. Laquelle dépend du moment : sur le banc, l'annulation a échoué quand la suppression attendait déjà depuis plus d'une seconde au moment où `projects` s'est libérée, la suppression sinon (la même chose arrivait avec la version précédente des scripts ; sans cette troisième requête, rien n'échoue) ;
+     - pendant `annulation_squelette`, une transaction qui tient une table et demande ensuite une table que l'annulation verrouille avant elle (ordre en tête du script : les tables du suivi sauf `operations`, puis `projects`, `operations`, `villes` et `users`) ; aucun ordre ne protège les deux sens. Un traitement qui lit `users` ou `villes` puis n'importe quelle table du suivi, ou `projects` puis une table du suivi autre que `operations`, fait échouer l'annulation, ce qui n'arrivait pas avec la version précédente du script (commit 69c0a96), qui verrouillait `projects`, `villes` et `users` en premier ; un traitement qui lit `operations` puis `projects`, ou `clients` puis `operation_membres`, la fait échouer aussi, comme avec cette version. Il suffit de la relancer. Au sprint 1, aucun traitement ne lit ces tables.
    `annulation_rpc_clients` et `annulation_squelette` ne touchent à aucune policy : une connexion en cours ne les gêne pas.
 3. Relever la version donnée par la production :
    ```sql
@@ -182,6 +216,19 @@ fi
 ```
 
 C'est ce texte qu'on passe à `apply_migration` et qu'on copie dans `supabase/migrations/`. Rejoué sur une branche neuve, sans données, il passe de la même façon.
+
+La version forcée passe outre ce qu'elle trouve, sans refus : une écriture validée après l'export disparaît avec les tables du suivi, et un compte désactivé après le traitement de la section 6 retrouve les droits d'avant la v2. Elle ne les signale que dans son avis, qu'`apply_migration` n'affiche peut-être pas. D'où un contrôle **juste avant d'appliquer une version forcée** : appliquer de nouveau le fichier sans réglage, à l'identique. D'ordinaire il refuse sans rien changer, et son message dit ce qu'il trouve à cet instant. S'il ne trouve plus rien de ce que la version forcée effacerait (tables du suivi vides et aucune fiche rattachée, ou plus aucun compte inactif), il passe : l'annulation est faite, sans rien perdre, et c'est ce texte-là, sans réglage, qu'on copie dans `supabase/migrations/` (section 3, étape 4). Ne pas jouer alors la version forcée : elle refuserait, l'annulation étant déjà faite (« ... jamais appliquée, ou déjà annulée »).
+- `annulation_squelette` donne entre parenthèses le nombre de lignes de chaque table et des fiches rattachées (« public.emails : 1, public.notifications : 2, ..., fiches rattachées à un client : 1 »). Ce texte doit être exactement celui de `lignes_exportees.txt`, écrit par l'export (section 2, étape 5). Coller le message dans `refus.txt`, dans le dossier de l'export, puis :
+  ```bash
+  if grep -qF "($(cat lignes_exportees.txt))" refus.txt; then
+    echo "Mêmes nombres de lignes qu'à l'export : appliquer aussitôt la version forcée."
+  else
+    echo "Nombres de lignes différents de l'export : quelque chose a été écrit ou supprimé depuis. Refaire l'export (section 2, étape 5), puis ce contrôle."
+  fi
+  ```
+- `annulation_socle` nomme les comptes inactifs : ce doivent être exactement les comptes bannis à la section 6 (un compte supprimé n'existe plus et n'est donc pas nommé). Un autre compte : le traiter d'abord. Si tous les comptes inactifs ont été supprimés, il n'en reste aucun : la version sans réglage passe, et c'est elle qui est appliquée et copiée (ci-dessus).
+
+Une écriture validée entre ce contrôle et la version forcée, ou une modification qui ne change aucun nombre de lignes, serait encore perdue sans refus. Avant l'export, arrêter donc tout ce qui écrit dans les tables du suivi : au sprint 1, rien d'autre que le dashboard (les écrans du suivi sont éteints, et aucun code n'utilise `service_role`) ; plus tard, aussi les traitements et les Edge Functions du suivi.
 
 ## 5. Voie de secours : éditeur SQL du dashboard
 
@@ -242,7 +289,7 @@ Après l'annulation du socle, il n'y a plus de compte inactif : tout compte qui 
 
    Supprimer un compte ne se défait pas : son identifiant ne revient pas, et les lignes de l'export qui le citent ne se réimportent plus telles quelles. Il faudra les réattribuer à un autre compte ou les retirer (section 9). Dans le doute, bannir.
 3. Garder la liste, hors du dépôt : si le socle est appliqué de nouveau, il active tous les comptes. Redésactiver alors ceux-là (`update public.users set actif = false where id = '<uuid>';`) et reposer les fonctions d'après le relevé de la section 2.
-4. Appliquer `annulation_socle` avec le réglage (section 4). L'avis « annulation_socle forcée : les comptes inactifs (...) retrouvent les droits d'avant la v2 » les nomme, admins signalés.
+4. Appliquer `annulation_socle` avec le réglage (section 4), juste après le contrôle de cette section : la version sans réglage doit nommer exactement les comptes bannis ici (un compte supprimé n'est plus nommé). L'avis « annulation_socle forcée : les comptes inactifs (...) retrouvent les droits d'avant la v2 » les nomme, admins signalés. Si tous les comptes inactifs ont été supprimés, la version sans réglage ne refuse pas : elle passe, l'annulation est faite, et c'est ce texte-là qu'on copie dans `supabase/migrations/` (section 3, étape 4) ; la version forcée refuserait ensuite (« le socle n'est pas en place (migration v2_socle jamais appliquée, ou déjà annulée) »).
 
 ## 7. Ce que perd chaque annulation
 
@@ -269,8 +316,9 @@ Chaque script refuse, en les nommant et sans rien changer, ce qui n'est ni de la
 
 | Script | Il examine |
 |---|---|
-| tous les quatre | tout objet que PostgreSQL enregistre comme dépendant (dépendance normale) de ce que le script supprime : vue, clé étrangère, policy, contrainte CHECK, colonne générée, index ou statistique dont l'expression appelle une fonction supprimée, fonction écrite en SQL standard (`begin atomic`) |
+| tous les quatre | tout objet que PostgreSQL enregistre comme dépendant (dépendance normale) de ce que le script supprime : vue, clé étrangère, policy, contrainte CHECK, colonne générée, index ou statistique dont l'expression appelle une fonction supprimée, fonction écrite en SQL standard (`begin atomic`), publication qui liste une colonne supprimée (liste de colonnes ou filtre de lignes) |
 | `annulation_squelette`, `annulation_socle` | sur les colonnes qu'ils suppriment (`projects.client_id` ; `users.actif` et `users.fonctions`), aussi ce que PostgreSQL emporterait avec la colonne sans rien dire (dépendance automatique) : index sur la colonne, une expression ou une condition, statistique étendue, contrainte (unique, par exemple), séquence liée à la colonne. Seuls ceux des migrations sont attendus : `projects_client_id_fkey`, `projects_id_client_uniq` et `projects_client_id_idx` ; `users_fonctions_check` et le défaut de chaque colonne |
+| `annulation_squelette`, `annulation_socle` | ce qui reprend ces colonnes sans aucune dépendance enregistrée sur elles, et les perdrait avec leurs valeurs : table qui hérite de `projects` ou de `users`, colonne d'une autre table dont le type est la ligne de `projects` ou de `users` (directement, en tableau, par un domaine, par un type composite, par un type plage ou multiplage, et toute combinaison de ces formes), quel que soit leur schéma ; et ce qui dépend du type de ligne d'une table qu'ils suppriment ou de son type tableau (colonne, fonction, domaine ou type plage qui prend l'un de ces types) |
 | tous les quatre | toute fonction de `public` et de `private` (hors extensions) absente de sa liste, et tout trigger inconnu sur `projects`, `project_images`, `villes` et `users`, quel que soit le schéma de sa fonction |
 | `annulation_rpc_clients`, `annulation_droits_clients` | tout trigger inconnu sur les 16 tables du suivi |
 | `annulation_droits_clients` | toute policy des tables des clients (`clients`, `contacts`, `client_villes`, `partenaires`) qui n'est pas de sa migration |
@@ -280,23 +328,31 @@ Chaque script refuse, en les nommant et sans rien changer, ce qui n'est ni de la
 La liste des fonctions et des triggers compte, parce qu'une fonction écrite en plpgsql, ou en SQL dans une chaîne, n'enregistre aucune dépendance sur ce que cite son corps. Sans elle, une fonction de trigger posée sur `projects`, qui lit `new.client_id` ou écrit dans une table du suivi, passerait le garde-fou d'`annulation_squelette`, et tout enregistrement de fiche échouerait ensuite pour tout le monde (constat de la revue, reproduit et refusé sur le banc, section 10).
 
 **Ce qu'ils ne voient pas** :
-- une fonction d'un autre schéma (schéma `extensions`, hook d'Auth, schéma ajouté plus tard) qui cite dans son corps un objet supprimé, sauf si elle sert à un trigger des tables examinées ; un appel extérieur (Edge Function, scénario Make, tâche planifiée d'un sprint suivant). Après l'annulation, seul cet appel échoue ;
+- une fonction d'un autre schéma (schéma `extensions`, hook d'Auth, schéma ajouté plus tard) qui cite dans son corps un objet supprimé, sauf si elle sert à un trigger des tables examinées ; un appel extérieur (Edge Function, scénario Make, tâche planifiée d'un sprint suivant). Après l'annulation, seul cet appel échoue. La requête ci-dessous cherche ces fonctions dans leur texte ;
 - ce qui appartient à une table que le script supprime (index, contrainte, statistique ou défaut d'une des 16 tables du suivi, ou de `private.fiches_supprimees`) : il disparaît avec elle, comme son contenu, sans refus ni avis. Une policy ou un trigger d'une table du suivi, eux, sont refusés ;
-- les droits accordés sur une colonne supprimée et son commentaire, qui disparaissent avec elle sans rien emporter d'autre.
+- les droits accordés sur une colonne supprimée, son commentaire, son éventuelle étiquette de sécurité et ses réglages (statistiques, stockage), qui disparaissent avec elle sans rien emporter d'autre ;
+- une vue qui reprend la ligne entière de `projects` ou de `users` (`select p from public.projects p`, par exemple) : PostgreSQL n'enregistre alors une dépendance que sur la table, pas sur la colonne. L'annulation passe, et la vue rend ensuite des lignes sans la colonne supprimée ; elle ne stocke rien, rien n'est donc perdu, mais ce qui y lisait la colonne échoue (« column "client_id" not found in data type projects »). Une vue matérialisée, elle, stocke ses lignes : elle est refusée, comme toute colonne de ce type. Une fonction d'un autre schéma qui rend des lignes de `projects` ou de `users` (`returns setof public.projects`) se comporte comme cette vue : elle passe, puis rend ses lignes sans la colonne.
 
 Avant d'annuler en production, chercher les fonctions des autres schémas :
 
 ```sql
--- Fonctions hors de public et private, hors extensions, qui citent un objet du sprint 1 (recherche sur le texte).
+-- Fonctions hors de public et private, hors extensions, dont le texte cite un objet que suppriment les quatre
+-- annulations : les 17 tables, les colonnes client_id, actif et fonctions, les 23 fonctions (recherche sur le texte).
 select p.oid::regprocedure
   from pg_proc p
  where p.pronamespace not in ('pg_catalog'::regnamespace, 'information_schema'::regnamespace,
                               'public'::regnamespace, 'private'::regnamespace)
    and not exists (select 1 from pg_depend e where e.classid = 'pg_proc'::regclass and e.objid = p.oid and e.deptype = 'e')
-   and p.prosrc ~* '(creer_client|clients_similaires|peut_(voir|modifier)_|est_intervenant_client|client_id|est_membre_actif|compte_actif|fiches_supprimees|fonctions|\mactif\M|partenaires|operations|activites|taches|notifications)';
+   and p.prosrc ~* ('\m(partenaires|clients|contacts|client_villes|operations|operation_membres|operation_partenaires'
+                    '|modeles_taches|activites|taches|documents|notifications|emails|journal_erreurs|journal_cron'
+                    '|resumes_envoyes|fiches_supprimees|client_id|actif|fonctions|rang_etape|est_membre_actif|compte_actif'
+                    '|aujourdhui|en_reprise|normaliser|horodater|fiche_existe|adresse_autorisee|adresse_auth_modifiee'
+                    '|dernier_proprietaire|noter_fiche_supprimee|projects_avant|est_intervenant_client|peut_voir_client'
+                    '|peut_modifier_client|peut_voir_confidentiel|peut_modifier_operation|figer_reprise|clients_avant|dater'
+                    '|creer_client|clients_similaires)\M');
 ```
 
-La recherche porte sur le texte : examiner chaque fonction rendue, un mot comme `operations` ou `notifications` peut appartenir à une fonction de la plateforme sans rapport avec le suivi. Sur l'image locale, elle ne rend rien après les quatre migrations.
+La liste des mots couvre tout ce que suppriment les quatre annulations : les 16 tables du suivi et `private.fiches_supprimees`, les colonnes `projects.client_id`, `users.actif` et `users.fonctions`, les 12 fonctions du socle, `private.rang_etape`, les 8 fonctions des droits et les 2 fonctions des RPC. La recherche porte sur le texte, mot entier : examiner chaque fonction rendue, un mot comme `documents`, `emails` ou `actif` peut appartenir à une fonction de la plateforme sans rapport avec le suivi ; à l'inverse, un nom construit par morceaux dans une requête dynamique (`'client' || '_id'`) lui échappe. Sur l'image locale, après les quatre migrations, elle ne rend rien ; sur le banc, elle rend les aides de test `tests.uid(text)` et `tests.id(text)`, qui n'existent pas en production (le mot `actif` est dans leurs commentaires).
 
 Quand un script refuse pour un objet inattendu : annuler d'abord la migration qui l'a créé ; s'il a été posé à la main, l'examiner, puis le supprimer s'il ne sert plus, avant de relancer. Le réglage de forçage ne fait jamais passer ce garde-fou.
 
@@ -363,6 +419,7 @@ Quand un script refuse pour un objet inattendu : annuler d'abord la migration qu
    \copy pg_temp.import_identifiants from 'identifiants.csv' with (format csv, header match)
    -- 2. Issues des cas signalés par le contrôle qui suit (d'ordinaire aucun) : coller ici les blocs de la liste du README.
    -- 3. Contrôle : une ligne qui cite un compte, une fiche ou une ville qui n'existe plus arrête tout, sans rien importer.
+   --    Chaque cas est nommé, avec la clé primaire des lignes en cause.
    do $$
    declare
      v_tables constant regclass[] := array['public.partenaires', 'public.clients', 'public.contacts', 'public.client_villes',
@@ -384,7 +441,17 @@ Quand un script refuse pour un objet inattendu : annuler d'abord la migration qu
               pg_catalog.format('%I.%I', nv.nspname, cv.relname) as cible,
               pg_catalog.string_agg(a.attname::text, ', ' order by x.n) as colonnes,
               pg_catalog.string_agg(pg_catalog.format('s.%I', a.attname), ', ' order by x.n) as source,
-              pg_catalog.string_agg(pg_catalog.format('t.%I', f.attname), ', ' order by x.n) as visee
+              pg_catalog.string_agg(pg_catalog.format('t.%I', f.attname), ', ' order by x.n) as visee,
+              (select pg_catalog.string_agg(pa.attname::text, ', ' order by o.n)
+                 from pg_catalog.pg_index pi
+                 cross join lateral pg_catalog.unnest(pi.indkey::pg_catalog.int2[]) with ordinality as o(col, n)
+                 join pg_catalog.pg_attribute pa on pa.attrelid = pi.indrelid and pa.attnum = o.col
+                where pi.indrelid = c.oid and pi.indisprimary) as cle,
+              (select pg_catalog.string_agg(pg_catalog.format('s.%I', pa.attname), ', ' order by o.n)
+                 from pg_catalog.pg_index pi
+                 cross join lateral pg_catalog.unnest(pi.indkey::pg_catalog.int2[]) with ordinality as o(col, n)
+                 join pg_catalog.pg_attribute pa on pa.attrelid = pi.indrelid and pa.attnum = o.col
+                where pi.indrelid = c.oid and pi.indisprimary) as cle_source
          from pg_catalog.pg_constraint k
          join pg_catalog.pg_class c on c.oid = k.conrelid
          join pg_catalog.pg_namespace n on n.oid = c.relnamespace
@@ -395,22 +462,52 @@ Quand un script refuse pour un objet inattendu : annuler d'abord la migration qu
          join pg_catalog.pg_attribute f on f.attrelid = k.confrelid and f.attnum = x.col_visee
          join pg_catalog.pg_index i on i.indrelid = k.confrelid and i.indisprimary and f.attnum = any (i.indkey::pg_catalog.int2[])
         where k.contype = 'f' and k.conrelid = any (v_tables) and k.confrelid <> all (v_tables)
-        group by k.oid, n.nspname, c.relname, nv.nspname, cv.relname
+        group by k.oid, c.oid, n.nspname, c.relname, nv.nspname, cv.relname
      loop
        execute pg_catalog.format(
-         'select pg_catalog.string_agg(pg_catalog.format(%L, x.v, x.n), '', '' order by x.v)
-            from (select pg_catalog.concat_ws('','', %s) as v, count(*) as n from pg_temp.%I s
+         'select pg_catalog.string_agg(pg_catalog.format(%L, x.v, x.n, x.cles), '', '' order by x.v)
+            from (select pg_catalog.concat_ws('','', %s) as v, count(*) as n,
+                         pg_catalog.string_agg(pg_catalog.concat_ws('','', %s), '' ; '' order by pg_catalog.concat_ws('','', %s)) as cles
+                    from pg_temp.%I s
                    where row(%s) is not null and not exists (select 1 from %s t where row(%s) = row(%s))
                    group by 1) x',
-         r.nom_table || '.' || r.colonnes || ' = %s (%s ligne(s)) : absent de ' || r.cible,
-         r.source, r.preparation, r.source, r.cible, r.visee, r.source)
+         r.nom_table || '.' || r.colonnes || ' = %s : absent de ' || r.cible || ' (%s ligne(s), ' || r.cle || ' : %s)',
+         r.source, r.cle_source, r.cle_source, r.preparation, r.source, r.cible, r.visee, r.source)
          into v_cas;
        if v_cas is not null then
          v_liste := pg_catalog.concat_ws(', ', v_liste, v_cas);
        end if;
      end loop;
+     -- Mentions des commentaires (colonne mentions, jetons <@uuid> du contenu) : des comptes cités sans clé étrangère.
+     select pg_catalog.string_agg(pg_catalog.format('%s : absent de public.users (%s ligne(s), id : %s)', m.cas, m.n, m.ids),
+                                  ', ' order by m.cas)
+       into v_cas
+       from (select x.cas, count(distinct x.id) as n,
+                    pg_catalog.string_agg(distinct x.id::text, ' ; ' order by x.id::text) as ids
+               from (select 'public.activites.mentions contient ' || u.id as cas, u.id as compte, a.id
+                       from pg_temp.import_activites a cross join lateral pg_catalog.unnest(a.mentions) as u(id)
+                     union all
+                     select 'public.activites.contenu cite <@' || j.t[1] || '>', j.t[1]::uuid, a.id
+                       from pg_temp.import_activites a
+                       cross join lateral pg_catalog.regexp_matches(a.contenu,
+                         '<@([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})>', 'g') as j(t)) as x
+              where not exists (select 1 from public.users u where u.id = x.compte)
+              group by x.cas) as m;
+     if v_cas is not null then
+       v_liste := pg_catalog.concat_ws(', ', v_liste, v_cas);
+     end if;
      if v_liste is not null then
        raise exception 'réimport arrêté, rien n''est importé : l''export cite des lignes qui n''existent plus (%). Issue de chaque cas : supabase/retour_arriere/README.md, section 9.', v_liste;
+     end if;
+     -- Fiches rattachées modifiées depuis l'export : rattachées quand même, date de modification gardée.
+     select pg_catalog.string_agg(pg_catalog.format('%s (modifiée le %s, export du %s)', p.id, p.updated_at, i.updated_at),
+                                  ', ' order by p.id)
+       into v_cas
+       from pg_temp.import_rattachements i
+       join public.projects p on p.id = i.id
+      where p.updated_at is distinct from i.updated_at;
+     if v_cas is not null then
+       raise notice 'fiches rattachées modifiées depuis l''export, rattachées quand même, date de modification gardée : %', v_cas;
      end if;
    end $$;
    -- 4. Import, dans l'ordre des clés étrangères ; dates et identifiants repris tels quels.
@@ -419,7 +516,7 @@ Quand un script refuse pour un objet inattendu : annuler d'abord la migration qu
    insert into public.contacts overriding system value select * from pg_temp.import_contacts;
    insert into public.client_villes overriding system value select * from pg_temp.import_client_villes;
    alter table public.projects disable trigger trg_projects_updated_at;
-   update public.projects p set client_id = r.client_id, updated_at = r.updated_at from pg_temp.import_rattachements r where p.id = r.id;
+   update public.projects p set client_id = r.client_id from pg_temp.import_rattachements r where p.id = r.id;
    alter table public.projects enable trigger trg_projects_updated_at;
    insert into public.operations overriding system value select * from pg_temp.import_operations;
    insert into public.operation_membres overriding system value select * from pg_temp.import_operation_membres;
@@ -438,9 +535,9 @@ Quand un script refuse pour un objet inattendu : annuler d'abord la migration qu
      from pg_temp.import_identifiants i;
    SQL
    ```
-   L'ordre d'avant est gardé : clients avant leurs personnes ; rattachements avant les opérations, car la clé `operations_fiche_du_client` exige que la fiche d'une opération soit rattachée au même client ; identifiants repris tels quels (`overriding system value`), et séquences reposées d'après `identifiants.csv`, pour que les suivants reprennent après les derniers exportés ; date de modification des fiches gardée (le trigger `trg_projects_updated_at` est suspendu le temps de la mise à jour). Si le squelette rétabli n'a plus exactement les colonnes des tables exportées, le chargement s'arrête sur « column name mismatch in header line » ou « wrong number of fields in header line », sans rien importer : adapter alors la préparation à la main.
+   L'ordre d'avant est gardé : clients avant leurs personnes ; rattachements avant les opérations, car la clé `operations_fiche_du_client` exige que la fiche d'une opération soit rattachée au même client ; identifiants repris tels quels (`overriding system value`), et séquences reposées d'après `identifiants.csv`, pour que les suivants reprennent après les derniers exportés. Seul `client_id` est posé sur les fiches, le trigger `trg_projects_updated_at` suspendu le temps de la mise à jour : chaque fiche garde la date de modification qu'elle a au moment du réimport, celle de l'export si elle n'a pas changé depuis, celle de sa dernière modification sinon. La colonne `updated_at` de `rattachements.csv` ne sert qu'au contrôle : un avis nomme les fiches rattachées modifiées depuis l'export. Si le squelette rétabli n'a plus exactement les colonnes des tables exportées, le chargement s'arrête sur « column name mismatch in header line » ou « wrong number of fields in header line », sans rien importer : adapter alors la préparation à la main.
 
-   **Quand le contrôle arrête le réimport.** Entre l'export et le rétablissement, l'application reste en service : un chargé a pu supprimer une fiche rattachée, un admin retirer une ville du catalogue, et un compte a pu être supprimé (ce que la section 6 interdit pour un compte cité par l'export). Le contrôle s'arrête alors sur « réimport arrêté, rien n'est importé », en nommant chaque cas : table et colonne, valeur, nombre de lignes, table où elle manque. Pour chaque cas, coller le bloc qui convient à l'endroit marqué « 2. Issues » du script, valeurs remplies, puis relancer tout le script :
+   **Quand le contrôle arrête le réimport.** Entre l'export et le rétablissement, l'application reste en service : un chargé a pu supprimer une fiche rattachée, un admin retirer une ville du catalogue, et un compte a pu être supprimé (ce que la section 6 interdit pour un compte cité par l'export). Le contrôle s'arrête alors sur « réimport arrêté, rien n'est importé », en nommant chaque cas : table et colonne, valeur, table où elle manque, nombre de lignes et clé primaire de chacune (par exemple « public.activites.auteur_id = ... : absent de public.users (1 ligne(s), id : 3) »). Les mentions d'un commentaire (colonne `mentions` et jetons `<@uuid>` du contenu) citent des comptes sans clé étrangère : le contrôle les vérifie aussi (« public.activites.mentions contient ... », « public.activites.contenu cite <@...> »). Pour chaque cas, coller le bloc qui convient à l'endroit marqué « 2. Issues » du script, valeurs remplies, puis relancer tout le script :
    - fiche absente (`rattachement de la fiche ...`, `public.operations.fiche_id`). On perd le lien de l'opération avec sa fiche d'analyse, qui n'existe plus ; l'opération et tout le reste sont importés :
      ```sql
      -- Fiche supprimée depuis l'export : son rattachement est retiré, et l'opération qui la citait est réimportée sans
@@ -455,11 +552,12 @@ Quand un script refuse pour un objet inattendu : annuler d'abord la migration qu
      delete from pg_temp.import_client_villes where ville_id = '<id de la ville>';
      update pg_temp.import_operations set ville_id = null where ville_id = '<id de la ville>';
      ```
-   - compte absent (`... absent de public.users`). Ses lignes passent à un compte existant que choisit Alvin, le sien ou celui qui reprend les dossiers du compte supprimé :
+   - compte absent (`... absent de public.users`, mentions comprises). Ses lignes passent à un compte existant que choisit Alvin, le sien ou celui qui reprend les dossiers du compte supprimé, et ses mentions avec elles : un commentaire qui le mentionnait mentionne ensuite le compte choisi :
      ```sql
-     -- Compte supprimé depuis l'export : ses lignes passent au compte choisi par Alvin. Ce qui ne vaut que pour le compte
-     -- supprimé est retiré : ses notifications, ses résumés du matin, et sa place d'intervenant sur une opération où le
-     -- compte choisi intervient déjà.
+     -- Compte supprimé depuis l'export : ses lignes passent au compte choisi par Alvin, ses mentions aussi (colonne
+     -- mentions et jetons <@uuid> du contenu). Ce qui ne vaut que pour le compte supprimé est retiré : ses
+     -- notifications, ses résumés du matin, et sa place d'intervenant sur une opération où le compte choisi intervient
+     -- déjà.
      do $$
      declare
        v_supprime constant uuid := '<uuid du compte supprimé>';
@@ -484,9 +582,14 @@ Quand un script refuse pour un objet inattendu : annuler d'abord la migration qu
          execute pg_catalog.format('update pg_temp.%I set %I = $1 where %I = $2', r.preparation, r.colonne, r.colonne)
            using v_choisi, v_supprime;
        end loop;
+       update pg_temp.import_activites
+          set mentions = case when v_choisi = any (mentions) then pg_catalog.array_remove(mentions, v_supprime)
+                              else pg_catalog.array_replace(mentions, v_supprime, v_choisi) end,
+              contenu = pg_catalog.regexp_replace(contenu, '<@' || v_supprime || '>', '<@' || v_choisi || '>', 'gi')
+        where v_supprime = any (mentions) or contenu ~* ('<@' || v_supprime || '>');
      end $$;
      ```
-     Pour retirer une ligne plutôt que la réattribuer, la supprimer de sa table de préparation, avant ce bloc. Un commentaire ne peut pas perdre son auteur (contrainte `activites_auteur_check`) : le réattribuer, ou le retirer ainsi, avec ce qui le cite :
+     Pour retirer une ligne plutôt que la réattribuer, la supprimer de sa table de préparation, avant ce bloc : la clé primaire donnée par le message la désigne. Un commentaire ne peut pas perdre son auteur (contrainte `activites_auteur_check`) : le réattribuer, ou le retirer ainsi, avec ce qui le cite (son identifiant est la valeur `id` du message) :
      ```sql
      -- Commentaire à retirer plutôt qu'à réattribuer (un commentaire garde toujours un auteur, contrainte
      -- activites_auteur_check) : ce qui le cite suit, comme l'aurait fait sa suppression.
@@ -497,7 +600,7 @@ Quand un script refuse pour un objet inattendu : annuler d'abord la migration qu
      ```
 3. Puis les droits et les RPC.
 
-## 10. Essais sur le banc local, le 3 décembre 2026
+## 10. Essais sur le banc local, les 3 et 4 décembre 2026
 
 Chaque script appliqué comme `apply_migration` le fait (`psql -1`, rôle `postgres`), sur des bases dédiées, supprimées ensuite. Les scripts d'essai n'ont pas été gardés dans le dépôt ; l'essai (a) se rejoue ainsi, depuis la racine du dépôt :
 
@@ -522,15 +625,15 @@ diff <(sort test/rls/empreintes_production.tsv) /tmp/empreintes-retour.tsv && ec
 | (e) Données de la répétition juste après les migrations (comptes tous actifs, tables du suivi vides) : `essai_sur_existant.sh` sur une copie du dépôt où les quatre annulations suivent les migrations | les quatre annulations passent sans réglage ; 12 vérifications sur 52 du scénario 1, qui décrivent la v2, échouent ensuite comme prévu ; les scénarios 2 à 10 passent (81 vérifications, 12 échecs) |
 | (f) Comptes tous actifs, fonctions posées pour 7 comptes, une fiche supprimée, tables du suivi vides | les quatre annulations passent sans réglage ; `annulation_socle` donne l'avis « effacés avec le socle, sans refus : les fonctions de 7 compte(s), 1 ligne(s) de private.fiches_supprimees » |
 | (g) Lucas, admin, désactivé | refus « comptes inactifs (lucas.test@capsul-france.com (admin)) », avec « un admin désactivé redevient admin, avec toutes les fiches et tous les comptes » ; l'avis de la version forcée le dit aussi ; après elle, Lucas lit bien les 10 fiches et les 7 comptes ((f) et (g) : 11 vérifications) |
-| (h) Cycle complet avec les blocs de code de ce README extraits tels quels (seuls `$BASE` et les chemins de `/tmp` remplacés), sur les données de la répétition et l'usage de la v2 (fonctions posées, Enzo inscrit et activé, second compte d'Alvin désactivé, fiche de Jules supprimée, client avec deux personnes, partenaire, fiche rattachée, opération dessus, une ligne dans chacune des 16 tables) : export (section 2), relevés et comptes inactifs (section 6), versions forcées produites par la commande `awk` (section 4), les quatre annulations, puis rétablissement (section 9), modèles de l'étape 1 remplis d'après les relevés | 27 vérifications : après le rétablissement, les 16 tables, `projects` (rattachement et date de modification compris), photos, villes, fichiers, comptes Auth, comptes (actif et fonctions compris), `private.fiches_supprimees` et séquences sont identiques à l'avant-annulation ; une nouvelle activité prend l'identifiant qui suit le dernier exporté |
-| (i) Même cycle avec les cas d'échec du réimport (constat N2) : Enzo, cité par l'export (auteur d'un commentaire, intervenant, destinataire d'une notification), désactivé puis supprimé après l'export ; une fiche rattachée, avec son opération, supprimée par sa chargée après l'export ; une ville retirée du catalogue par un admin | le contrôle les trouve tous (rattachement de la fiche, `operations.fiche_id`, `client_villes.ville_id`, `operations.ville_id`, `operation_membres.user_id`, `activites.auteur_id`, `notifications.destinataire_id`) et n'importe rien. Avec les issues de la section 9 collées à l'endroit marqué, l'import est complet (26 vérifications) : opération sans fiche ni ville du catalogue, Nancy retirée des villes recherchées, Alvin à la place d'Enzo comme intervenant et auteur du commentaire, la notification d'Enzo retirée, tout le reste identique. Variante où le commentaire d'Enzo est retiré au lieu d'être réattribué : import complet aussi, la tâche créée depuis ce commentaire perd seulement ce lien (26 vérifications). La contre-vérification avait constaté que le réimport précédent, sans préparation ni contrôle, échouait en entier dans les deux premiers cas, sans rien importer |
-| (j) Écriture validée pendant l'annulation (constat N3), 3 essais par cas, comparés à la version précédente des scripts | une notification insérée par `service_role`, validée 2 s plus tard, pendant `annulation_squelette` sans réglage : refus « public.notifications : 1 », la ligne reste (avant : l'annulation passait et la ligne disparaissait avec la table) ; une désactivation validée pendant `annulation_socle` : refus « comptes inactifs (alvin.charge.test@capsul-france.com) » (avant : l'annulation passait, la désactivation était perdue) |
-| Objets inattendus : vue, policy (sur une table du suivi, sur clients, sur projects), trigger, clé étrangère, index, statistique, contrainte, séquence, fonction, d'une migration plus récente ou posés à la main | 56 vérifications : refus en les nommant, rien ne change ; une policy d'origine remise à la main est recréée à l'identique ; `pg_trgm` est gardée si un index s'en sert. Dont le constat 1 de la revue, reproduit à l'identique (fonction `private.fil_fiche_modifiee()` et trigger `d_fil_fiche` sur `projects`, qui lit `new.client_id`) : refusé par chacune des trois premières annulations ; une fonction de `public` qui appelle `creer_client` ; un trigger sur `operations` ou sur `projects` dont la fonction est dans un autre schéma. L'angle mort annoncé (fonction d'un autre schéma sans trigger examiné) est vérifié : l'annulation passe, seule cette fonction échoue ensuite, et la requête de la section 8 la trouve. Une fonction écrite en SQL standard (`begin atomic`) dans un autre schéma est vue par les dépendances enregistrées. Constat N4 : index sur `users.actif` (condition), sur `users.fonctions` et sur `(not actif)`, statistique étendue, contrainte unique `(id, actif)` : refus « des objets se servent encore du socle (constraint users_actif_uniq on table users, index users_actifs_idx, index users_fonctions_idx, statistics object users_actif_stat) », et, l'index retiré, l'annulation passe avec les empreintes de la production ; séquence liée à `users.actif` : refusée comme relation inattendue ; index partiel, statistique, contrainte unique et séquence sur `projects.client_id` : refusés par `annulation_squelette`, chacun nommé (avant, tous disparaissaient sans refus ni avis) |
+| (h) Cycle complet avec les blocs de code de ce README extraits tels quels (seuls `$BASE` et les chemins de `/tmp` remplacés), sur les données de la répétition et l'usage de la v2 (fonctions posées, Enzo inscrit et activé, second compte d'Alvin et Florian désactivés, fiche de Jules supprimée, client avec deux personnes, partenaire, fiche rattachée, opération dessus, une ligne dans chacune des 16 tables) : `annulation_rpc_clients` par la voie de secours (section 5), section 3 (étapes 3 et 4) sur une copie du dépôt, export (section 2), versions forcées produites par la commande `awk` et contrôle qui précède chacune (section 4), relevés juste avant `annulation_socle` et comptes inactifs (section 6 : second compte d'Alvin supprimé, Florian banni), les quatre annulations, puis rétablissement (section 9), modèles de l'étape 1 remplis d'après les relevés | 33 vérifications : les deux contrôles de la section 4 passent (mêmes nombres de lignes qu'à l'export ; seul Florian nommé), empreintes de la production après les quatre annulations ; après le rétablissement, les 16 tables, les rattachements (date de modification comprise), fiches, photos, villes, fichiers, comptes Auth, comptes (actif et fonctions compris), `private.fiches_supprimees` et séquences sont identiques à l'avant-annulation ; une nouvelle activité prend l'identifiant qui suit le dernier exporté. Variante où Eloïse renomme sa fiche rattachée après l'export : la fiche est de nouveau rattachée avec la date de cette modification, et l'avis du réimport la nomme (34 vérifications ; le réimport précédent lui remettait la date de l'export, constat de la contre-vérification). Contrôle de la section 4 pour le socle (constat de la contre-vérification suivante) : le refus nomme exactement les comptes bannis (Florian), le compte supprimé n'y figurant plus ; quand tous les comptes inactifs ont été supprimés, la version sans réglage passe, annulation faite avec les empreintes de la production, et la version forcée refuse ensuite (« le socle n'est pas en place (migration v2_socle jamais appliquée, ou déjà annulée) ») : c'est le texte sans réglage qu'on copie (sections 4 et 6). Cycle rejoué sur l'état final des scripts et de ce README : 26 vérifications, 27 pour la variante, sans échec |
+| (i) Même cycle avec les cas d'échec du réimport (constat N2) : avant l'export, un commentaire d'Eloïse mentionne Enzo ; après l'export, Enzo, cité par l'export (auteur d'un commentaire, intervenant, destinataire d'une notification, résumé du matin, mention), désactivé puis supprimé ; la fiche rattachée, avec son opération, supprimée par sa chargée ; une ville retirée du catalogue par un admin | le contrôle les trouve tous, nomme chaque ligne par sa clé primaire (rattachement de la fiche, `client_villes.ville_id`, `operations.ville_id` et `operations.fiche_id` avec l'identifiant de l'opération, `operation_membres.user_id`, `activites.auteur_id` avec l'identifiant du commentaire, `notifications.destinataire_id`, `resumes_envoyes.user_id`, la mention d'Enzo dans la colonne `mentions` et dans le contenu du commentaire d'Eloïse) et n'importe rien. Avec les issues de la section 9 collées à l'endroit marqué, valeurs prises dans le message, l'import est complet (34 vérifications) : opération sans fiche ni ville du catalogue, Nancy retirée des villes recherchées, Alvin à la place d'Enzo comme intervenant, auteur du commentaire et compte mentionné, notification et résumé d'Enzo retirés, tout le reste identique. Variante où le commentaire d'Enzo est retiré au lieu d'être réattribué : import complet aussi, la tâche et le document liés à ce commentaire perdent seulement ce lien (34 vérifications). La contre-vérification avait constaté que le contrôle précédent ne nommait pas les lignes et ne voyait pas les mentions. Rejoué sur l'état final des scripts et de ce README : 44 vérifications, 43 pour la variante, sans échec |
+| (j) Écriture validée pendant l'annulation (constat N3), 3 essais par cas, comparés à la version précédente des scripts | une notification insérée par `service_role`, validée 2 s plus tard, pendant `annulation_squelette` sans réglage : refus « public.notifications : 1 », la ligne reste (avant : l'annulation passait et la ligne disparaissait avec la table) ; une désactivation validée pendant `annulation_socle` : refus « comptes inactifs (alvin.charge.test@capsul-france.com) » (avant : l'annulation passait, la désactivation était perdue). Écriture de `service_role` validée après l'export (constat de la contre-vérification) : la version forcée la supprime toujours, seulement comptée dans son avis (« public.notifications : 3 ») ; le contrôle de la section 4, joué avant elle, répond « Nombres de lignes différents de l'export », et une fois l'export refait il répond « Mêmes nombres de lignes », la ligne figurant dans le nouvel export |
+| Objets inattendus : vue, policy (sur une table du suivi, sur clients, sur projects), trigger, clé étrangère, index, statistique, contrainte, séquence, fonction, d'une migration plus récente ou posés à la main | 56 vérifications : refus en les nommant, rien ne change ; une policy d'origine remise à la main est recréée à l'identique ; `pg_trgm` est gardée si un index s'en sert. Dont le constat 1 de la revue, reproduit à l'identique (fonction `private.fil_fiche_modifiee()` et trigger `d_fil_fiche` sur `projects`, qui lit `new.client_id`) : refusé par chacune des trois premières annulations ; une fonction de `public` qui appelle `creer_client` ; un trigger sur `operations` ou sur `projects` dont la fonction est dans un autre schéma. L'angle mort annoncé (fonction d'un autre schéma sans trigger examiné) est vérifié : l'annulation passe, seule cette fonction échoue ensuite, et la requête de la section 8 la trouve. Une fonction écrite en SQL standard (`begin atomic`) dans un autre schéma est vue par les dépendances enregistrées. Constat N4 : index sur `users.actif` (condition), sur `users.fonctions` et sur `(not actif)`, statistique étendue, contrainte unique `(id, actif)` : refus « des objets se servent encore du socle (constraint users_actif_uniq on table users, index users_actifs_idx, index users_fonctions_idx, statistics object users_actif_stat) », et, l'index retiré, l'annulation passe avec les empreintes de la production ; séquence liée à `users.actif` : refusée comme relation inattendue ; index partiel, statistique, contrainte unique et séquence sur `projects.client_id` : refusés par `annulation_squelette`, chacun nommé (avant, tous disparaissaient sans refus ni avis). Contre-vérification (table héritière, autres objets sur une colonne supprimée), version forcée, comparée à la version précédente des scripts : table héritière de `projects` avec une ligne rattachée, colonne de type `projects` dans le schéma `extensions`, colonne d'un domaine sur `projects[]` : refus « des tables reprennent les colonnes de projects (...) », schéma inchangé (avant : l'annulation passait, `client_id` disparaissait de la table héritière et de la valeur stockée) ; table héritière de `users` dans un autre schéma, colonne de type `users` : refusées par `annulation_socle` de la même façon (avant : `actif` et `fonctions` perdus sans refus) ; fonction du schéma `extensions` qui prend le type de ligne de `clients` ou de `private.fiches_supprimees` : refusée en la nommant (avant : échec de PostgreSQL au moment de la suppression, rien de changé) ; publication avec une liste de colonnes sur `projects.client_id`, ou un filtre de lignes sur `users.actif` : refusée en la nommant, dans les deux versions. Recherche de la section 8 : elle rend trois fonctions du schéma `extensions` qui écrivent dans `private.journal_erreurs`, modifient `public.documents` ou appellent `private.normaliser`, que la liste de mots précédente ne trouvait pas ; l'annulation passe (angle mort annoncé), puis seul l'appel de la fonction échoue. Contre-vérification suivante (types plage), version forcée, comparée aux scripts du commit 7416f84 : colonne d'un type plage dont le sous-type est la ligne de `projects`, d'un multiplage, d'un tableau de ce type plage ou d'un domaine sur lui, avec une valeur rattachée, dans le schéma `extensions` : refus « des tables reprennent les colonnes de projects (colonne extensions.plages.r (type plage_fiches)) », valeur intacte (avant : l'annulation passait et `client_id` n'était plus lisible dans la valeur stockée) ; type plage et multiplage sur la ligne de `users` : refusés par `annulation_socle` de la même façon (avant : `actif` n'était plus lisible) ; colonne, fonction et domaine sur `clients[]`, type plage sur `clients`, colonne et fonction sur `private.fiches_supprimees[]` : refusés en les nommant (avant : « cannot drop desired object(s) because other objects depend on them » ou « cannot drop table private.fiches_supprimees because other objects depend on it », de PostgreSQL, rien de changé) ; colonne générée sur `projects.client_id` ou sur `users.actif` : refusée en la nommant, dans les deux versions. Une vue `select p from public.projects p` (ou sur `users`) passe et rend ensuite ses lignes sans la colonne, comme une fonction `returns setof public.projects` (angle mort annoncé, section 8) ; la vue matérialisée correspondante est refusée |
 | Bornes | un verrou tenu au-delà de 5 s sur `users`, `storage.objects` ou `projects` : « canceling statement due to lock timeout », rien ne change (6 vérifications) |
-| Ordre des verrous | une page qui lit des fiches, des photos ou des fichiers puis `users` pendant `annulation_squelette` ou `annulation_socle` : les deux aboutissent (sessions `postgres`, 4 vérifications ; sessions `authenticator` au jeton de Quentin, 3 essais par table, avec la version précédente comme avec la nouvelle). `annulation_squelette`, 3 essais par cas, comparée à la version précédente du script : un traitement qui lit `clients`, `activites` ou `client_villes` puis `users`, `projects` ou `villes` faisait échouer l'annulation en interblocage, il aboutit maintenant ; une suppression de fiche rattachée aboutit dans les deux versions ; une suppression de ville par un admin échoue une fois dans les deux versions ; un traitement qui lit `operations` puis `projects` fait échouer l'annulation dans les deux versions. Verrouiller `operations` avant `projects`, avec les autres tables du suivi, faisait échouer l'annulation à chaque suppression de fiche rattachée (3 essais sur 3), d'où sa place juste après `projects` |
-| Connexions et envois de photos en cours, 3 essais par cas et par annulation, version précédente et nouvelle version des scripts | mêmes résultats dans les deux versions. Une connexion qui a mis à jour `auth.users` et écrit ensuite un jeton : aboutit avec `annulation_rpc_clients` et `annulation_squelette`, échoue une fois (« deadlock detected ») avec `annulation_droits_clients` et `annulation_socle`, l'annulation passant. Un envoi de photo comme `uploadPhoto` (dépôt du fichier en rôle authenticated au jeton de Quentin, après lecture du bucket, puis ligne `project_images`) : aboutit pendant les trois premières annulations ; pendant `annulation_socle`, soit le dépôt du fichier échoue (aucun fichier déposé), soit, quand une connexion retient l'annulation, c'est l'annulation qui échoue et l'envoi aboutit. Aucun fichier n'est resté sans sa ligne. Une suppression de ville par un admin pendant `annulation_socle` échoue une fois, dans les deux versions |
+| Ordre des verrous | une page qui lit des fiches, des photos ou des fichiers puis `users` pendant `annulation_squelette` ou `annulation_socle` : les deux aboutissent (sessions `authenticator` au jeton de Quentin, 3 essais par table et par annulation, mêmes résultats avec les scripts du commit 7416f84). `annulation_squelette`, 3 essais par cas (session `postgres` en `service_role` qui lit une table, attend 1,2 s, lit la seconde ; annulation lancée 0,5 s après), comparée aux scripts des commits 7416f84 et 69c0a96 (celui-ci verrouillait `projects`, `villes` et `users` en premier) : un traitement qui lit `users` puis `notifications` ou `operations`, `villes` puis `client_villes` ou `operations`, ou `projects` puis `clients`, faisait passer l'annulation avec 69c0a96 et la fait échouer en interblocage avec 7416f84 comme avec la version actuelle ; `projects` puis `operations` aboutit dans les trois versions (constat de la contre-vérification suivante : l'exception « autre que operations » ne vaut que pour `projects`) ; un traitement qui lit `clients` puis `users` faisait échouer 69c0a96 et aboutit ; `operations` puis `users` ou `villes`, `clients` ou `notifications` puis `projects`, `clients` puis `villes` aboutissent avec la version actuelle ; un traitement qui lit `operations` puis `projects`, ou `clients` puis `operation_membres`, fait échouer l'annulation dans les trois versions ; `operation_membres` puis `clients` aboutit dans les trois ; une suppression de fiche rattachée sans opération aboutit dans les trois. Dans chaque interblocage, c'est l'annulation qui a échoué, le traitement aboutissant. Une suppression de ville par un admin pendant que l'annulation attend `projects`, tenue par une autre requête : l'une des deux échoue, selon le moment (constat de la contre-vérification suivante). Une requête tient `projects` 2 s, l'annulation démarre 0,3 s après elle, un admin (jeton d'Alvin) supprime une ville sans fiche : lancée 0,4 ou 0,6 s après l'annulation (elle attend `projects` depuis 1,3 ou 1,1 s quand la requête la libère), c'est l'annulation qui échoue (« deadlock detected »), la suppression aboutissant ; lancée 0,9 ou 1,4 s après (attente de 0,8 ou 0,3 s), c'est la suppression qui échoue, l'annulation passant. 3 essais sur 3 à chaque délai, pour `annulation_squelette` et pour `annulation_socle`, mêmes résultats avec les scripts des commits 7416f84 et 69c0a96 à 0,6 et 1,4 s. Avec trois sessions enchaînées par des verrous consultatifs (essais précédents), c'était la suppression qui échouait. Sans cette troisième requête (suppression lancée 0,02, 0,05 ou 0,1 s après l'annulation, 3 essais chacun et par annulation), la suppression aboutit et l'annulation passe |
+| Connexions et envois de photos en cours, 3 essais par cas et par annulation, scripts du commit 7416f84 et scripts actuels | mêmes comportements dans les deux versions. Une connexion qui met à jour `auth.users`, attend, puis écrit un jeton (session `supabase_auth_admin`, annulation lancée 0,5 s après le début) : aboutit avec `annulation_rpc_clients` et `annulation_squelette` ; avec `annulation_droits_clients` et `annulation_socle`, interblocage à chaque essai, et c'est l'attente entre les deux écritures qui décide laquelle échoue. Avec 1,5 s d'attente, l'une ou l'autre, dans chaque version : sur la dernière série, `annulation_droits_clients` a échoué deux fois sur trois avec les scripts actuels (la connexion la troisième fois) et trois fois sur trois avec ceux du commit 7416f84 ; `annulation_socle` quatre fois sur cinq essais valables avec les scripts actuels (la connexion la cinquième fois), une fois sur trois avec ceux du commit 7416f84 (la connexion les deux autres fois). Avec 2,5 s, la connexion a échoué à chaque essai, pour les deux annulations et dans chaque version. Un envoi de photo comme `uploadPhoto` (lecture du bucket et dépôt du fichier en rôle authenticated au jeton de Quentin, puis ligne `project_images`) : aboutit pendant les trois premières annulations ; pendant `annulation_socle`, c'est l'annulation qui a échoué, 3 fois sur 3 dans chaque version, l'envoi aboutissant ; commencé 0,3 s après l'annulation, il aboutit pendant chacune des quatre, l'annulation passant. Aucun fichier n'est resté sans sa ligne |
 | Voie de secours | le générateur de la section 5, extrait tel quel, pour `annulation_rpc_clients` puis `annulation_droits_clients` : chaque fichier enregistre sa ligne d'historique au md5 du fichier (table `supabase_migrations.schema_migrations` recréée sur le banc) ; rejoué, il refuse, n'ajoute aucune ligne et ne change rien ; la requête de la section 3, étape 3, rend les deux lignes (4 vérifications) |
-| Renommage (constat N5) | copie du dépôt où les quatre migrations et les quatre annulations prennent des versions de production fictives (`20261208143000_v2_socle.sql` à `20261208143041_v2_rpc_clients.sql`) : les commandes des sections 3 (étape 4), 4, 5 et 10, extraites telles quelles, trouvent leurs fichiers ; banc complet (438 tests, 0 échec, bornes vérifiées sur les fichiers renommés), répétition (81 vérifications, 0 échec) et cycle (h) (27 vérifications) passent, sans rien changer d'autre que les noms de fichiers |
+| Renommage (constat N5) | copie du dépôt où les quatre migrations et les quatre annulations prennent des versions de production fictives (`20261208143000_v2_socle.sql` à `20261208143041_v2_rpc_clients.sql`) : les commandes des sections 3 (étape 4), 4, 5 et 10, extraites telles quelles, trouvent leurs fichiers ; banc complet (438 tests, 0 échec, bornes vérifiées sur les fichiers renommés), répétition (81 vérifications, 0 échec), bloc de la section 10 (94 empreintes identiques à la production) et cycle (i) (34 vérifications) passent, sans rien changer d'autre que les noms de fichiers |
 | Durée | sans attente de verrou, de 108 à 167 ms par annulation de bout en bout, dont environ 100 ms de lancement de `psql` |
 
-Non couvert par le banc : `apply_migration` lui-même (enregistrement, affichage des avis), le dashboard, l'API d'administration d'Auth (bannissement, suppression d'un compte), le service Storage lui-même (le dépôt d'un fichier est simulé par son écriture dans `storage.objects`), la durée et la charge réelles en production, la liste complète des tables d'auth que supautils verrouille en production (plus longue que sur l'image locale).
+Non couvert par le banc : `apply_migration` lui-même (enregistrement, affichage des avis), le dashboard, l'API d'administration d'Auth (bannissement, suppression d'un compte), le service Auth lui-même (le délai réel entre les deux écritures d'une connexion, qui décide laquelle des deux transactions échoue en interblocage), le service Storage lui-même (le dépôt d'un fichier est simulé par son écriture dans `storage.objects`), la durée et la charge réelles en production, la liste complète des tables d'auth que supautils verrouille en production (plus longue que sur l'image locale).

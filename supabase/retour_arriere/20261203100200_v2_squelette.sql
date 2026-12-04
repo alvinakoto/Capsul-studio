@@ -31,24 +31,34 @@
 --     données avec les tables, ajouter juste après les deux lignes de bornes la ligne
 --       set local capsul.annulation_forcee = 'on';
 --     et appliquer ce texte-là (il est alors celui que l'historique enregistre et que l'on copie dans
---     supabase/migrations/) ;
+--     supabase/migrations/). La version forcée supprime ce qu'elle trouve : une écriture validée après l'export
+--     disparaît avec les tables, seulement comptée dans son avis. Juste avant de la jouer, appliquer de nouveau
+--     ce texte-ci, sans réglage : son refus donne les nombres de lignes, à comparer à ceux de l'export
+--     (lignes_exportees.txt, README, section 4) ;
 --   - refus, jamais forçable, si l'annulation est jouée une seconde fois, sur une base où la migration n'est pas
 --     appliquée, avant annulation_droits_clients, ou en présence d'un objet inattendu :
 --       - une policy ou un trigger sur l'une de ces tables ;
---       - un objet que PostgreSQL enregistre comme dépendant de ces tables, de projects.client_id ou de
---         rang_etape (vue, clé étrangère d'une autre table, policy d'une autre table...) ;
+--       - un objet que PostgreSQL enregistre comme dépendant de ces tables, de leur type de ligne ou de son type
+--         tableau, de projects.client_id ou de rang_etape (vue, clé étrangère d'une autre table, policy d'une
+--         autre table, table héritière, colonne ou fonction qui prend leur type de ligne, ou un tableau de ce
+--         type...) ;
 --       - un objet posé sur projects.client_id, que la suppression de la colonne emporterait sans rien dire :
 --         index (colonne, expression ou condition), statistique étendue, contrainte, séquence liée à la colonne.
 --         Seuls ceux de la migration sont attendus : projects_client_id_fkey, projects_id_client_uniq et
 --         projects_client_id_idx ;
+--       - une table qui hérite de projects, ou une colonne d'une autre table dont le type est la ligne de projects
+--         (directement, en tableau, par un domaine, par un type composite, par un type plage ou multiplage) : la
+--         suppression de la colonne leur retirerait aussi client_id et ses valeurs, sans refus et sans dépendance
+--         enregistrée sur la colonne ;
 --       - une fonction de public ou de private, ou un trigger de projects, project_images, villes ou users, qui
 --         n'est ni de la migration de base, ni du socle, ni de cette migration. Une fonction de trigger qui lit
 --         new.client_id ou écrit dans une table du suivi ne crée aucune dépendance enregistrée : seule cette liste
 --         la voit (sans elle, tout enregistrement de fiche échouerait après l'annulation).
 --     Ce qu'il ne voit pas : une fonction d'un autre schéma (schéma extensions, hook d'Auth) qui citerait ces
 --     tables ou projects.client_id dans son corps, sauf si elle sert à un trigger de projects, project_images,
---     villes ou users ; les objets qui appartiennent à l'une des 16 tables (ses index, ses contraintes, ses
---     statistiques), qui disparaissent avec elle comme son contenu.
+--     villes ou users (la requête de la section 8 du README les cherche dans le texte des fonctions) ; les objets
+--     qui appartiennent à l'une des 16 tables (ses index, ses contraintes, ses statistiques), qui disparaissent
+--     avec elle comme son contenu.
 --
 -- Application (détails dans supabase/retour_arriere/README.md) : apply_migration, nom annulation_squelette, texte
 -- de ce fichier à l'identique ; il s'exécute en rôle postgres, dans une seule transaction. Puis copier le texte
@@ -59,16 +69,27 @@
 -- toute la transaction (transaction_timeout) ; au-delà, l'annulation s'arrête sans rien changer : la relancer.
 -- Après les garde-fous, elle verrouille en mode exclusif les 16 tables du suivi, projects, villes et users
 -- jusqu'à la fin (pages et enregistrements attendent quelques instants), puis compte les données, puis supprime :
--- une écriture validée pendant l'annulation est comptée, jamais perdue sans refus. Ordre (section 2 du script) :
--- les tables du suivi d'abord, sauf operations, puis projects, operations, villes et users. Constaté sur le banc
--- local : une page qui lit ses fiches puis users, une suppression de fiche rattachée à un client et un traitement
--- qui lit une table du suivi puis users, projects ou villes aboutissent sans interblocage. Deux interblocages
--- restent possibles, comme avec la version précédente de ce script : la suppression d'une ville par un admin au
--- même instant, et un traitement qui lit operations puis projects. PostgreSQL annule alors l'une des deux
--- transactions, qui n'a rien changé et passe quand on recommence (l'annulation comprise). Elle ne touche à aucune
--- policy : contrairement aux annulations des droits et du socle, elle ne verrouille pas les tables d'auth et de
--- storage, et une connexion en cours ne se retrouve pas en interblocage avec elle (constaté sur le banc local).
--- Jouer en heure creuse.
+-- une écriture validée pendant l'annulation sans réglage est comptée et la fait refuser. Ordre (section 2 du
+-- script) : les tables du suivi d'abord, sauf operations, puis projects, operations, villes et users. Une
+-- transaction qui tient l'une de ces tables et demande ensuite une table que l'annulation verrouille avant elle
+-- se retrouve en interblocage avec l'annulation, et aucun ordre ne protège les deux sens. PostgreSQL annule alors
+-- l'une des deux transactions, qui n'a rien changé et passe quand on recommence (l'annulation se relance à
+-- l'identique). Constaté sur le banc local :
+--   - aboutissent : une page qui lit ses fiches puis users, une suppression de fiche rattachée à un client, un
+--     traitement qui lit une table du suivi puis users ou villes, une table du suivi autre que operations puis
+--     projects, ou projects puis operations ;
+--   - font échouer l'annulation : un traitement qui lit users ou villes puis n'importe quelle table du suivi, ou
+--     projects puis une table du suivi autre que operations, ce qui n'arrivait pas avec la version précédente de
+--     ce script (qui verrouillait projects, villes et users en premier) ; comme avec la version précédente, un
+--     traitement qui lit operations puis projects, ou clients puis operation_membres ;
+--   - font échouer l'une ou l'autre, comme avec la version précédente : une suppression de ville par un admin
+--     pendant que l'annulation attend projects, tenue par une autre requête. L'une des deux échoue une fois : la
+--     suppression, à refaire, ou l'annulation, à relancer à l'identique ; laquelle dépend du moment où la
+--     suppression a commencé d'attendre (sans cette troisième requête, rien n'échoue).
+-- Au sprint 1, aucun traitement ne lit ces tables et les écrans du suivi sont éteints (SUIVI_ACTIF). Elle ne
+-- touche à aucune policy : contrairement aux annulations des droits et du socle, elle ne verrouille pas les tables
+-- d'auth et de storage, et une connexion en cours ne se retrouve pas en interblocage avec elle (constaté sur le
+-- banc local). Jouer en heure creuse.
 
 set local lock_timeout = '5s';
 set local transaction_timeout = '6s';
@@ -99,17 +120,27 @@ declare
     'public.villes:villes_avant_ecriture', 'public.villes:villes_propager_nom', 'public.projects:b_projects_avant',
     'public.projects:c_fiche_supprimee'];
   v_oids oid[];
+  v_types oid[];
   v_client_id smallint;
   v_rang_etape constant oid := pg_catalog.to_regprocedure('private.rang_etape(text)');
   v_avant text;
   v_gardes text;
   v_dependants text;
+  v_lies text;
   v_inattendus text;
 begin
   select coalesce(pg_catalog.array_agg(pg_catalog.to_regclass(t)::oid order by o)
                     filter (where pg_catalog.to_regclass(t) is not null), '{}')
     into v_oids
     from pg_catalog.unnest(v_tables) with ordinality as x(t, o);
+  -- Types de ligne de ces tables et leurs types tableau (une colonne ou une fonction qui prend l'un d'eux en
+  -- dépend ; sans ce garde-fou, PostgreSQL refuserait la suppression, mais sans nommer l'objet).
+  select coalesce(pg_catalog.array_agg(x.t), '{}')
+    into v_types
+    from pg_catalog.pg_class c
+    join pg_catalog.pg_type t on t.oid = c.reltype
+    cross join lateral (values (c.reltype), (t.typarray)) as x(t)
+   where c.oid = any (v_oids) and x.t <> 0;
   select a.attnum into v_client_id
     from pg_catalog.pg_attribute a
    where a.attrelid = 'public.projects'::pg_catalog.regclass and a.attname = 'client_id' and not a.attisdropped;
@@ -152,13 +183,14 @@ begin
     raise exception 'annulation_squelette refusée : des policies ou des triggers existent encore sur les tables du suivi (%). Annuler d''abord la migration qui les a créés. Rien n''a été changé.', v_gardes;
   end if;
 
-  -- Objets qui dépendent de ces tables, de projects.client_id ou de rang_etape : vues, clés étrangères d'autres
-  -- tables, policies d'autres tables, fonctions... (dépendance de type « n »). Sur projects.client_id, aussi ce
-  -- que PostgreSQL supprimerait avec la colonne sans rien dire (dépendance de type « a ») : index, statistique
-  -- étendue, contrainte, séquence liée à la colonne. Ce qui appartient à l'une des 16 tables (index, contraintes,
-  -- clés entre elles) disparaît avec elle ; les objets de la migration sur la colonne (projects_client_id_fkey,
-  -- projects_id_client_uniq, projects_client_id_idx) et son éventuel défaut, avec elle. Une vue dépend par sa
-  -- règle _RETURN : on nomme la vue.
+  -- Objets qui dépendent de ces tables, de leur type de ligne ou de son type tableau, de projects.client_id ou de
+  -- rang_etape : vues, clés étrangères d'autres tables, policies d'autres tables, tables héritières, colonnes et
+  -- fonctions qui prennent leur type de ligne ou un tableau de ce type... (dépendance de type « n »). Sur
+  -- projects.client_id, aussi ce que PostgreSQL supprimerait avec la colonne sans rien dire (dépendance de type
+  -- « a ») : index, statistique étendue, contrainte, séquence liée à la colonne. Ce qui appartient à l'une des 16
+  -- tables (index, contraintes, clés entre elles) disparaît avec elle ; les objets de la migration sur la colonne
+  -- (projects_client_id_fkey, projects_id_client_uniq, projects_client_id_idx) et son éventuel défaut, avec elle.
+  -- Une vue dépend par sa règle _RETURN : on nomme la vue.
   select pg_catalog.string_agg(distinct
            case when d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass
                 then pg_catalog.pg_describe_object('pg_catalog.pg_class'::pg_catalog.regclass,
@@ -170,6 +202,7 @@ begin
           or (d.deptype = 'a' and d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
               and d.refobjid = 'public.projects'::pg_catalog.regclass and d.refobjsubid = v_client_id))
      and ((d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass and d.refobjid = any (v_oids))
+          or (d.refclassid = 'pg_catalog.pg_type'::pg_catalog.regclass and d.refobjid = any (v_types))
           or (d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
               and d.refobjid = 'public.projects'::pg_catalog.regclass and d.refobjsubid = v_client_id)
           or (d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass and d.refobjid = v_rang_etape))
@@ -198,6 +231,44 @@ begin
                                where a.adrelid = 'public.projects'::pg_catalog.regclass and a.adnum = v_client_id));
   if v_dependants is not null then
     raise exception 'annulation_squelette refusée : des objets se servent encore des tables du suivi, de projects.client_id ou de rang_etape (%). Annuler d''abord la migration qui les a créés, ou les examiner s''ils ont été posés à la main. Rien n''a été changé.', v_dependants;
+  end if;
+
+  -- Tables qui héritent de projects, et colonnes d'autres tables dont le type est la ligne de projects
+  -- (directement, en tableau, par un domaine, par un type composite, par un type plage ou multiplage) : la
+  -- suppression de projects.client_id leur retirerait aussi la colonne et ses valeurs, sans refus et sans
+  -- dépendance enregistrée sur la colonne.
+  with recursive types_lies(oid) as (
+    select c.reltype from pg_catalog.pg_class c where c.oid = 'public.projects'::pg_catalog.regclass
+    union
+    select x.oid
+      from types_lies l
+      cross join lateral (select t.oid from pg_catalog.pg_type t where t.typelem = l.oid or t.typbasetype = l.oid
+                          union all
+                          select c.reltype from pg_catalog.pg_attribute a
+                            join pg_catalog.pg_class c on c.oid = a.attrelid
+                           where c.relkind = 'c' and a.atttypid = l.oid and not a.attisdropped
+                          union all
+                          select r.rngtypid from pg_catalog.pg_range r where r.rngsubtype = l.oid
+                          union all
+                          select r.rngmultitypid from pg_catalog.pg_range r where r.rngsubtype = l.oid) as x
+  )
+  select pg_catalog.string_agg(x.objet, ', ' order by x.objet)
+    into v_lies
+    from (select pg_catalog.format('table %s.%s (hérite de projects)', n.nspname, c.relname) as objet
+            from pg_catalog.pg_inherits i
+            join pg_catalog.pg_class c on c.oid = i.inhrelid
+            join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+           where i.inhparent = 'public.projects'::pg_catalog.regclass
+          union all
+          select pg_catalog.format('colonne %s.%s.%s (type %s)', n.nspname, c.relname, a.attname,
+                                   pg_catalog.format_type(a.atttypid, a.atttypmod))
+            from pg_catalog.pg_attribute a
+            join pg_catalog.pg_class c on c.oid = a.attrelid
+            join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+           where a.atttypid in (select l.oid from types_lies l) and a.attnum > 0 and not a.attisdropped
+             and c.relkind in ('r', 'p', 'm', 'f')) as x;
+  if v_lies is not null and v_client_id is not null then
+    raise exception 'annulation_squelette refusée : des tables reprennent les colonnes de projects (%). La suppression de projects.client_id leur retirerait aussi cette colonne et ses valeurs, sans refus. Annuler d''abord la migration qui les a créées, ou les examiner si elles ont été posées à la main. Rien n''a été changé.', v_lies;
   end if;
 
   -- Objets inattendus : une fonction qui lit projects.client_id ou une table du suivi dans son corps n'enregistre
@@ -236,7 +307,9 @@ end $$;
 -- lirait avant users, projects ou villes ; puis projects, operations, villes et users. operations vient juste
 -- après projects : une suppression de fiche rattachée (deleteProject) tient projects, puis lit operations en
 -- validant (clé operations_fiche_du_client, contrôlée à la validation). projects, villes et users gardent l'ordre
--- où une page les prend (fiches et villes avant les comptes).
+-- où une page les prend (fiches et villes avant les comptes). Le sens inverse (users ou villes puis une table du
+-- suivi, projects puis une table du suivi autre que operations) fait échouer l'une des deux transactions en
+-- interblocage : aucun ordre ne protège les deux sens (voir l'en-tête).
 do $$
 begin
   execute (select 'lock table ' || pg_catalog.string_agg(x.t, ', ' order by x.o) || ' in access exclusive mode'

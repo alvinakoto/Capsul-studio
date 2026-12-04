@@ -47,9 +47,13 @@
 -- storage et de realtime (supautils 3.4.0, corrigé en 3.4.4) : connexions et envois de photos attendent quelques
 -- instants derrière elle. Une connexion déjà en cours (sa transaction a mis à jour auth.users et doit encore écrire
 -- un jeton ou le journal d'audit) peut alors se retrouver en interblocage avec elle (« deadlock detected »,
--- constaté sur le banc local ; les envois de photos essayés, eux, ont abouti) : PostgreSQL annule l'une des deux
--- transactions, le plus souvent la connexion, qui échoue une fois sans rien changer et passe quand on recommence ;
--- si c'est l'annulation, rien n'a changé, la relancer. Jouer en heure creuse.
+-- constaté sur le banc local ; les envois de photos essayés, eux, ont abouti). L'une des deux échoue alors une fois,
+-- sans rien changer : la connexion, à refaire, ou l'annulation, à relancer à l'identique. PostgreSQL annule la
+-- première des deux qui constate l'interblocage, une seconde après le début de son attente (deadlock_timeout) :
+-- laquelle dépend du délai entre les deux écritures de la connexion. Sur le banc local, avec 2,5 s entre elles,
+-- c'est la connexion qui a échoué, et avec 1,5 s l'une ou l'autre ; une vraie connexion écrit son jeton quelques
+-- millisecondes après avoir mis à jour auth.users, et ce sera alors sans doute l'annulation (déduction, non
+-- mesurée avec le service Auth). Jouer en heure creuse.
 
 set local lock_timeout = '5s';
 set local transaction_timeout = '6s';

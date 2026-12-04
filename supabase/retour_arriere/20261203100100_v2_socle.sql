@@ -66,11 +66,12 @@
 --     users (section 3 du script) : une désactivation validée entre les deux est vue. Pour chacun, le supprimer
 --     s'il n'a aucune fiche, n'en a supprimé aucune et n'est pas cité par un export des tables du suivi (README,
 --     section 6) ; sinon le bannir (API d'administration d'Auth, ban_duration : voir le README) et attendre
---     l'expiration de ses jetons (une heure par défaut). Puis ajouter juste après les deux lignes de bornes la
---     ligne
+--     l'expiration de ses jetons (une heure par défaut). Puis, s'il reste un compte inactif (un compte banni ; un
+--     compte supprimé n'est plus compté), ajouter juste après les deux lignes de bornes la ligne
 --       set local capsul.annulation_forcee = 'on';
 --     et appliquer ce texte-là (il est alors celui que l'historique enregistre et que l'on copie dans
---     supabase/migrations/). Le réglage ne fait passer que ce garde-fou ;
+--     supabase/migrations/). Le réglage ne fait passer que ce garde-fou. Si tous les comptes inactifs ont été
+--     supprimés, ce texte-ci passe sans réglage : c'est lui qu'on applique et qu'on copie ;
 --   - refus, jamais forçable, si l'annulation est jouée une seconde fois, sur une base où le socle n'est pas
 --     appliqué, avant les annulations des migrations suivantes, ou en présence d'un objet inattendu :
 --       - une policy de projects, project_images, villes, users ou storage.objects qui n'est ni du socle ni de la
@@ -79,14 +80,21 @@
 --         du socle (une fonction qui cite une fonction du socle dans son corps n'enregistre aucune dépendance :
 --         cette liste la voit) ;
 --       - un objet que PostgreSQL enregistre comme dépendant d'une fonction du socle, de users.actif, de
---         users.fonctions ou de private.fiches_supprimees (vue, policy, contrainte, colonne générée...) ;
+--         users.fonctions, de private.fiches_supprimees, de son type de ligne ou du type tableau de celui-ci (vue,
+--         policy, contrainte, colonne générée, publication qui liste la colonne, colonne ou fonction qui prend ce
+--         type...) ;
 --       - un objet posé sur users.actif ou users.fonctions, que la suppression des colonnes emporterait sans rien
 --         dire : index (colonne, expression ou condition), statistique étendue, contrainte, séquence liée à la
---         colonne. Seuls sont attendus la contrainte users_fonctions_check et le défaut de chaque colonne.
+--         colonne. Seuls sont attendus la contrainte users_fonctions_check et le défaut de chaque colonne ;
+--       - une table qui hérite de users, ou une colonne d'une autre table dont le type est la ligne de users
+--         (directement, en tableau, par un domaine, par un type composite, par un type plage ou multiplage), quel
+--         que soit son schéma : la suppression des colonnes leur retirerait aussi actif et fonctions, avec leurs
+--         valeurs, sans refus.
 --     Ce qu'il ne voit pas : une fonction d'un autre schéma (schéma extensions, hook d'Auth) qui citerait une
 --     fonction du socle, users.actif ou users.fonctions dans son corps, sauf si elle sert à un trigger de
---     projects, project_images, villes ou users ; les objets qui appartiennent à private.fiches_supprimees (index,
---     contraintes), qui disparaissent avec elle comme son contenu.
+--     projects, project_images, villes ou users (la requête de la section 8 du README les cherche dans le texte
+--     des fonctions) ; les objets qui appartiennent à private.fiches_supprimees (index, contraintes), qui
+--     disparaissent avec elle comme son contenu.
 --
 -- Application (détails dans supabase/retour_arriere/README.md) : apply_migration, nom annulation_socle, texte de
 -- ce fichier à l'identique ; il s'exécute en rôle postgres, dans une seule transaction. Puis copier le texte
@@ -112,10 +120,18 @@
 -- banc local), comme avec la migration du socle. PostgreSQL annule alors l'une des deux transactions : la
 -- connexion, qui échoue une fois sans rien enregistrer et passe quand on recommence ; ou le dépôt du fichier,
 -- première requête de l'envoi : rien n'est enregistré, aucun fichier ne reste dans le dossier, et le nouvel essai
--- passe ; ou l'annulation, qui n'a rien changé : la relancer. Dans les essais du banc local, l'ajout de la ligne
--- project_images, seconde requête de l'envoi, n'a jamais été annulé : aucun fichier n'est resté sans sa ligne.
--- Une suppression de ville par un admin au même instant peut aussi échouer une fois en interblocage (constaté sur
--- le banc local) : elle n'a rien changé et passe quand on recommence.
+-- passe ; ou l'annulation, qui n'a rien changé : la relancer à l'identique. Laquelle dépend du moment : PostgreSQL
+-- annule la première des deux qui constate l'interblocage, une seconde après le début de son attente
+-- (deadlock_timeout). Sur le banc local, une connexion dont les deux écritures sont espacées de 2,5 s a échoué, et
+-- de 1,5 s l'une ou l'autre ; une vraie connexion écrit son jeton quelques millisecondes après avoir mis à jour
+-- auth.users, et ce sera alors sans doute l'annulation (déduction, non mesurée avec le service Auth). Dans les
+-- essais du banc local, l'ajout de la ligne project_images, seconde requête de l'envoi, n'a jamais été annulé :
+-- aucun fichier n'est resté sans sa ligne.
+-- Une suppression de ville par un admin, pendant que l'annulation attend projects, tenue par une autre requête,
+-- peut aussi se retrouver en interblocage avec elle (constaté sur le banc local) : l'une des deux échoue une fois,
+-- sans rien changer, la suppression, à refaire, ou l'annulation, à relancer à l'identique. Laquelle dépend du
+-- moment, comme pour une connexion : sur le banc local, l'annulation a échoué quand la suppression attendait déjà
+-- depuis plus d'une seconde au moment où projects s'est libérée, et la suppression sinon.
 -- Jouer en heure creuse : une requête anonyme qui attend plus de 3 s (PDF diagnostic, qui lit villes) échoue.
 
 set local lock_timeout = '5s';
@@ -163,9 +179,16 @@ declare
     'private.figer_reprise()', 'private.clients_avant()', 'private.dater()'];
   v_oids_socle oid[];
   v_colonnes smallint[];
+  -- Type de ligne de private.fiches_supprimees et son type tableau (une colonne ou une fonction qui prend l'un
+  -- d'eux en dépend ; sans ce garde-fou, PostgreSQL refuserait la suppression, mais sans nommer l'objet).
+  v_types_fiches constant oid[] := (select pg_catalog.array_remove(array[c.reltype, t.typarray], 0::oid)
+                                      from pg_catalog.pg_class c
+                                      join pg_catalog.pg_type t on t.oid = c.reltype
+                                     where c.oid = pg_catalog.to_regclass('private.fiches_supprimees'));
   v_avant text;
   v_inattendus text;
   v_dependants text;
+  v_lies text;
   v_inactifs text;
   v_admins_inactifs integer := 0;
   v_risque text;
@@ -263,12 +286,13 @@ begin
     raise exception 'annulation_socle refusée : objets inattendus, ni de la migration de base ni du socle (%). Annuler d''abord la migration qui les a créés, ou les examiner s''ils ont été posés à la main. Rien n''a été changé.', v_inattendus;
   end if;
 
-  -- Objets qui dépendent d'une fonction du socle, de users.actif, de users.fonctions ou de private.fiches_supprimees
-  -- (vue, policy, contrainte, colonne générée...  : dépendance de type « n »). Sur users.actif et users.fonctions,
-  -- aussi ce que PostgreSQL supprimerait avec les colonnes sans rien dire (dépendance de type « a ») : index,
-  -- statistique étendue, contrainte, séquence liée à la colonne. Hors de ceux que le script supprime lui-même :
-  -- policies et triggers du socle, contrainte users_fonctions_check, défaut de chaque colonne, contraintes de
-  -- private.fiches_supprimees. Une vue dépend par sa règle _RETURN : on nomme la vue.
+  -- Objets qui dépendent d'une fonction du socle, de users.actif, de users.fonctions, de private.fiches_supprimees,
+  -- de son type de ligne ou du type tableau de celui-ci (vue, policy, contrainte, colonne générée, publication qui
+  -- liste la colonne, colonne ou fonction qui prend ce type... : dépendance de type « n »). Sur users.actif et
+  -- users.fonctions, aussi ce que PostgreSQL supprimerait avec les colonnes sans rien dire (dépendance de type
+  -- « a ») : index, statistique étendue, contrainte, séquence liée à la colonne. Hors de ceux que le script
+  -- supprime lui-même : policies et triggers du socle, contrainte users_fonctions_check, défaut de chaque colonne,
+  -- contraintes de private.fiches_supprimees. Une vue dépend par sa règle _RETURN : on nomme la vue.
   select pg_catalog.string_agg(distinct
            case when d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass
                 then pg_catalog.pg_describe_object('pg_catalog.pg_class'::pg_catalog.regclass,
@@ -283,7 +307,8 @@ begin
           or (d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
               and d.refobjid = 'public.users'::pg_catalog.regclass and d.refobjsubid = any (v_colonnes))
           or (d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
-              and d.refobjid = pg_catalog.to_regclass('private.fiches_supprimees')))
+              and d.refobjid = pg_catalog.to_regclass('private.fiches_supprimees'))
+          or (d.refclassid = 'pg_catalog.pg_type'::pg_catalog.regclass and d.refobjid = any (v_types_fiches)))
      and not exists (select 1 from pg_catalog.pg_policy p
                        join pg_catalog.pg_class c on c.oid = p.polrelid
                        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
@@ -304,6 +329,44 @@ begin
                         and f.adnum = d.refobjsubid);
   if v_dependants is not null then
     raise exception 'annulation_socle refusée : des objets se servent encore du socle (%). Annuler d''abord la migration qui les a créés, ou les examiner s''ils ont été posés à la main. Rien n''a été changé.', v_dependants;
+  end if;
+
+  -- Tables qui héritent de users, et colonnes d'autres tables dont le type est la ligne de users (directement, en
+  -- tableau, par un domaine, par un type composite, par un type plage ou multiplage), quel que soit leur schéma :
+  -- la suppression de users.actif et users.fonctions leur retirerait aussi ces colonnes et leurs valeurs, sans refus
+  -- et sans dépendance enregistrée sur les colonnes.
+  with recursive types_lies(oid) as (
+    select c.reltype from pg_catalog.pg_class c where c.oid = 'public.users'::pg_catalog.regclass
+    union
+    select x.oid
+      from types_lies l
+      cross join lateral (select t.oid from pg_catalog.pg_type t where t.typelem = l.oid or t.typbasetype = l.oid
+                          union all
+                          select c.reltype from pg_catalog.pg_attribute a
+                            join pg_catalog.pg_class c on c.oid = a.attrelid
+                           where c.relkind = 'c' and a.atttypid = l.oid and not a.attisdropped
+                          union all
+                          select r.rngtypid from pg_catalog.pg_range r where r.rngsubtype = l.oid
+                          union all
+                          select r.rngmultitypid from pg_catalog.pg_range r where r.rngsubtype = l.oid) as x
+  )
+  select pg_catalog.string_agg(x.objet, ', ' order by x.objet)
+    into v_lies
+    from (select pg_catalog.format('table %s.%s (hérite de users)', n.nspname, c.relname) as objet
+            from pg_catalog.pg_inherits i
+            join pg_catalog.pg_class c on c.oid = i.inhrelid
+            join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+           where i.inhparent = 'public.users'::pg_catalog.regclass
+          union all
+          select pg_catalog.format('colonne %s.%s.%s (type %s)', n.nspname, c.relname, a.attname,
+                                   pg_catalog.format_type(a.atttypid, a.atttypmod))
+            from pg_catalog.pg_attribute a
+            join pg_catalog.pg_class c on c.oid = a.attrelid
+            join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+           where a.atttypid in (select l.oid from types_lies l) and a.attnum > 0 and not a.attisdropped
+             and c.relkind in ('r', 'p', 'm', 'f')) as x;
+  if v_lies is not null and pg_catalog.cardinality(v_colonnes) > 0 then
+    raise exception 'annulation_socle refusée : des tables reprennent les colonnes de users (%). La suppression de users.actif et users.fonctions leur retirerait aussi ces colonnes et leurs valeurs, sans refus. Annuler d''abord la migration qui les a créées, ou les examiner si elles ont été posées à la main. Rien n''a été changé.', v_lies;
   end if;
 
   -- Comptes inactifs : l'annulation leur rendrait les droits d'avant la v2, et à un admin désactivé ses droits
