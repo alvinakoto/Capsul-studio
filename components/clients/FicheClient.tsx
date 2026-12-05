@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { ChevronLeftIcon, PlusIcon, StarIcon, Trash2Icon } from 'lucide-react'
+import { PlusIcon, StarIcon, Trash2Icon } from 'lucide-react'
 import ActionsContact from './ActionsContact'
 import ChampsPersonne from './ChampsPersonne'
 import CriteresClient from './CriteresClient'
@@ -29,6 +29,7 @@ import type { Ville } from '@/lib/data/villes'
 import { euros } from '@/lib/utils/format'
 import { aujourdhuiParis, dateLongue } from '@/lib/utils/dates'
 import { PAYS_PAR_DEFAUT, afficherTelephone } from '@/lib/utils/telephone'
+import { LienRetour } from '@/components/layout/retour'
 
 // Fiche d'un client (spécification v2, section 9, écran 5), au sprint 1 :
 // personnes, dossier (statut, type, date), chargé, critères, origine et notes.
@@ -74,10 +75,7 @@ export default function FicheClient({ clientInitial, moi, comptes, villes, parte
 
   return (
     <div className="max-w-[880px] mx-auto px-4 md:px-10 pt-8 pb-16">
-      <Link href="/clients" className="cs-crumb mb-4">
-        <ChevronLeftIcon size={14} strokeWidth={2} aria-hidden="true" />
-        Clients
-      </Link>
+      <LienRetour href="/clients" libelle="Clients" />
 
       <div className="min-w-0">
         <h1 className="cs-h1 [overflow-wrap:anywhere]">{client.nom}</h1>

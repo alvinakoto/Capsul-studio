@@ -10,6 +10,7 @@ import { syntheseProjet } from '@/lib/calculs/depuisProjet'
 import { euros } from '@/lib/utils/format'
 import { STATUS_ORDER, statusConfig, type StatutProjet } from './status'
 import { libelleTypeProjet } from '@/lib/data/immeuble'
+import { LienRetour } from '@/components/layout/retour'
 
 /** Explication d'une écriture refusée (droits, projet supprimé), sinon un message générique : le détail technique reste en console. */
 function messageEchec(err: unknown, defaut: string): string {
@@ -157,10 +158,7 @@ export default function ProjetHeader({ project, consultation = null, client = nu
 
   return (
     <header>
-      <button onClick={() => router.push('/projets')} className="cs-crumb mb-4">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
-        Projets
-      </button>
+      <LienRetour href="/projets" libelle="Projets" />
 
       <div className="flex items-start justify-between gap-6 flex-wrap">
         <div className="min-w-0">

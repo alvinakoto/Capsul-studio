@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ChevronDownIcon, ChevronLeftIcon, ExternalLinkIcon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
+import { ChevronDownIcon, ExternalLinkIcon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
 import ChampsPersonne from './ChampsPersonne'
 import CriteresClient from './CriteresClient'
 import OrigineClient from './OrigineClient'
@@ -19,6 +19,7 @@ import {
 } from '@/lib/supabase/clients'
 import { telephoneE164 } from '@/lib/utils/telephone'
 import { aujourdhuiParis, decalerJours } from '@/lib/utils/dates'
+import { LienRetour } from '@/components/layout/retour'
 
 // Nouveau client (spécification v2, section 9, écran 6) : moins d'une minute en
 // sortant du rendez-vous de signature. Nom affiché, personnes, date de
@@ -55,10 +56,7 @@ export function EnTeteNouveauClient({ onAnnuler, children }: { onAnnuler: () => 
       </div>
       <div className="mx-auto max-w-[880px] px-4 pt-5 pb-48 md:px-10 lg:pt-8">
         <div className="hidden lg:block">
-          <Link href="/clients" className="cs-crumb mb-4">
-            <ChevronLeftIcon size={14} strokeWidth={2} aria-hidden="true" />
-            Clients
-          </Link>
+          <LienRetour href="/clients" libelle="Clients" />
           <h1 className="cs-h1">Nouveau client</h1>
         </div>
         {children}

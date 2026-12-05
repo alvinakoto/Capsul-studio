@@ -7,6 +7,7 @@ import SuiviClavier from './SuiviClavier'
 import EcranAttente from './EcranAttente'
 import { UtilisateurProvider, useUtilisateur } from './utilisateur'
 import { SuiviProvider } from './suivi'
+import { SuiviNavigation } from './retour'
 
 const NO_SIDEBAR_PATHS = ['/login', '/inscription', '/mot-de-passe-oublie', '/reinitialiser-mot-de-passe']
 
@@ -55,6 +56,7 @@ function Application({ children, suiviActif }: { children: React.ReactNode; suiv
       </main>
       <BarreNavigationMobile suiviActif={suiviActif} />
       <SuiviClavier />
+      <SuiviNavigation />
     </div>
   )
 }

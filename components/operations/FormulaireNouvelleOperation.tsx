@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ChevronLeftIcon } from 'lucide-react'
 import { Alerte, Champ, GroupePuces, Puce, SaisieMontant, Section, Selecteur } from '@/components/clients/champs'
 import { peutEtreCharge, type Compte } from '@/lib/supabase/charge'
 import type { Client } from '@/lib/supabase/clients'
@@ -18,6 +17,7 @@ import {
 } from '@/lib/data/suivi'
 import { LIBELLES_TYPE_BIEN, TYPES_BIEN_OPERATION } from '@/lib/data/typesBien'
 import type { Ville } from '@/lib/data/villes'
+import { LienRetour } from '@/components/layout/retour'
 
 // Nouvelle opération (spécification v2, section 9, écran 7), depuis un client ou
 // une fiche. Depuis une fiche, le formulaire est prérempli une seule fois
@@ -143,10 +143,7 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
 
   return (
     <div className="max-w-[880px] mx-auto px-4 md:px-10 pt-8 pb-16">
-      <Link href={retour.href} className="cs-crumb mb-4">
-        <ChevronLeftIcon size={14} strokeWidth={2} aria-hidden="true" />
-        {retour.libelle}
-      </Link>
+      <LienRetour href={retour.href} libelle={retour.libelle} />
       <h1 className="cs-h1">Nouvelle opération</h1>
       <p className="cs-sub mt-1">
         {fiche ? `Préremplie depuis la fiche « ${fiche.nom} ».` : 'Le bien visé pour ce client. Le reste se complète ensuite, sur l’opération.'}

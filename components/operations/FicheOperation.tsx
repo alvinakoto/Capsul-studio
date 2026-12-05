@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRightIcon, BanknoteIcon, ChevronLeftIcon, CirclePauseIcon, CircleXIcon, PlayIcon, RotateCcwIcon, UserPlusIcon } from 'lucide-react'
+import { ArrowRightIcon, BanknoteIcon, CirclePauseIcon, CircleXIcon, PlayIcon, RotateCcwIcon, UserPlusIcon } from 'lucide-react'
 import ActionsRapides from './ActionsRapides'
 import FilActivite from './FilActivite'
 import { BlocBien, BlocDates, BlocFinancement, BlocLiens, BlocPrix, type Bareme } from './BlocsOperation'
@@ -24,6 +24,7 @@ import {
   rejoindre, reprendre, retirerIntervenant, retirerPartenaireOperation, villeOperation,
   type ColonnesOperation, type Evenement, type FicheResume, type Operation, type OperationComplete,
 } from '@/lib/supabase/operations'
+import { LienRetour } from '@/components/layout/retour'
 
 // Fiche d'une opération (spécification v2, section 9, écran 3) : en-tête avec
 // l'étape, « Passer à : … », Standby et Abandonner ; boutons à un appui ;
@@ -133,10 +134,7 @@ export default function FicheOperation({
 
   return (
     <div className="max-w-[1180px] mx-auto px-4 md:px-10 pt-8 pb-16">
-      <Link href="/operations" className="cs-crumb mb-4">
-        <ChevronLeftIcon size={14} strokeWidth={2} aria-hidden="true" />
-        Opérations
-      </Link>
+      <LienRetour href="/operations" libelle="Opérations" />
 
       {/* En-tête */}
       <div className="min-w-0">
