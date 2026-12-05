@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { PlusIcon } from 'lucide-react'
+import { ChevronDownIcon, PlusIcon, SlidersHorizontalIcon } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import CarteOperation from '@/components/operations/CarteOperation'
 import { Alerte, Puce, Selecteur } from '@/components/clients/champs'
@@ -44,6 +44,8 @@ export default function OperationsPage() {
   const [statut, setStatut] = useState<'en_cours' | 'standby' | null>(null)
   const [etape, setEtape] = useState<Etape | null>(null)
   const [compteur, setCompteur] = useState<{ type: 'annee' | 'ville' | 'charge'; valeur: string } | null>(null)
+  // Sur téléphone, les filtres secondaires se replient derrière un bouton
+  const [filtresOuverts, setFiltresOuverts] = useState(false)
 
   useEffect(() => {
     const supabase = createClient()
@@ -95,6 +97,7 @@ export default function OperationsPage() {
   const visibles = filtrer(parOnglet[onglet])
   const visiblesEtape = etape ? visibles.filter((o) => o.etape === etape) : visibles
   const filtresActifs = miennes || !!ville || !!charge || !!nature || !!statut || !!etape || !!compteur
+  const nbFiltresSecondaires = [ville, charge, nature, statut].filter(Boolean).length
 
   const effacerFiltres = () => {
     setMiennes(false); setVille(''); setCharge(''); setNature(null); setStatut(null); setEtape(null); setCompteur(null)
@@ -161,11 +164,24 @@ export default function OperationsPage() {
             <Filtre actif={onglet === 'abandonnees'} onClick={() => changerOnglet('abandonnees')} libelle="Abandonnées" nombre={parOnglet.abandonnees.length} />
           </div>
 
-          {/* Filtres */}
+          {/* Filtres : « Mes opérations » toujours visible, les autres repliés sur téléphone */}
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Affiner la liste">
             <Puce actif={miennes} onClick={() => setMiennes(!miennes)}>
               Mes opérations <Nombre n={parOnglet[onglet].filter(estMienne).length} />
             </Puce>
+            <button
+              type="button"
+              onClick={() => setFiltresOuverts(!filtresOuverts)}
+              aria-expanded={filtresOuverts}
+              aria-controls="operations-filtres"
+              className="cs-btn rounded-full px-3.5 md:hidden"
+            >
+              <SlidersHorizontalIcon size={15} strokeWidth={2} aria-hidden="true" />
+              Filtres{nbFiltresSecondaires > 0 ? ` (${nbFiltresSecondaires})` : ''}
+              <ChevronDownIcon size={15} strokeWidth={2} aria-hidden="true" className={`transition-transform ${filtresOuverts ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
+          <div id="operations-filtres" className={`${filtresOuverts ? 'flex' : 'hidden'} md:flex flex-wrap items-center gap-2`} role="group" aria-label="Autres filtres">
             {onglet === 'en_cours' && (['en_cours', 'standby'] as const).map((s) => (
               <Puce key={s} actif={statut === s} onClick={() => setStatut(statut === s ? null : s)}>
                 {LIBELLES_STATUT_OPERATION[s]} <Nombre n={parOnglet.en_cours.filter((o) => o.statut === s).length} />
@@ -204,7 +220,9 @@ export default function OperationsPage() {
       {/* En cours : colonnes par étape (≥ 1 280 px) */}
       {donnees && onglet === 'en_cours' && parOnglet.en_cours.length > 0 && (
         <>
-          <div className="mt-6 hidden xl:grid grid-cols-6 gap-3 items-start">
+          {/* Colonnes d'au moins 210 px : le tableau défile à l'horizontale quand l'écran est juste */}
+          <div className="mt-6 hidden xl:block overflow-x-auto pb-2">
+          <div className="grid grid-cols-[repeat(6,minmax(210px,1fr))] gap-3 items-start min-w-[1320px]">
             {ETAPES_EN_COURS.map((e) => {
               const colonne = visibles.filter((o) => o.etape === e)
               return (
@@ -223,6 +241,7 @@ export default function OperationsPage() {
                 </section>
               )
             })}
+          </div>
           </div>
 
           {/* Puces d'étapes puis liste (< 1 280 px) */}

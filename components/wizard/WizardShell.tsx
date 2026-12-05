@@ -26,6 +26,7 @@ import { listerVilles } from '@/lib/supabase/villes'
 export interface WizardState {
   // Bloc A
   nom_projet: string                   // vide → le nom du projet suit l'adresse du bien
+  client_id: string                    // client auquel la fiche est rattachée ('' = aucun ; v2, suivi allumé)
   adresse: string
   ville: string                        // nom de la ville (affichage, nom du projet)
   ville_id: string                     // ville du catalogue `villes` ('' = aucune)
@@ -86,6 +87,7 @@ export type WizardAction =
 
 const initialState: WizardState = {
   nom_projet: '',
+  client_id: '',
   adresse: '',
   ville: '',
   ville_id: '',

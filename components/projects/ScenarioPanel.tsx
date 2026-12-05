@@ -189,7 +189,7 @@ const SCENARIO_LABELS: Record<TypeScenario, string> = {
   lmnp_meuble: 'LMNP meublé', colocation: 'Colocation', courte_duree: 'Courte durée',
 }
 
-export default function ScenarioPanel({ project }: { project: any }) {
+export default function ScenarioPanel({ project, lectureSeule = false }: { project: any; lectureSeule?: boolean }) {
   const initScenario = (project.scenario_type ?? 'lmnp_meuble') as TypeScenario
 
   const [scenarioType, setScenarioType] = useState<TypeScenario>(initScenario)
@@ -226,7 +226,8 @@ export default function ScenarioPanel({ project }: { project: any }) {
     (p: PayloadScenario) => updateProjectScenario(project.id, p.loyerCible, p.scenarioType, p.extras),
     [project.id],
   )
-  const { statut, enregistrerMaintenant, telecharger } = useEnregistrementAuto(payload, enregistrer)
+  // Fiche d'un collègue en consultation : rien n'est enregistré, les champs sont désactivés
+  const { statut, enregistrerMaintenant, telecharger } = useEnregistrementAuto(lectureSeule ? null : payload, enregistrer)
   const refResultat = useRef<HTMLDivElement>(null)
 
   const setField = <K extends keyof ScenarioFields>(k: K, v: ScenarioFields[K]) =>
@@ -248,6 +249,7 @@ export default function ScenarioPanel({ project }: { project: any }) {
   // ─── Rendu ────────────────────────────────────────────────────────────────
 
   return (
+    <fieldset disabled={lectureSeule} className="m-0 min-w-0 border-0 p-0">
     <section className="space-y-5">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <h2 className="cs-h2">Simulation</h2>
@@ -370,6 +372,7 @@ export default function ScenarioPanel({ project }: { project: any }) {
         statut={statut}
       />
     </section>
+    </fieldset>
   )
 }
 

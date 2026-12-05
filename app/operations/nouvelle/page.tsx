@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import FormulaireNouvelleOperation, { type Prerempli } from '@/components/operations/FormulaireNouvelleOperation'
 import { Alerte } from '@/components/clients/champs'
@@ -27,7 +27,26 @@ interface Donnees {
   villes: Ville[]
 }
 
+/** Squelette pendant le chargement (aussi le repli du Suspense qu'exige useSearchParams). */
+function Squelette() {
+  return (
+    <div className="max-w-[880px] mx-auto px-4 md:px-10 py-8 space-y-4" aria-hidden="true">
+      {[56, 300, 160, 140].map((h, i) => (
+        <div key={i} className="rounded-xl animate-pulse" style={{ height: h, backgroundColor: 'var(--cs-stone)' }} />
+      ))}
+    </div>
+  )
+}
+
 export default function NouvelleOperationPage() {
+  return (
+    <Suspense fallback={<Squelette />}>
+      <NouvelleOperation />
+    </Suspense>
+  )
+}
+
+function NouvelleOperation() {
   const parametres = useSearchParams()
   const clientParam = parametres.get('client')
   const ficheParam = parametres.get('fiche')
@@ -71,13 +90,7 @@ export default function NouvelleOperationPage() {
     </div>
   )
 
-  if (!donnees) return (
-    <div className="max-w-[880px] mx-auto px-4 md:px-10 py-8 space-y-4" aria-hidden="true">
-      {[56, 300, 160, 140].map((h, i) => (
-        <div key={i} className="rounded-xl animate-pulse" style={{ height: h, backgroundColor: 'var(--cs-stone)' }} />
-      ))}
-    </div>
-  )
+  if (!donnees) return <Squelette />
 
   if (donnees.moi && !donnees.moi.actif) return (
     <div className="max-w-[880px] mx-auto px-4 md:px-10 py-16 text-center">

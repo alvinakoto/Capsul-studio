@@ -19,6 +19,7 @@ import FormulaireVille from '@/components/villes/FormulaireVille'
 import { hasVilleInfos, villeInfosToForm, type Ville, type VilleInfosForm } from '@/lib/data/villes'
 import { trouverVille } from '@/lib/supabase/villes'
 import { nomProjetAuto } from '@/lib/supabase/projects'
+import ChampClient from './ChampClient'
 import DpeSelect from './DpeSelect'
 import LotsImmeuble from './LotsImmeuble'
 import { nouvelImmeuble } from '@/lib/data/immeuble'
@@ -288,6 +289,8 @@ export default function BlocA({ state, setField, villes, erreurVilles, onVilleMa
               Optionnel : laissé vide, le projet prend l'adresse du bien. Modifiable à tout moment.
             </p>
           </div>
+
+          <ChampClient valeur={state.client_id} onChange={(id) => setField('client_id', id)} />
 
         </CardContent>
       </Card>

@@ -1,7 +1,8 @@
 'use client'
 
+import { Suspense } from 'react'
 import WizardShell from '@/components/wizard/WizardShell'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 
 export default function NouveauProjetPage() {
   const router = useRouter()
@@ -18,7 +19,16 @@ export default function NouveauProjetPage() {
           Renseignez les informations du bien. Les montants marqués « Estimation » apparaissent comme tels sur la fiche client.
         </p>
       </div>
-      <WizardShell />
+      {/* useSearchParams exige un Suspense sur une page rendue à la construction */}
+      <Suspense fallback={null}>
+        <Wizard />
+      </Suspense>
     </div>
   )
+}
+
+/** « Nouvelle fiche pour ce client » (v2) : ?client=<id> préremplit le champ Client du Bloc A. */
+function Wizard() {
+  const client = useSearchParams().get('client')
+  return <WizardShell initialData={client ? { client_id: client } : undefined} />
 }

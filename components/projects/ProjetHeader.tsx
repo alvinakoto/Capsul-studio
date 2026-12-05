@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import { updateProjectStatus, deleteProject, duplicateProject, updateProjectName, nomProjetAuto } from '@/lib/supabase/projects'
@@ -12,10 +13,28 @@ import { libelleTypeProjet } from '@/lib/data/immeuble'
 
 /** Explication d'une écriture refusée (droits, projet supprimé), sinon un message générique : le détail technique reste en console. */
 function messageEchec(err: unknown, defaut: string): string {
-  return err instanceof EcritureRefusee ? err.message : defaut
+  if (err instanceof EcritureRefusee) return err.message
+  // Fiche retenue par une opération (clé operations_fiche_du_client, vérifiée à la validation)
+  const message = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : ''
+  if (message.includes('operations_fiche_du_client')) {
+    return 'Cette fiche est retenue par une opération : elle ne peut pas être supprimée. Retirez-la d’abord de l’opération (bloc « Fiche retenue »).'
+  }
+  return defaut
 }
 
-export default function ProjetHeader({ project }: { project: any }) {
+/** « Fiche d'Eloïse », « Fiche de Quentin » (prénom : premier mot du nom affiché). */
+function ficheDe(nom: string): string {
+  const prenom = nom.trim().split(/\s+/)[0] || nom
+  return /^[aeiouyhàâäéèêëîïôöùûü]/i.test(prenom) ? `Fiche d’${prenom}` : `Fiche de ${prenom}`
+}
+
+export default function ProjetHeader({ project, consultation = null, client = null }: {
+  project: any
+  /** Fiche d'un collègue rattachée à un client : lecture, téléchargements et duplication seulement. */
+  consultation?: { proprietaire: string } | null
+  /** Client auquel la fiche est rattachée (v2). */
+  client?: { id: string; nom: string } | null
+}) {
   const router = useRouter()
   const [status, setStatus]           = useState<string>(project.status ?? 'draft')
   const [statusOpen, setStatusOpen]   = useState(false)
@@ -88,7 +107,12 @@ export default function ProjetHeader({ project }: { project: any }) {
       )
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
-      const newId = await duplicateProject(project.id, user.id)
+      const { id: newId, photosNonCopiees } = await duplicateProject(project.id, user.id)
+      if (photosNonCopiees > 0) {
+        window.alert(`${photosNonCopiees} photo${photosNonCopiees > 1 ? 's' : ''} non copiée${photosNonCopiees > 1 ? 's' : ''} : ajoutez-les depuis l’étape Photos de la copie.`)
+      } else if (photosNonCopiees < 0) {
+        window.alert('Les photos n’ont pas pu être copiées : ajoutez-les depuis l’étape Photos de la copie.')
+      }
       router.push(`/projets/${newId}/modifier`)
     } catch (err) {
       console.error(err)
@@ -142,7 +166,9 @@ export default function ProjetHeader({ project }: { project: any }) {
         <div className="min-w-0">
           <p className="cs-eyebrow">Projet</p>
 
-          {renaming ? (
+          {consultation ? (
+            <h1 className="cs-h1 mt-1.5 mb-2">{nom}</h1>
+          ) : renaming ? (
             <input
               autoFocus
               value={nomDraft}
@@ -170,6 +196,12 @@ export default function ProjetHeader({ project }: { project: any }) {
 
           <div className="flex items-center gap-2.5 flex-wrap text-[13px]" style={{ color: 'var(--cs-mist)' }}>
             {/* Statut */}
+            {consultation ? (
+              <span className="cs-pill" style={{ backgroundColor: cfg.bg, color: cfg.color }}>
+                <i style={{ backgroundColor: cfg.dot }} />
+                {cfg.label}
+              </span>
+            ) : (
             <div className="relative" ref={statusRef}>
               <button
                 onClick={() => setStatusOpen(o => !o)}
@@ -211,6 +243,14 @@ export default function ProjetHeader({ project }: { project: any }) {
               )}
             </div>
 
+            )}
+
+            {client && (
+              <Link href={`/clients/${client.id}`} className="font-semibold hover:underline" style={{ color: 'var(--cs-navy)' }}>
+                Client : {client.nom}
+              </Link>
+            )}
+
             {meta.map((m, i) => (
               <span key={i} className="flex items-center gap-2.5">
                 {i > 0 && <span className="w-[3px] h-[3px] rounded-full" style={{ backgroundColor: '#B9B4AA' }} />}
@@ -222,16 +262,19 @@ export default function ProjetHeader({ project }: { project: any }) {
 
         {/* Actions */}
         <div className="flex items-center gap-2 shrink-0">
+          {!consultation && (
           <button onClick={() => router.push(`/projets/${project.id}/modifier`)} className="cs-btn">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
             Modifier le projet
           </button>
+          )}
           <button onClick={handleDuplicate} disabled={duplicating} className="cs-btn">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/></svg>
             {duplicating ? 'Duplication…' : 'Dupliquer'}
           </button>
 
           {/* Menu « plus d'actions » : Supprimer, loin des actions courantes */}
+          {!consultation && (
           <div className="relative" ref={menuRef}>
             <button
               onClick={() => { setMenuOpen(o => !o); setDeleteConfirm(false) }}
@@ -257,7 +300,10 @@ export default function ProjetHeader({ project }: { project: any }) {
                 ) : (
                   <div className="px-3 py-2.5">
                     <p className="text-[13px] font-semibold" style={{ color: 'var(--cs-ink)' }}>Supprimer ce projet ?</p>
-                    <p className="cs-hint mt-0.5 mb-3">Les photos sont supprimées avec lui. Impossible d’annuler.</p>
+                    <p className="cs-hint mt-0.5 mb-3">
+                      {client ? `Cette fiche est liée au client ${client.nom} : elle disparaîtra de son dossier. ` : ''}
+                      Les photos sont supprimées avec lui. Impossible d’annuler.
+                    </p>
                     <div className="flex gap-2">
                       <button onClick={handleDelete} disabled={deleting} className="cs-btn flex-1 h-8" style={{ backgroundColor: 'var(--cs-neg)', borderColor: 'var(--cs-neg)', color: '#fff' }}>
                         {deleting ? 'Suppression…' : 'Supprimer'}
@@ -269,8 +315,15 @@ export default function ProjetHeader({ project }: { project: any }) {
               </div>
             )}
           </div>
+          )}
         </div>
       </div>
+
+      {consultation && (
+        <p className="mt-4 rounded-xl border px-4 py-3 text-[13px] font-semibold" style={{ backgroundColor: 'var(--cs-gold-wash)', borderColor: '#E9D9BC', color: 'var(--cs-gold-deep)' }} role="status">
+          {ficheDe(consultation.proprietaire)}, en consultation. Dupliquer pour la modifier.
+        </p>
+      )}
 
       {erreur && (
         <p className="mt-4 text-[12.5px] font-medium px-3 py-2 rounded-lg" style={{ color: 'var(--cs-neg)', backgroundColor: 'var(--cs-neg-wash)' }} role="alert">

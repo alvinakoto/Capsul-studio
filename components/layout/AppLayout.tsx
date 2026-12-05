@@ -6,6 +6,7 @@ import BarreNavigationMobile from './BarreNavigationMobile'
 import SuiviClavier from './SuiviClavier'
 import EcranAttente from './EcranAttente'
 import { UtilisateurProvider, useUtilisateur } from './utilisateur'
+import { SuiviProvider } from './suivi'
 
 const NO_SIDEBAR_PATHS = ['/login', '/inscription', '/mot-de-passe-oublie', '/reinitialiser-mot-de-passe']
 
@@ -22,9 +23,11 @@ export default function AppLayout({ children, suiviActif }: { children: React.Re
   if (!showSidebar) return <>{children}</>
 
   return (
-    <UtilisateurProvider>
-      <Application suiviActif={suiviActif}>{children}</Application>
-    </UtilisateurProvider>
+    <SuiviProvider actif={suiviActif}>
+      <UtilisateurProvider>
+        <Application suiviActif={suiviActif}>{children}</Application>
+      </UtilisateurProvider>
+    </SuiviProvider>
   )
 }
 

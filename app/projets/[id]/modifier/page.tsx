@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import { getProjectById, nomProjetAuto } from '@/lib/supabase/projects'
+import { chargerEquipe } from '@/lib/supabase/charge'
 import WizardShell from '@/components/wizard/WizardShell'
 import type { WizardState } from '@/components/wizard/WizardShell'
 import { villeInfosToForm, type VilleInfos } from '@/lib/data/villes'
@@ -15,6 +16,7 @@ function projectToWizardState(p: any, infosCatalogue: VilleInfos | null): Partia
     // Nom laissé vide s'il n'a jamais été personnalisé, pour qu'il continue
     // de suivre l'adresse du bien tant que le chargé ne le renomme pas.
     nom_projet:         p.name && p.name !== nomProjetAuto(p.adresse, p.ville) ? p.name : '',
+    client_id:          p.client_id ?? '',
     adresse:            p.adresse ?? '',
     ville:              p.ville ?? '',
     ville_id:           p.ville_id ?? '',
@@ -85,6 +87,11 @@ export default function ModifierProjetPage() {
         if (!user) { router.push('/login'); return }
 
         const project = await getProjectById(id)
+        // Fiche d'un collègue rattachée à un client (v2) : elle se consulte, elle ne se modifie pas
+        if (project.charge_id !== user.id) {
+          const { moi } = await chargerEquipe(supabase)
+          if (!moi?.admin) { router.replace(`/projets/${id}`); return }
+        }
         const catalogue = !project.ville_infos && project.ville_id ? await trouverVille(project.ville_id) : null
         setInitialData(projectToWizardState(project, catalogue?.infos ?? null))
       } catch {

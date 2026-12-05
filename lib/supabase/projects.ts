@@ -69,6 +69,9 @@ export async function createProject(
       // Loyer cible saisi plus tard dans le simulateur (ScenarioPanel)
       ...(scenario && { scenario_type: scenario.scenarioType }),
 
+      // Client (v2, suivi allumé) : la fiche se lit depuis son dossier
+      client_id: state.client_id || null,
+
       // Infos bien
       adresse: state.adresse || null,
       ville: state.ville || null,
@@ -176,6 +179,7 @@ export async function updateProject(
       city: state.ville || '',
       prix_achat: state.prix_achat || 0,
 
+      client_id: state.client_id || null,
       adresse: state.adresse || null,
       ville: state.ville || null,
       ville_id: state.ville_id || null,
@@ -307,7 +311,12 @@ export async function updateProjectName(
   return name
 }
 
-export async function duplicateProject(projectId: string, userId: string): Promise<string> {
+/**
+ * Duplique une fiche, la sienne ou celle d'un collègue rattachée à un client
+ * (consultation) : la copie appartient à celui qui duplique, garde le client et
+ * les photos. Rend son identifiant et le nombre de photos non copiées.
+ */
+export async function duplicateProject(projectId: string, userId: string): Promise<{ id: string; photosNonCopiees: number }> {
   const supabase = getClient()
   const project = await getProjectById(projectId)
 
@@ -315,6 +324,7 @@ export async function duplicateProject(projectId: string, userId: string): Promi
     .from('projects')
     .insert({
       charge_id: userId,
+      client_id: project.client_id ?? null,
       name: `Copie — ${project.name}`,
       status: 'draft',
       city: project.city,
@@ -388,12 +398,14 @@ export async function duplicateProject(projectId: string, userId: string): Promi
 
   // Photos recopiées (demande Lucas et Jules). Le projet est déjà créé : une photo
   // qui ne passe pas ne bloque pas la duplication, elle peut être ajoutée à la main.
+  let photosNonCopiees = 0
   try {
-    await copierPhotosProjet(projectId, data.id)
+    photosNonCopiees = await copierPhotosProjet(projectId, data.id)
   } catch (err) {
     console.error('Photos non copiées à la duplication :', err)
+    photosNonCopiees = -1
   }
-  return data.id
+  return { id: data.id, photosNonCopiees }
 }
 
 /**
