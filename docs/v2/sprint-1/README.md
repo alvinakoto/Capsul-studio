@@ -256,6 +256,19 @@ Suivre `docs/v2/sprint-1/historique-migrations.md`, section 4 : par psql depuis 
 4. Passer un second compte admin, puis appliquer les quatre migrations dans l'ordre, avec les contrôles de 6.5 après chacune.
 5. Recette S1 (spécification, section 11) : une adresse gmail refusée par l'API avec le message en français ; un compte inactif sur l'écran d'attente ; les comptes gardent leurs fiches, R4 passe ; un couple à deux téléphones créé en moins d'une minute, un deuxième contact principal et un mail invalide refusés ; Quentin crée un client pour Eloïse ; « Kevin De Testeville » propose « Kévin de Testeville », et « Paul et Mathilde » propose « Mathilde et Paul » ; une écriture refusée affiche « Échec » ; `/clients` répond 404 drapeau éteint.
 
+**Recette des écrans, 5 décembre 2026.** Application construite sur la base de recette, `SUIVI_ACTIF` allumé, navigateur piloté par Playwright : 45 vérifications, toutes réussies.
+- Quentin crée « Kevin De Testeville » pour Eloïse : la fiche s'ouvre sur « Client créé » et Quentin la voit en lecture seule. Eloïse la modifie et sa note s'enregistre seule ; un autre chargé la lit sans pouvoir la modifier ; l'admin la modifie.
+- Doublons : « Kévin Detesteville » propose « Kevin De Testeville » (nom proche, puis même téléphone) ; « Paul et Mathilde Recette » propose « Mathilde et Paul Recette ».
+- Un couple à deux téléphones est créé, numéros enregistrés au format E.164.
+- Refus de la base, provoqués en modifiant la requête au passage : mail en double dans un client et deuxième contact principal (23505), mail et téléphone invalides (23514), origine « inconnue », chargé inexistant. Chaque fois, message en français, saisie conservée, aucun client à moitié créé. Partenaire en double refusé (23505) depuis l'écran lui-même.
+- Écriture refusée : la fiche confiée à Florian pendant qu'Eloïse écrit une note affiche « Échec », et la note n'est pas écrite.
+- Téléphone (375 px) : bouton « Créer le client » visible sans défiler, aucun défilement horizontal.
+- `/clients` répond 404 « Page introuvable » sur une preview construite drapeau éteint.
+- Corrigé pendant la recette : le choix du chargé proposait tous les comptes actifs, donc deux fois le même nom en production (le compte admin du back-office et le compte chargé d'Alvin) et le compte déco. Seuls les comptes actifs avec la fonction `charge` sont proposés (`peutEtreCharge()`) ; un compte sans cette fonction crée le client « Sans chargé » par défaut.
+- Pas couverts ici : l'adresse hors domaine refusée par l'API, R4, l'écran d'attente d'un compte inactif (pas encore écrit).
+
+**Previews de la branche `verdict-aligne-simulateur-66b5xd`** : trois variables Vercel limitées à cette branche (`NEXT_PUBLIC_SUPABASE_URL` et `NEXT_PUBLIC_SUPABASE_ANON_KEY` de la recette, `SUIVI_ACTIF=true`). La production et les autres previews gardent la base de production, drapeau éteint. Comptes de connexion sur la recette : `alvin.test` (admin), `alvin.charge.test`, `quentin.test` et `eloise.test` ; mots de passe transmis à Alvin hors du dépôt. Un compte créé par SQL doit avoir `instance_id` à `00000000-0000-0000-0000-000000000000`, des jetons à `''` (jamais NULL) et une identité `email`, sinon la connexion répond « Invalid login credentials ».
+
 ### 6.4 Production
 Hors des heures de travail. Prévenir l'équipe la veille, puis juste avant, par exemple : « Ce soir vers 21 h, Studio est mis à jour pendant quelques minutes. Si une page, un enregistrement, une connexion ou un envoi de photo échoue, recommencez : ça passera. »
 
