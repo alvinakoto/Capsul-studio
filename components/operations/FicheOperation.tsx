@@ -7,7 +7,7 @@ import ActionsRapides from './ActionsRapides'
 import FilActivite from './FilActivite'
 import { BlocBien, BlocDates, BlocFinancement, BlocLiens, BlocPrix, type Bareme } from './BlocsOperation'
 import { BlocEquipe, BlocFiche, BlocPartenaires } from './EquipeOperation'
-import { FeuilleAbandon, FeuilleEtape, FeuilleFinancement, FeuilleFinDossier } from './FeuillesOperation'
+import { FeuilleAbandon, FeuilleEtape, FeuilleFinancement, FeuilleFinDossier, FeuilleRattachement } from './FeuillesOperation'
 import { PastilleEtape, PastilleStatutOperation } from './PastilleEtape'
 import { Alerte, Section } from '@/components/clients/champs'
 import { useInscriptions } from '@/components/suivi/blocs'
@@ -16,7 +16,7 @@ import { LIBELLES_ETAPE, LIBELLES_MOTIF_ABANDON, etapeSuivante, type Etape } fro
 import { libelleTypeBien } from '@/lib/data/typesBien'
 import type { Ville } from '@/lib/data/villes'
 import type { Compte } from '@/lib/supabase/charge'
-import { modifierClient, type Client } from '@/lib/supabase/clients'
+import { listerNomsClients, modifierClient, type Client } from '@/lib/supabase/clients'
 import type { Partenaire } from '@/lib/supabase/partenaires'
 import {
   abandonner, ajouterIntervenant, ajouterPartenaireOperation, changerEtape, chargerOperation, financementObtenu,
@@ -48,7 +48,7 @@ interface Props {
   creee: boolean
 }
 
-type FeuilleOuverte = 'etape' | 'financement' | 'abandon' | 'fin' | null
+type FeuilleOuverte = 'etape' | 'financement' | 'abandon' | 'fin' | 'rattacher' | null
 
 export default function FicheOperation({
   initiale, client: clientInitial, moi, comptes, villes, partenaires, intervientSurLeClient, fichesClient, filInitial, bareme, creee,
@@ -63,6 +63,7 @@ export default function FicheOperation({
   const [feuille, setFeuille] = useState<FeuilleOuverte>(null)
   const [cible, setCible] = useState<Etape | null>(null)
   const [ongletMobile, setOngletMobile] = useState<'infos' | 'fil'>('infos')
+  const [clientsRattachement, setClientsRattachement] = useState<{ id: string; nom: string }[] | null>(null)
   const { inscrire, toutEnregistrer } = useInscriptions()
 
   const moiIntervenant = !!moi && intervenants.some((i) => i.userId === moi.id)
@@ -203,6 +204,17 @@ export default function FicheOperation({
               Revenir à une étape
             </button>
           )}
+          {moi?.admin && (
+            <button
+              type="button" className="cs-btn"
+              onClick={() => {
+                setFeuille('rattacher')
+                if (!clientsRattachement) listerNomsClients().then(setClientsRattachement).catch((err) => setErreur(messageErreurOperation(err)))
+              }}
+            >
+              Rattacher à un autre client
+            </button>
+          )}
         </div>
       )}
 
@@ -309,6 +321,20 @@ export default function FicheOperation({
         onValider={async (motif) => {
           const ok = await agir(() => abandonner(operation.id, motif))
           if (ok) setFeuille(null)
+          return ok
+        }}
+      />
+      <FeuilleRattachement
+        key={`rattacher-${version}`}
+        ouverte={feuille === 'rattacher'} onOuverte={(o) => setFeuille(o ? 'rattacher' : null)}
+        clients={clientsRattachement} clientActuel={client.id} ficheRetenue={!!operation.ficheId}
+        onValider={async (clientId) => {
+          const ok = await agir(async () => {
+            if (operation.ficheId) await modifierOperation(operation.id, { fiche_id: null })
+            await modifierOperation(operation.id, { client_id: clientId })
+          })
+          // Client, fiches et droits changent avec lui : la page se relit entièrement
+          if (ok) window.location.assign(`/operations/${operation.id}`)
           return ok
         }}
       />

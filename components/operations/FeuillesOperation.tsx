@@ -263,3 +263,47 @@ export function FeuilleFinDossier({ ouverte, onOuverte, nomClient, onChoisir }: 
     </Feuille>
   )
 }
+
+// ─── Rattachement à un autre client (admins) ──────────────────────────────────
+
+/**
+ * Corrige le client d'une opération (admins seulement, la base le vérifie) : son
+ * fil, ses tâches, ses documents et ses mails suivent (clés composites en
+ * cascade). La fiche retenue, propre à l'ancien client, n'est plus retenue.
+ */
+export function FeuilleRattachement({ ouverte, onOuverte, clients, clientActuel, ficheRetenue, onValider }: {
+  ouverte: boolean
+  onOuverte: (o: boolean) => void
+  clients: { id: string; nom: string }[] | null
+  clientActuel: string
+  ficheRetenue: boolean
+  onValider: (clientId: string) => Promise<boolean>
+}) {
+  const [cible, setCible] = useState('')
+  return (
+    <Feuille open={ouverte} onOpenChange={onOuverte}>
+      <FeuilleContenu
+        titre="Rattacher à un autre client"
+        description="Réservé aux admins. Le fil, les tâches, les documents et les mails de l’opération suivent."
+        pied={(
+          <>
+            <FeuilleFermer className="cs-btn cs-btn-lg px-5">Annuler</FeuilleFermer>
+            <BoutonEnvoi envoyer={() => onValider(cible)} desactive={!cible}>Rattacher</BoutonEnvoi>
+          </>
+        )}
+      >
+        <div className="space-y-4">
+          <Champ id="rattacher-client" label="Nouveau client" requis>
+            <select id="rattacher-client" value={cible} onChange={(e) => setCible(e.target.value)} className="cs-input" disabled={!clients}>
+              <option value="">{clients ? 'Choisir…' : 'Chargement des clients…'}</option>
+              {(clients ?? []).filter((c) => c.id !== clientActuel).map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
+            </select>
+          </Champ>
+          {ficheRetenue && (
+            <Alerte ton="attention">La fiche retenue appartient à l’ancien client : elle ne sera plus retenue. Retenez ensuite une fiche du nouveau client.</Alerte>
+          )}
+        </div>
+      </FeuilleContenu>
+    </Feuille>
+  )
+}
