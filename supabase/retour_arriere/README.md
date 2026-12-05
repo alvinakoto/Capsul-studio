@@ -682,3 +682,30 @@ Script d'essai hors du dépôt, comme ceux de la section 10 ; mêmes conditions 
 | Annulation, puis la migration appliquée de nouveau | passe ; les 11 fichiers de tests du banc ensuite : 530 tests, 0 échec |
 | `essai_sur_existant.sh` avec `v2_operations` (données comme en production) | 81 vérifications, 0 échec |
 | Branche de recette (Supabase, PostgreSQL 17.12), par `apply_migration` | passe sans faux refus ; plus aucun objet des opérations ; données intactes ; la migration réappliquée ensuite donne les mêmes empreintes que le banc (`docs/v2/sprint-2/README.md`, section 3) |
+
+## 12. Annulation de la date de compromis prévue (5 décembre 2026)
+
+| Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
+|---|---|---|---|
+| `*_v2_compromis_prevu.sql` | `annulation_compromis_prevu` | la colonne `operations.date_compromis_prevue` (vue Gantt, `docs/v2/vue-gantt/README.md`) | la première de toutes, avant `annulation_operations` |
+
+Mêmes étapes que les autres (sections 2 à 5 : accord d'Alvin, sauvegarde, application d'abord, `apply_migration` puis copie dans `supabase/migrations/` sous la version donnée par la production), et même renommage par `git mv` quand la migration prend sa version de production.
+
+- **Ce qui est perdu** : les dates de compromis prévues saisies. Refus tant qu'une opération en a une, forçable par `capsul.annulation_forcee` (section 4) après les avoir exportées (`select id, date_compromis_prevue from public.operations where date_compromis_prevue is not null`). Les lignes déjà écrites dans le fil gardent la clé `date_compromis_prevue` : l'écran affiche alors le nom de la colonne à la place de son libellé. Reviennent à l'état de `v2_operations` : la fonction `private.operations_apres` et la vue `operations_tableau` (recréée sans la colonne, mêmes droits).
+- **Application d'abord** : une version de l'application qui ne lit plus la colonne (`SUIVI_ACTIF` éteint et redéployé, ou le code d'avant la vue Gantt).
+- **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois ; si `annulation_operations` est déjà passée (vue ou fonction absentes : l'ordre n'est pas respecté) ; si un objet dépend de la colonne en dehors de la vue (index, index partiel ou sur expression, statistique étendue, contrainte, autre vue) ou de la vue elle-même (vue qui la lit, colonne ou fonction de son type de ligne) ; si une colonne stocke une ligne entière d'`operations` (type de ligne, tableau ou domaine) ; si une opération a une date de compromis prévue (forçable). Ce qu'elle ne voit pas : une fonction qui citerait la colonne dans son corps, un appel extérieur.
+- **Verrous** : `alter table` et `drop view` verrouillent un instant `operations` et la vue ; aucune policy, donc pas de verrouillage de supautils.
+- **Ordre** : `annulation_operations` passe même avec la colonne en place (elle ne la connaît pas : la colonne reste). Jouée ensuite, `annulation_compromis_prevu` refuse en nommant l'ordre : la colonne se retire alors par une migration corrective.
+
+### Essais sur le banc local, 5 décembre 2026
+
+Script d'essai hors du dépôt, mêmes conditions que la section 10 (`psql -1`, rôle `postgres`, bases dédiées supprimées ensuite). 22 vérifications, 0 échec.
+
+| Essai | Résultat |
+|---|---|
+| Objets inattendus créés juste avant l'annulation : index sur la colonne, index partiel, index sur expression, statistique étendue, contrainte, vue sur la colonne, vue d'un autre schéma sur `operations_tableau`, colonne du type de ligne de la vue, colonne du type de ligne d'`operations`, colonne tableau, colonne d'un domaine sur `operations`, fonction qui rend des lignes de la vue | 12 refus qui nomment l'objet ; schéma inchangé |
+| Une date de compromis prévue saisie | refus qui la compte |
+| Version forcée | passe, avec l'avis qui compte la date supprimée ; empreintes identiques à la même base sans la migration (492) ; opérations et fil intacts |
+| Jouée une seconde fois | refus « n'existe pas (migration jamais appliquée, ou déjà annulée) » |
+| Migration réappliquée ensuite | passe ; empreintes identiques à la première application |
+| `annulation_operations` d'abord, puis celle-ci | la première passe (la colonne reste), la seconde refuse en nommant l'ordre |

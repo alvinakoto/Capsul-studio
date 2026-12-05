@@ -218,14 +218,15 @@ export const LIBELLES_MODE_FINANCEMENT: Record<ModeFinancement, string> = {
 
 /** Dates d'une opération (colonnes date_*, sans date_cloture, posée par la base). */
 export const DATES_OPERATION = [
-  'date_offre_validee', 'date_compromis', 'date_limite_pret', 'date_accord_pret', 'date_acte_prevue', 'date_acte',
-  'date_debut_travaux', 'date_fin_travaux_prevue', 'date_fin_travaux', 'date_livraison_prevue', 'date_livraison',
+  'date_offre_validee', 'date_compromis_prevue', 'date_compromis', 'date_limite_pret', 'date_accord_pret', 'date_acte_prevue',
+  'date_acte', 'date_debut_travaux', 'date_fin_travaux_prevue', 'date_fin_travaux', 'date_livraison_prevue', 'date_livraison',
   'date_revente',
 ] as const
 export type DateOperation = (typeof DATES_OPERATION)[number]
 
 export const LIBELLES_DATE: Record<DateOperation, string> = {
   date_offre_validee: 'Offre validée',
+  date_compromis_prevue: 'Compromis prévu',
   date_compromis: 'Compromis',
   date_limite_pret: 'Limite d’obtention du prêt',
   date_accord_pret: 'Accord de prêt',
@@ -272,7 +273,7 @@ export interface Jalon {
 export function jalon(etape: Etape, nature: NatureOperation): Jalon {
   switch (etape) {
     case 'sous_offre': return { evenement: null, prevues: [] }
-    case 'offre_validee': return { evenement: 'date_offre_validee', prevues: [] }
+    case 'offre_validee': return { evenement: 'date_offre_validee', prevues: ['date_compromis_prevue'] }
     case 'compromis': return { evenement: 'date_compromis', prevues: ['date_limite_pret', 'date_acte_prevue'] }
     case 'acte_authentique': return { evenement: 'date_acte', prevues: ['date_debut_travaux'] }
     case 'travaux': return { evenement: 'date_debut_travaux', prevues: ['date_fin_travaux_prevue'] }

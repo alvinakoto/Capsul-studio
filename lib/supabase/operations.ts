@@ -96,6 +96,8 @@ export interface LigneTableau {
   chargeId: string | null
   dateOffreValidee: string | null
   dateCompromis: string | null
+  /** Compromis prévu, en Offre validée. */
+  dateCompromisPrevue: string | null
   dateLimitePret: string | null
   dateAccordPret: string | null
   dateActePrevue: string | null
@@ -278,6 +280,7 @@ interface LigneVueTableau {
   charge_id: string | null
   date_offre_validee: string | null
   date_compromis: string | null
+  date_compromis_prevue: string | null
   date_limite_pret: string | null
   date_accord_pret: string | null
   date_acte_prevue: string | null
@@ -312,6 +315,7 @@ export function ligneVersTableau(l: LigneVueTableau): LigneTableau {
     chargeId: l.charge_id,
     dateOffreValidee: l.date_offre_validee,
     dateCompromis: l.date_compromis,
+    dateCompromisPrevue: l.date_compromis_prevue ?? null,
     dateLimitePret: l.date_limite_pret,
     dateAccordPret: l.date_accord_pret,
     dateActePrevue: l.date_acte_prevue,
@@ -423,11 +427,11 @@ type DatesEcheance = Pick<
   LigneTableau,
   'etape' | 'statut' | 'dateLimitePret' | 'dateAccordPret' | 'dateActePrevue' | 'dateActe' | 'dateFinTravauxPrevue'
   | 'dateLivraisonPrevue' | 'prochaineEcheance'
->
+> & Partial<Pick<LigneTableau, 'dateCompromisPrevue'>>
 
 /**
  * Prochaine échéance du dossier : la plus proche des dates prévues encore
- * utiles à l'étape en cours (limite de prêt tant que le prêt n'est pas accordé,
+ * utiles à l'étape en cours (compromis prévu en Offre validée, limite de prêt tant que le prêt n'est pas accordé,
  * acte prévu jusqu'à l'acte, fin des travaux prévue pendant l'acte et les
  * travaux, livraison prévue pendant les travaux et la décoration), ou de la
  * prochaine tâche. Rien pour une opération terminée ou abandonnée.
@@ -436,6 +440,7 @@ export function prochaineEcheance(o: DatesEcheance, aujourdhui: string = aujourd
   if (o.statut === 'terminee' || o.statut === 'abandonnee') return null
   const rang = rangEtape(o.etape)
   const candidates: { libelle: string; date: string | null; pret?: boolean }[] = [
+    { libelle: 'Compromis', date: rang === rangEtape('offre_validee') ? o.dateCompromisPrevue ?? null : null },
     { libelle: 'Prêt', date: rang <= rangEtape('compromis') && !o.dateAccordPret ? o.dateLimitePret : null, pret: true },
     { libelle: 'Acte', date: rang <= rangEtape('compromis') && !o.dateActe ? o.dateActePrevue : null },
     {
@@ -558,6 +563,72 @@ export async function mesOperations(userId: string): Promise<Set<string>> {
   const { data, error } = await createClient().from('operation_membres').select('operation_id').eq('user_id', userId)
   if (error) throw error
   return new Set((data as { operation_id: string }[]).map((l) => l.operation_id))
+}
+
+// ─── Vue Gantt (docs/v2/vue-gantt) ────────────────────────────────────────────
+
+export interface LigneGantt {
+  operation: Operation
+  clientNom: string
+  /** Chargé du client : sert aux droits (peutModifierOperation). */
+  clientChargeId: string | null
+  villeNom: string | null
+}
+
+type LigneOperationGantt = LigneOperation & { clients: { nom: string; charge_id: string | null } | null; villes: { nom: string } | null }
+
+/**
+ * Opérations en cours et en standby, avec leur client et leur ville : toutes
+ * les dates (operations_tableau n'a ni le début, ni la fin des travaux, ni la
+ * livraison), sous la RLS habituelle.
+ */
+export async function listerOperationsGantt(): Promise<LigneGantt[]> {
+  const { data, error } = await createClient()
+    .from('operations')
+    .select(`${COLONNES_OPERATION}, clients!inner(nom, charge_id), villes(nom)`)
+    .in('statut', ['en_cours', 'standby'])
+  if (error) throw error
+  return (data as unknown as LigneOperationGantt[]).map((l) => ({
+    operation: ligneVersOperation(l),
+    clientNom: l.clients?.nom ?? '',
+    clientChargeId: l.clients?.charge_id ?? null,
+    villeNom: l.villes?.nom ?? l.ville_autre ?? null,
+  }))
+}
+
+/** Clients sur l'une des opérations desquels ce compte intervient : il peut modifier toutes leurs opérations (option 2). */
+export async function clientsOuJInterviens(userId: string): Promise<Set<string>> {
+  const { data, error } = await createClient().from('operation_membres').select('operations!inner(client_id)').eq('user_id', userId)
+  if (error) throw error
+  return new Set((data as unknown as { operations: { client_id: string } | null }[]).map((l) => l.operations?.client_id).filter((c): c is string => !!c))
+}
+
+/**
+ * Lignes « modification » du fil de ces opérations, de la plus ancienne à la
+ * plus récente : la référence initiale du Gantt (première date prévue) s'en
+ * déduit (referencesInitiales, lib/data/gantt.ts). Par paquets de 100
+ * opérations et pages de 1 000 lignes.
+ */
+export async function modificationsDesOperations(operationIds: string[]): Promise<{ operationId: string; donnees: Record<string, unknown> }[]> {
+  const lignes: { operationId: string; donnees: Record<string, unknown> }[] = []
+  for (let i = 0; i < operationIds.length; i += 100) {
+    const paquet = operationIds.slice(i, i + 100)
+    for (let page = 0; ; page++) {
+      const { data, error } = await createClient()
+        .from('activites')
+        .select('operation_id, donnees')
+        .eq('evenement', 'modification')
+        .in('operation_id', paquet)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(page * 1000, page * 1000 + 999)
+      if (error) throw error
+      const rangs = data as { operation_id: string; donnees: Record<string, unknown> | null }[]
+      lignes.push(...rangs.map((l) => ({ operationId: l.operation_id, donnees: l.donnees ?? {} })))
+      if (rangs.length < 1000) break
+    }
+  }
+  return lignes
 }
 
 /** Vrai si ce compte intervient sur l'une des opérations du client (il peut alors modifier le client et ses opérations). */

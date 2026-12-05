@@ -31,7 +31,7 @@ export interface TexteFil {
 /** Champs d'une ligne « modification », dans l'ordre du trigger c_operations_apres (test/operations.ts les compare). */
 export const CHAMPS_MODIFICATION = [
   'client_id', 'fiche_id', 'adresse', 'ville_id', 'ville_autre', 'type_bien', 'nature', 'exploitations', 'projet_supp',
-  'financement_mode', 'date_offre_validee', 'date_compromis', 'date_limite_pret', 'date_accord_pret', 'date_acte_prevue',
+  'financement_mode', 'date_offre_validee', 'date_compromis_prevue', 'date_compromis', 'date_limite_pret', 'date_accord_pret', 'date_acte_prevue',
   'date_acte', 'date_debut_travaux', 'date_fin_travaux_prevue', 'date_fin_travaux', 'date_livraison_prevue', 'date_livraison',
   'date_revente', 'prix_affiche', 'prix_achat', 'budget_travaux', 'budget_decoration', 'honoraires_achat_factures',
   'honoraires_travaux_factures', 'retro_commission_travaux', 'commission_courtier', 'montant_pret', 'prix_revente',

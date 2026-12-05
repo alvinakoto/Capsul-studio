@@ -318,6 +318,7 @@ create table public.operations (
   date_acte_prevue date, date_acte date, date_debut_travaux date, date_fin_travaux_prevue date,
   date_fin_travaux date, date_livraison_prevue date, date_livraison date, date_revente date,
   date_cloture date,                                    -- posée par trigger ; vide pour l'historique repris
+  -- date_compromis_prevue date : ajoutée le 5 décembre 2026 (migration v2_compromis_prevu, vue Gantt, docs/v2/vue-gantt)
   prix_affiche numeric(12,2), prix_achat numeric(12,2), -- prix_achat : prix obtenu, celui de l'acte
   budget_travaux numeric(12,2), budget_decoration numeric(12,2),
   honoraires_achat_factures numeric(12,2), honoraires_travaux_factures numeric(12,2),  -- null = inconnu, 0 = rien facturé
@@ -804,7 +805,7 @@ L'ordre des étapes est fixe. Il est défini une fois dans `ETAPES` (`lib/data/s
 
 ### Jalons : la feuille de changement d'étape
 Le bouton « Passer à : Compromis » ouvre une feuille en bas d'écran. La date de l'événement est obligatoire, préremplie à aujourd'hui. Les dates prévues sont facultatives, mais proposées.
-- Offre validée : date de l'offre validée.
+- Offre validée : date de l'offre validée, compromis prévu (ajouté le 5 décembre 2026 pour la vue Gantt).
 - Compromis : date du compromis, limite d'obtention du prêt (ou « Achat comptant »), acte prévu.
 - Acte authentique : date de l'acte, début des travaux si connu.
 - Travaux : début des travaux, fin prévue.
@@ -1376,6 +1377,7 @@ Sources : [tarifs Supabase](https://supabase.com/pricing), [facturation des bran
    - Cartes par étape, en colonnes à partir de 1 280 px, en puces d'étapes avec compteurs puis liste en dessous sur téléphone. Pas de glisser-déposer : l'étape change par sa feuille.
    - Carte : adresse, ville, client, initiales du référent, prochaine échéance (« Prêt dans 9 j »), tâches ouvertes et en retard, « Dernière activité il y a N j », badges Standby et Projet supp. Les données arrivent en une requête, par la vue `operations_tableau`.
    - Filtres : mes opérations ou toutes, ville, chargé, nature, statut.
+   - Vue Gantt (ajoutée le 5 décembre 2026, `docs/v2/vue-gantt/README.md`) : à partir de 1 024 px, bascule Colonnes | Gantt sur l'onglet En cours. Une ligne par opération, une barre découpée par étape, regroupement et échelle au choix, glisser des dates prévues avec propagation des retards, charge par référent.
    - Onglet Terminées : compteurs par année, par ville et par chargé. L'année est celle de l'acte, sinon de l'offre validée, sinon de la création. Pour les opérations reprises de Notion, le chargé compté est le premier nom de « Personne assignées », ancien collaborateur compris (`charge_historique`).
 3. **Opération** (`/operations/[id]`) :
    - En-tête : adresse, client, étape, bouton « Passer à : … », actions Standby et Abandonner. Boutons à un appui : groupe WhatsApp, Canva, 3D, Appeler, Écrire, Fiche liée.

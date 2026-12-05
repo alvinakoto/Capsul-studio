@@ -1,10 +1,12 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { ChevronDownIcon, PlusIcon, SlidersHorizontalIcon } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import CarteOperation from '@/components/operations/CarteOperation'
+import VueGantt from '@/components/operations/gantt/VueGantt'
 import { Alerte, Puce, Selecteur } from '@/components/clients/champs'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
@@ -18,6 +20,9 @@ import {
 // d'étapes avec compteurs puis liste en dessous. Pas de glisser-déposer :
 // l'étape change par sa feuille, sur l'opération. Onglet Terminées : compteurs
 // par année, ville et chargé.
+// Vue Gantt (docs/v2/vue-gantt) : à partir de 1 024 px, sur l'onglet En cours,
+// choisie par la bascule Colonnes | Gantt et gardée dans l'adresse (?vue=gantt).
+// Les filtres de la page s'y appliquent.
 
 type Onglet = 'en_cours' | 'terminees' | 'abandonnees'
 const ETAPES_EN_COURS = ETAPES.filter((e) => e !== 'terminee')
@@ -33,7 +38,35 @@ interface Donnees {
 /** Année comptée d'une opération terminée : celle de l'acte, sinon de l'offre validée, sinon de la création. */
 const annee = (o: LigneTableau) => (o.dateActe ?? o.dateOffreValidee ?? o.creeLe).slice(0, 4)
 
+/** Écran d'au moins 1 024 px (barre latérale) : seul cas où le Gantt est proposé, et monté. */
+const ECRAN_LARGE = '(min-width: 64rem)'
+function useEcranLarge(): boolean {
+  return useSyncExternalStore(
+    (rappel) => {
+      const m = window.matchMedia(ECRAN_LARGE)
+      m.addEventListener('change', rappel)
+      return () => m.removeEventListener('change', rappel)
+    },
+    () => window.matchMedia(ECRAN_LARGE).matches,
+    () => false,
+  )
+}
+
+// useSearchParams dans une page construite d'avance : un Suspense autour (Next.js 16)
 export default function OperationsPage() {
+  return (
+    <Suspense fallback={null}>
+      <PageOperations />
+    </Suspense>
+  )
+}
+
+function PageOperations() {
+  const vue = useSearchParams().get('vue') === 'gantt' ? 'gantt' : 'colonnes'
+  const ecranLarge = useEcranLarge()
+  // API d'historique native (prise en charge par Next, useSearchParams suit) : après un chargement direct de
+  // « ?vue=gantt », router.replace remettait l'ancienne adresse (constaté en recette, Next 16.2)
+  const changerVue = (v: 'colonnes' | 'gantt') => window.history.replaceState(null, '', `?vue=${v}`)
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [onglet, setOnglet] = useState<Onglet>('en_cours')
@@ -95,6 +128,9 @@ export default function OperationsPage() {
       || (compteur.type === 'charge' && chargeCompte(o) === compteur.valeur)))
 
   const visibles = filtrer(parOnglet[onglet])
+  // Opérations retenues par les filtres, passées au Gantt en une chaîne (valeur simple, stable d'un affichage à l'autre)
+  const idsVisibles = visibles.map((o) => o.id).join(',')
+  const gantt = vue === 'gantt' && onglet === 'en_cours' && ecranLarge
   const visiblesEtape = etape ? visibles.filter((o) => o.etape === etape) : visibles
   const filtresActifs = miennes || !!ville || !!charge || !!nature || !!statut || !!etape || !!compteur
   const nbFiltresSecondaires = [ville, charge, nature, statut].filter(Boolean).length
@@ -157,11 +193,19 @@ export default function OperationsPage() {
 
       {donnees && operations.length > 0 && (
         <div className="mt-7 space-y-3">
-          {/* Onglets */}
-          <div className="flex flex-wrap gap-0.5 p-1 rounded-[11px] bg-white w-fit max-w-full" style={{ border: '1px solid var(--cs-line)' }} role="group" aria-label="Opérations affichées">
-            <Filtre actif={onglet === 'en_cours'} onClick={() => changerOnglet('en_cours')} libelle="En cours" nombre={parOnglet.en_cours.length} />
-            <Filtre actif={onglet === 'terminees'} onClick={() => changerOnglet('terminees')} libelle="Terminées" nombre={parOnglet.terminees.length} />
-            <Filtre actif={onglet === 'abandonnees'} onClick={() => changerOnglet('abandonnees')} libelle="Abandonnées" nombre={parOnglet.abandonnees.length} />
+          {/* Onglets, et la bascule Colonnes | Gantt (ordinateur, onglet En cours) */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-0.5 p-1 rounded-[11px] bg-white w-fit max-w-full" style={{ border: '1px solid var(--cs-line)' }} role="group" aria-label="Opérations affichées">
+              <Filtre actif={onglet === 'en_cours'} onClick={() => changerOnglet('en_cours')} libelle="En cours" nombre={parOnglet.en_cours.length} />
+              <Filtre actif={onglet === 'terminees'} onClick={() => changerOnglet('terminees')} libelle="Terminées" nombre={parOnglet.terminees.length} />
+              <Filtre actif={onglet === 'abandonnees'} onClick={() => changerOnglet('abandonnees')} libelle="Abandonnées" nombre={parOnglet.abandonnees.length} />
+            </div>
+            {onglet === 'en_cours' && (
+              <div className="hidden lg:flex gap-0.5 p-1 rounded-[11px] bg-white" style={{ border: '1px solid var(--cs-line)' }} role="group" aria-label="Vue">
+                <Filtre actif={vue === 'colonnes'} onClick={() => changerVue('colonnes')} libelle="Colonnes" />
+                <Filtre actif={vue === 'gantt'} onClick={() => changerVue('gantt')} libelle="Gantt" />
+              </div>
+            )}
           </div>
 
           {/* Filtres : « Mes opérations » toujours visible, les autres repliés sur téléphone */}
@@ -217,9 +261,14 @@ export default function OperationsPage() {
         </div>
       )}
 
+      {/* Gantt (≥ 1 024 px), à la place des colonnes et de la liste ; jamais monté sur un petit écran */}
+      {donnees && gantt && parOnglet.en_cours.length > 0 && (
+        <VueGantt idsVisibles={idsVisibles} comptes={comptes} moi={moi} />
+      )}
+
       {/* En cours : colonnes par étape (≥ 1 280 px) */}
       {donnees && onglet === 'en_cours' && parOnglet.en_cours.length > 0 && (
-        <>
+        <div className={gantt ? 'lg:hidden' : undefined}>
           {/* Colonnes d'au moins 210 px : le tableau défile à l'horizontale quand l'écran est juste */}
           <div className="mt-6 hidden xl:block overflow-x-auto pb-2">
           <div className="grid grid-cols-[repeat(6,minmax(210px,1fr))] gap-3 items-start min-w-[1320px]">
@@ -258,7 +307,7 @@ export default function OperationsPage() {
             </div>
             <ListeCartes operations={visiblesEtape} comptes={comptes} avecEtape />
           </div>
-        </>
+        </div>
       )}
 
       {/* Terminées : compteurs par année, ville et chargé */}
@@ -306,7 +355,7 @@ export default function OperationsPage() {
       )}
 
       {donnees && parOnglet[onglet].length > 0 && visiblesEtape.length === 0 && filtresActifs && (
-        <div className="py-16 text-center">
+        <div className={`py-16 text-center${gantt ? ' lg:hidden' : ''}`}>
           <p className="cs-h3">Aucune opération ne correspond</p>
           <p className="cs-sub mt-1 mb-4">Changez de filtre, ou effacez-les.</p>
           <button type="button" onClick={effacerFiltres} className="cs-btn">Effacer les filtres</button>
@@ -329,7 +378,7 @@ function Nombre({ n }: { n: number }) {
   return <span className="text-[11px] font-bold tabular-nums opacity-70">{n}</span>
 }
 
-function Filtre({ actif, onClick, libelle, nombre }: { actif: boolean; onClick: () => void; libelle: string; nombre: number }) {
+function Filtre({ actif, onClick, libelle, nombre }: { actif: boolean; onClick: () => void; libelle: string; nombre?: number }) {
   return (
     <button
       type="button"
@@ -339,7 +388,7 @@ function Filtre({ actif, onClick, libelle, nombre }: { actif: boolean; onClick: 
       style={{ backgroundColor: actif ? 'var(--cs-navy)' : 'transparent', color: actif ? '#fff' : 'var(--cs-mist)' }}
     >
       {libelle}
-      <span className="text-[11px] font-bold opacity-60 tabular-nums">{nombre}</span>
+      {nombre !== undefined && <span className="text-[11px] font-bold opacity-60 tabular-nums">{nombre}</span>}
     </button>
   )
 }

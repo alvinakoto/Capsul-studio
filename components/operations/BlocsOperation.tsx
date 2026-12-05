@@ -144,7 +144,7 @@ export function BlocBien({ operation, lectureSeule, inscrire, onEnregistre, vill
 // ─── Dates ────────────────────────────────────────────────────────────────────
 
 const GROUPES_DATES: { titre: string; dates: DateOperation[] }[] = [
-  { titre: 'Offre et compromis', dates: ['date_offre_validee', 'date_compromis', 'date_limite_pret', 'date_accord_pret'] },
+  { titre: 'Offre et compromis', dates: ['date_offre_validee', 'date_compromis_prevue', 'date_compromis', 'date_limite_pret', 'date_accord_pret'] },
   { titre: 'Acte', dates: ['date_acte_prevue', 'date_acte'] },
   { titre: 'Travaux et livraison', dates: ['date_debut_travaux', 'date_fin_travaux_prevue', 'date_fin_travaux', 'date_livraison_prevue', 'date_livraison'] },
   { titre: 'Revente', dates: ['date_revente'] },

@@ -53,7 +53,12 @@ function codes(texte: string, colonne: string): string[] {
 }
 
 const squelette = migration('_v2_squelette.sql')
-const migrationOperations = migration('_v2_operations.sql')
+// Définition en vigueur du trigger du fil : la dernière migration qui le remplace
+const derniereDefinitionTrigger = readdirSync(DOSSIER).filter((f) => /^\d+_.*\.sql$/.test(f)).sort()
+  .map((f) => readFileSync(join(DOSSIER, f), 'utf8')).filter((t) => t.includes('function private.operations_apres()')).pop() ?? ''
+// Colonnes date ajoutées à operations après le squelette (alter table ... add column ... date)
+const datesAjoutees = readdirSync(DOSSIER).filter((f) => /^\d+_.*\.sql$/.test(f)).sort()
+  .flatMap((f) => [...readFileSync(join(DOSSIER, f), 'utf8').matchAll(/alter table public\.operations add column ([a-z_0-9]+) date;/g)].map((m) => m[1]))
 const operations = table(squelette, 'public.operations')
 const membres = table(squelette, 'public.operation_membres')
 const partenaires = table(squelette, 'public.operation_partenaires')
@@ -74,14 +79,15 @@ verifier('Rôles des partenaires : contrainte operation_partenaires.role', [...R
 verifier('Libellés des rôles des partenaires', Object.keys(LIBELLES_ROLE_PARTENAIRE), [...ROLES_PARTENAIRE_OPERATION])
 
 const colonnes = [...operations.matchAll(/^\s+([a-z_0-9]+) (date|numeric\(12,2\))/gm)]
-verifier('Dates : colonnes date de operations, dans l’ordre (sans date_cloture)',
-  [...DATES_OPERATION], colonnes.filter((c) => c[2] === 'date' && c[1] !== 'date_cloture').map((c) => c[1]))
+verifier('Dates : colonnes date de operations, squelette et migrations suivantes (sans date_cloture)',
+  [...DATES_OPERATION].sort(), [...colonnes.filter((c) => c[2] === 'date' && c[1] !== 'date_cloture').map((c) => c[1]), ...datesAjoutees].sort())
+verifier('Dates ajoutées après le squelette', datesAjoutees, ['date_compromis_prevue'])
 verifier('Montants : colonnes numeric(12,2) de operations, dans l’ordre', [...MONTANTS_OPERATION],
   colonnes.filter((c) => c[2] !== 'date').map((c) => c[1]))
 verifier('Libellés des dates', Object.keys(LIBELLES_DATE), [...DATES_OPERATION])
 verifier('Libellés des montants', Object.keys(LIBELLES_MONTANT), [...MONTANTS_OPERATION])
 
-const tableauTrigger = migrationOperations.match(/where n\.key = any \(array\[([\s\S]*?)\]\)/)
+const tableauTrigger = derniereDefinitionTrigger.match(/where n\.key = any \(array\[([\s\S]*?)\]\)/)
 verifier('Champs d’une ligne « modification » : ceux du trigger, dans l’ordre', [...CHAMPS_MODIFICATION],
   tableauTrigger ? valeurs(tableauTrigger[1]) : null)
 
@@ -95,7 +101,7 @@ verifier('Tous les événements de la base ont un texte',
 
 verifier('Jalon de Compromis', jalon('compromis', 'locatif'),
   { evenement: 'date_compromis', prevues: ['date_limite_pret', 'date_acte_prevue'] })
-verifier('Jalon d’Offre validée', jalon('offre_validee', 'locatif'), { evenement: 'date_offre_validee', prevues: [] })
+verifier('Jalon d’Offre validée', jalon('offre_validee', 'locatif'), { evenement: 'date_offre_validee', prevues: ['date_compromis_prevue'] })
 verifier('Jalon d’Acte', jalon('acte_authentique', 'rp'), { evenement: 'date_acte', prevues: ['date_debut_travaux'] })
 verifier('Jalon de Travaux', jalon('travaux', 'locatif'), { evenement: 'date_debut_travaux', prevues: ['date_fin_travaux_prevue'] })
 verifier('Jalon de Décoration', jalon('decoration', 'locatif'), { evenement: 'date_fin_travaux', prevues: ['date_livraison_prevue'] })
@@ -134,6 +140,11 @@ verifier('Décoration : livraison prévue',
   prochaineEcheance({ ...base, etape: 'decoration', dateFinTravauxPrevue: '2026-12-08', dateLivraisonPrevue: '2027-01-10' }, AUJ)?.libelle, 'Livraison')
 verifier('Une tâche plus proche passe devant',
   prochaineEcheance({ ...base, dateLimitePret: '2026-12-20', prochaineEcheance: '2026-12-07' }, AUJ)?.libelle, 'Tâche')
+verifier('Offre validée : compromis prévu', texteEcheance(prochaineEcheance({ ...base, etape: 'offre_validee', dateCompromisPrevue: '2026-12-11' }, AUJ)!),
+  'Compromis dans 6 j')
+verifier('Compromis prévu dépassé : en rouge', prochaineEcheance({ ...base, etape: 'offre_validee', dateCompromisPrevue: '2026-12-01' }, AUJ)?.alerte, true)
+verifier('Après le compromis, le compromis prévu ne compte plus',
+  prochaineEcheance({ ...base, dateCompromisPrevue: '2026-12-06', dateActePrevue: '2027-02-01' }, AUJ)?.libelle, 'Acte')
 verifier('Opération terminée : aucune échéance', prochaineEcheance({ ...base, statut: 'terminee', dateLimitePret: '2026-12-10' }, AUJ), null)
 verifier('Standby : l’échéance reste visible', prochaineEcheance({ ...base, statut: 'standby', dateLimitePret: '2026-12-10' }, AUJ)?.libelle, 'Prêt')
 verifier('Dernière activité aujourd’hui', texteDerniereActivite('2026-12-05T08:00:00Z', AUJ), 'Dernière activité aujourd’hui')
