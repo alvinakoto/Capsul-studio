@@ -5,10 +5,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Alerte } from '@/components/clients/champs'
 import type { Compte } from '@/lib/supabase/charge'
 import {
-  clientsOuJInterviens, initiales, listerOperationsGantt, messageErreurOperation, modificationsDesOperations, modifierOperation,
+  changerEtape, chargerOperation, clientsOuJInterviens, initiales, listerOperationsGantt, messageErreurOperation, modificationsDesOperations, modifierOperation,
   peutModifierOperation, type LigneGantt as Ligne,
 } from '@/lib/supabase/operations'
 import { LIBELLES_ETAPE, rangEtape, type Etape } from '@/lib/data/suivi'
+import type { ColonnesOperation } from '@/lib/supabase/operations'
 import { aujourdhuiParis } from '@/lib/utils/dates'
 import {
   CHAINE, ECHELLES, LIBELLES_ECHELLE, LIBELLES_PRISE, NIVEAUX, SEUIL_CHARGE_REFERENT, bornes, charge, decaler, ecart, etendue, fenetre,
@@ -16,6 +17,8 @@ import {
   type CleGantt, type Decalage, type Echelle, type Jour, type OperationGantt, type Prise, type Reference,
 } from '@/lib/data/gantt'
 import { LigneGantt, operationGantt } from './LigneGantt'
+import { FeuilleEtape, FeuilleFinDossier } from '@/components/operations/FeuillesOperation'
+import { modifierClient } from '@/lib/supabase/clients'
 import PanneauGantt from './PanneauGantt'
 
 // Vue Gantt des opérations en cours (docs/v2/vue-gantt/README.md), sur
@@ -111,6 +114,9 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
   const [confirmation, setConfirmation] = useState<{ ligne: Ligne; prise: Prise; decalage: Decalage; origine: 'gantt' | 'panneau' } | null>(null)
   // Incrémenté quand une saisie du panneau est refusée ou annulée : ses champs reprennent la date enregistrée
   const [remise, setRemise] = useState(0)
+  // Feuille de changement d'étape ouverte depuis le panneau, puis question de fin du dernier dossier du client
+  const [feuilleEtape, setFeuilleEtape] = useState(false)
+  const [finDossier, setFinDossier] = useState<{ clientId: string; nom: string } | null>(null)
   const [message, setMessage] = useState<{ texte: string; annulable: boolean; erreur?: boolean } | null>(null)
   const [pile, setPile] = useState<{ id: string; avant: Valeurs }[]>([])
   const [annonce, setAnnonce] = useState('')
@@ -442,7 +448,7 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
   // ─── Panneau ──────────────────────────────────────────────────────────────
   // Échap ferme le panneau, où que soit le focus (le panneau est hors du conteneur du Gantt)
   const surEchapPanneau = useEffectEvent((e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || confirmation || glisse || brouillon) return
+    if (e.key !== 'Escape' || confirmation || glisse || brouillon || feuilleEtape || finDossier) return
     fermer()
   })
   const panneauOuvert = selection !== null
@@ -461,6 +467,42 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
     const d = decaler(o, cle, jourDe(iso) - v0, aujourdhui)
     if (cle === 'date_limite_pret') setBrouillon({ id: ligneSelectionnee.operation.id, prise: cle, decalage: d, source: 'panneau', delta: 0, fantome: fantomeDe(o, cle, aujourdhui) })
     proposer(ligneSelectionnee, cle, d, 'panneau')
+  }
+
+  /**
+   * Passer à l'étape suivante depuis le panneau : même feuille et même écriture que la fiche de l'opération
+   * (changerEtape). L'opération est relue ensuite : ses dates deviennent réelles, et elle sort du Gantt si elle
+   * est terminée (question « Le client cherche-t-il un autre bien ? » s'il n'a plus d'opération en cours).
+   */
+  const passerEtape = async (etape: Etape, complement: ColonnesOperation): Promise<boolean> => {
+    const l = ligneSelectionnee
+    if (!l) return false
+    try {
+      await changerEtape(l.operation.id, etape, complement)
+      const relue = await chargerOperation(l.operation.id)
+      const active = relue && (relue.operation.statut === 'en_cours' || relue.operation.statut === 'standby')
+      setDonnees((d) => d && ({
+        ...d,
+        lignes: active
+          ? d.lignes.map((x) => (x.operation.id === l.operation.id ? { ...x, operation: relue.operation } : x))
+          : d.lignes.filter((x) => x.operation.id !== l.operation.id),
+      }))
+      setFeuilleEtape(false)
+      const texte = `Étape : ${LIBELLES_ETAPE[etape]} · ${l.operation.adresse}`
+      setMessage({ texte, annulable: false })
+      setAnnonce(texte)
+      if (!active) {
+        setSelection(null)
+        const autres = lignes.some((x) => x.operation.id !== l.operation.id && x.operation.clientId === l.operation.clientId)
+        if (etape === 'terminee' && !autres) setFinDossier({ clientId: l.operation.clientId, nom: l.clientNom })
+      }
+      return true
+    } catch (err) {
+      const t = messageErreurOperation(err)
+      setMessage({ texte: t, annulable: false, erreur: true })
+      setAnnonce(t)
+      return false
+    }
   }
 
   // ─── Délégation des événements du conteneur ───────────────────────────────
@@ -763,9 +805,30 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
             onChanger={changerDepuisPanneau}
             onFermer={fermer}
             remise={remise}
+            onPasserEtape={() => setFeuilleEtape(true)}
           />
         </div>
       )}
+      {ligneSelectionnee && (
+        <FeuilleEtape
+          ouverte={feuilleEtape} onOuverte={setFeuilleEtape} operation={ligneSelectionnee.operation} cibleInitiale={null}
+          onValider={passerEtape}
+        />
+      )}
+      <FeuilleFinDossier
+        ouverte={!!finDossier} onOuverte={(o) => { if (!o) setFinDossier(null) }} nomClient={finDossier?.nom ?? ''}
+        onChoisir={async (statut) => {
+          if (!finDossier) return false
+          try {
+            await modifierClient(finDossier.clientId, { statut })
+            setFinDossier(null)
+            return true
+          } catch (err) {
+            setMessage({ texte: messageErreurOperation(err), annulable: false, erreur: true })
+            return false
+          }
+        }}
+      />
       {confirmation && (
         <Confirmation
           ligne={confirmation.ligne}

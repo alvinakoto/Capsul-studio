@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { XIcon } from 'lucide-react'
-import { LIBELLES_DATE, LIBELLES_ETAPE } from '@/lib/data/suivi'
+import { LIBELLES_DATE, LIBELLES_ETAPE, etapeSuivante } from '@/lib/data/suivi'
 import type { LigneGantt } from '@/lib/supabase/operations'
 import {
   CHAINE, LIBELLES_PRISE, bornes, chevauchements, ecart, echeancePret, estGlissable, jourCourt, jourDe, jourLong,
@@ -15,7 +15,7 @@ import { operationGantt } from './LigneGantt'
 // C'est l'alternative au glisser (WCAG 2.5.7) : même règle de propagation,
 // par un champ date pour chaque date prévue.
 
-export default function PanneauGantt({ ligne, peutModifier, aujourdhui, reference, referent, onChanger, onFermer, remise }: {
+export default function PanneauGantt({ ligne, peutModifier, aujourdhui, reference, referent, onChanger, onFermer, remise, onPasserEtape }: {
   ligne: LigneGantt
   peutModifier: boolean
   aujourdhui: Jour
@@ -25,6 +25,8 @@ export default function PanneauGantt({ ligne, peutModifier, aujourdhui, referenc
   onFermer: () => void
   /** Change quand une saisie est refusée ou annulée : les champs reprennent la date enregistrée. */
   remise: number
+  /** Ouvre la feuille de changement d'étape (celle de la fiche de l'opération). */
+  onPasserEtape: () => void
 }) {
   const fermer = useRef<HTMLButtonElement>(null)
   useEffect(() => { fermer.current?.focus() }, [ligne.operation.id])
@@ -135,7 +137,15 @@ export default function PanneauGantt({ ligne, peutModifier, aujourdhui, referenc
         </>
       )}
 
-      <Link href={`/operations/${op.id}`} className="cs-btn cs-btn-primary cs-btn-lg w-full mt-6">Ouvrir l’opération</Link>
+      {modifiable && etapeSuivante(op.etape) && (
+        <>
+          <button type="button" onClick={onPasserEtape} className="cs-btn cs-btn-gold cs-btn-lg w-full mt-6">
+            Passer à : {LIBELLES_ETAPE[etapeSuivante(op.etape)!]}
+          </button>
+          <p className="cs-hint mt-1.5">La date de l’étape devient réelle ; les dates prévues suivantes se saisissent dans la même feuille.</p>
+        </>
+      )}
+      <Link href={`/operations/${op.id}`} className={`cs-btn cs-btn-lg w-full ${modifiable && etapeSuivante(op.etape) ? 'mt-3' : 'cs-btn-primary mt-6'}`}>Ouvrir l’opération</Link>
     </aside>
   )
 }

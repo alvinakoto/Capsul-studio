@@ -175,6 +175,8 @@ Sources principales : centres d'aide et notes de version des outils cités (Micr
 - Importants : effets restés sur un conteneur recréé (liste filtrée vide puis non vide) ; acte prévu non décalé en Offre validée ; écritures non mises en file et annulation empilée trop tard (Ctrl+Z juste après un dépôt) ; jalons estimés comptés dans la charge ; focus perdu à la fermeture du panneau et après la confirmation ; pastille de chevauchement posée sur la poignée à glisser.
 - Mineurs : total des flèches au-delà d'une butée, estimation écrite à « 0 j », champ du panneau gardant une date refusée, aperçu clavier qui survivait au passage dans le panneau, défilement qui revenait à « Aujourd'hui » à chaque changement d'échelle, étape suivante recouvrant les hachures d'un retard, Sous offre compté dans la charge, focus caché sous la colonne figée (`scroll-padding`), clic sans effet sur certains éléments de la barre, compteur et cartes des Colonnes à rafraîchir, création lue en UTC et date du jour figée, mémo des lignes cassé, étape sautée sans date sans barre.
 
+**Ajout du 5 décembre 2026 (demande d'Alvin).** Bouton « Passer à : <étape suivante> » dans le panneau : il ouvre la même feuille de changement d'étape que la fiche de l'opération (`FeuilleEtape`, `changerEtape`), puis relit l'opération ; la date de l'étape devient réelle dans le Gantt, une opération terminée en sort, avec la question « Le client cherche-t-il un autre bien ? » s'il n'a plus d'opération en cours. Absent en lecture seule et en standby. Recette : 5 vérifications, 0 échec.
+
 **Reste.**
 - Seuil de charge à revoir à l'usage.
 - Reprise Notion : aucune colonne Notion ne porte un compromis prévu ; les opérations reprises auront des segments estimés tant qu'on ne complète pas leurs dates.
