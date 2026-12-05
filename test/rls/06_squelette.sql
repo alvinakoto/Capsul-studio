@@ -1,16 +1,20 @@
 -- 06. Squelette : les tables des opérations, des tâches, du fil, des documents, des notifications et des mails
 -- existent dès le sprint 1, RLS activée et sans policy, donc fermées à tous les comptes, admins compris, et sans
--- aucun droit pour anon. Leurs policies arrivent aux sprints 2 à 5 (tableau 2.9) : ces sprints adapteront ce
--- fichier, table par table.
+-- aucun droit pour anon. Leurs policies arrivent aux sprints 2 à 5 (tableau 2.9), table par table :
+--   - sprint 2 (v2_operations) : operations, operation_membres et operation_partenaires ouvertes en lecture et en
+--     écriture, activites en lecture seulement (commentaires au sprint 3). Leurs droits sont testés dans
+--     11_operations.sql ; ce fichier garde les autres tables fermées, et anon sans aucun droit sur toutes.
 -- Sources : spécification 2.3 à 2.5, conventions de la section 2 (« Ordre », « Chaque nouvelle table »), 2.9.
 -- Jeu de test : operation_eloise (client_eloise, référente eloise) et ses 2 intervenants existent déjà.
 begin;
 set local client_min_messages = warning;
-select plan(59);
+select plan(43);
 
 -- Une insertion plausible par table, jouée sous chaque compte (auth.uid() = le compte connecté)
-create temporary table insertions (rang int, t text, requete text) on commit drop;
-insert into insertions values
+-- lecture_ouverte, ecriture_ouverte : tables ouvertes par un sprint suivant (testées ailleurs pour les comptes)
+create temporary table insertions (rang int, t text, requete text, lecture_ouverte boolean default false,
+                                   ecriture_ouverte boolean default false) on commit drop;
+insert into insertions (rang, t, requete) values
   (1, 'operations',
       $$insert into public.operations (client_id, adresse, charge_id) values (tests.id('client_eloise'), '1 rue Fermée', auth.uid())$$),
   (2, 'operation_membres',
@@ -31,29 +35,28 @@ insert into insertions values
   (9, 'emails',
       $$insert into public.emails (client_id, utilisateur_id, expediteur, destinataires, objet, corps, cle_idempotence)
         values (tests.id('client_eloise'), auth.uid(), 'eloise.test@capsul-france.com', '{martin.exemple@example.com}', 'Objet', 'Corps', gen_random_uuid())$$);
+update insertions set lecture_ouverte = true, ecriture_ouverte = true where t in ('operations', 'operation_membres', 'operation_partenaires');
+update insertions set lecture_ouverte = true where t = 'activites';
 grant select on insertions to authenticated, anon;
 
--- 1. Un membre actif, référente de l'opération du jeu de test, ne lit rien et n'insère rien
+-- 1. Un membre actif, référente de l'opération du jeu de test, ne lit rien et n'insère rien dans les tables
+--    encore fermées
 select tests.se_connecter('eloise');
-select matches(tests.compter('select 1 from public.' || t), '^(0$|erreur 42501)', 'Eloïse ne lit rien dans ' || t || ' au sprint 1')
-  from insertions order by rang;
-select matches(tests.executer(requete), '^erreur 42501', 'Eloïse n''insère rien dans ' || t || ' au sprint 1')
-  from insertions order by rang;
-select matches(tests.executer($$update public.operations set adresse = '6 rue Modifiée' where id = tests.id('operation_eloise')$$),
-  '^(0$|erreur 42501)', 'Eloïse, référente, ne modifie pas son opération au sprint 1');
-select matches(tests.executer($$delete from public.operation_membres where operation_id = tests.id('operation_eloise') and user_id = tests.uid('enzo')$$),
-  '^(0$|erreur 42501)', 'Eloïse ne retire pas d''intervenant de son opération au sprint 1');
+select matches(tests.compter('select 1 from public.' || t), '^(0$|erreur 42501)', 'Eloïse ne lit rien dans ' || t || ' (encore fermée)')
+  from insertions where not lecture_ouverte order by rang;
+select matches(tests.executer(requete), '^erreur 42501', 'Eloïse n''insère rien dans ' || t || ' (encore fermée)')
+  from insertions where not ecriture_ouverte order by rang;
 
 -- 2. Un admin non plus
 select tests.se_connecter('alvin');
-select matches(tests.compter('select 1 from public.' || t), '^(0$|erreur 42501)', 'Alvin (admin) ne lit rien dans ' || t || ' au sprint 1')
-  from insertions order by rang;
-select matches(tests.executer(requete), '^erreur 42501', 'Alvin (admin) n''insère rien dans ' || t || ' au sprint 1')
-  from insertions order by rang;
+select matches(tests.compter('select 1 from public.' || t), '^(0$|erreur 42501)', 'Alvin (admin) ne lit rien dans ' || t || ' (encore fermée)')
+  from insertions where not lecture_ouverte order by rang;
+select matches(tests.executer(requete), '^erreur 42501', 'Alvin (admin) n''insère rien dans ' || t || ' (encore fermée)')
+  from insertions where not ecriture_ouverte order by rang;
 select matches(tests.executer($$delete from public.operations where id = tests.id('operation_eloise')$$), '^(0$|erreur 42501)',
   'Alvin (admin) ne supprime pas d''opération');
 select matches(tests.executer($$update public.operation_membres set role = 'suivi' where operation_id = tests.id('operation_eloise')$$),
-  '^(0$|erreur 42501)', 'Alvin (admin) ne modifie pas d''intervenant au sprint 1');
+  '^(0$|erreur 42501)', 'Alvin (admin) ne modifie pas le rôle d''un intervenant (posé par trigger ou à l''ajout)');
 
 -- 3. anon n'a aucun droit sur ces tables : permission refusée, pas seulement un résultat vide
 select tests.anonyme();

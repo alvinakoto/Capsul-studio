@@ -1,8 +1,10 @@
-# Annulation des migrations du sprint 1 de la v2
+# Annulation des migrations de la v2
 
 Rédigé le 3 décembre 2026, revu le 4. **Rien de ce dossier n'a été exécuté en production.** Les quatre scripts ont été éprouvés sur le banc local (image `supabase/postgres:17.6.1.155`, celle de la production), voir la section 10.
 
 ## En bref
+
+Ce dossier a d'abord porté les quatre annulations du sprint 1, décrites dans les sections 1 à 10. Deux s'y sont ajoutées le 5 décembre 2026, décrites à la section 11 : `annulation_reprise` (schéma `reprise`, indépendante des autres) et `annulation_operations` (sprint 2, base des opérations), **qui passe avant les quatre du sprint 1** : tant qu'elle n'est pas faite, `annulation_rpc_clients` refuse en nommant les fonctions et les triggers des opérations.
 
 | Ordre | Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule |
 |---|---|---|---|
@@ -641,3 +643,41 @@ diff <(sort test/rls/empreintes_production.tsv) /tmp/empreintes-retour.tsv && ec
 | Durée | sans attente de verrou, de 108 à 167 ms par annulation de bout en bout, dont environ 100 ms de lancement de `psql` |
 
 Non couvert par le banc : `apply_migration` lui-même (enregistrement, affichage des avis), le dashboard, l'API d'administration d'Auth (bannissement, suppression d'un compte), le service Auth lui-même (le délai réel entre les deux écritures d'une connexion, qui décide laquelle des deux transactions échoue en interblocage), le service Storage lui-même (le dépôt d'un fichier est simulé par son écriture dans `storage.objects`), la durée et la charge réelles en production, la liste complète des tables d'auth que supautils verrouille en production (plus longue que sur l'image locale).
+
+## 11. Annulations ajoutées après le sprint 1 (5 décembre 2026)
+
+| Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
+|---|---|---|---|
+| `*_v2_operations.sql` | `annulation_operations` | droits, règles, événements, vues et fusion des opérations (sprint 2) | la première de toutes, avant `annulation_rpc_clients` |
+| `*_v2_reprise.sql` | `annulation_reprise` | le schéma `reprise` (reprise Notion) | indépendante : n'importe quand, avant ou après `annulation_operations` |
+
+Toutes deux suivent les sections 2 à 5 (accord d'Alvin, sauvegarde, application d'abord, `apply_migration` puis copie dans `supabase/migrations/` sous la version donnée par la production) et le renommage par `git mv` quand leur migration prend sa version de production.
+
+### `annulation_operations`
+
+- **Ce qui est perdu** : aucune donnée. Opérations, intervenants, partenaires d'opération et événements du fil restent dans leurs tables, mais plus personne ne les lit ni ne les écrit par l'API (RLS sans policy, comme avant la migration) ; une fiche rattachée à un client redevient lisible par son seul propriétaire et les admins. Disparaissent : 11 policies, 11 triggers, les 9 fonctions de `private` qu'ils appellent, les vues `clients_liste` et `operations_tableau`, `public.fusionner_clients`. Aucun réglage de forçage.
+- **Application d'abord** : `SUIVI_ACTIF` éteint et redéployé (les écrans du suivi lisent les vues et les opérations).
+- **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois ; si une policy d'une table du suivi ou de `projects` n'est ni de cette migration, ni du sprint 1, ni de la migration de base ; si un objet dépend de ce qu'elle supprime (vue, vue matérialisée, colonne, domaine ou fonction du type de ligne d'une des vues ou de son type tableau, fonction en SQL standard qui appelle `fusionner_clients`, policy...) ; si une fonction de `public` ou de `private`, ou un trigger des tables surveillées, n'est ni de la migration de base, ni du sprint 1, ni de cette migration. Ce qu'elle ne voit pas : une fonction d'un autre schéma qui citerait ces objets dans son corps, un appel extérieur.
+- **Verrous** : ses `drop policy` déclenchent le verrouillage de supautils 3.4.0 (section 3, étape 2) ; elle verrouille un instant `projects`, `clients` et les tables des opérations. Heure creuse.
+- **Messages des scripts du sprint 1** : écrits avant elle, ils ne la nomment pas. Joués trop tôt, `annulation_rpc_clients` refuse en nommant les objets des opérations (« objets inattendus ... fonction private.operations_avant() ... »), et les trois autres nomment les annulations du sprint 1 à faire d'abord : l'ordre reste garanti par la chaîne.
+
+### `annulation_reprise`
+
+- **Ce qui est perdu** : le schéma et ses trois tables. Les pages lues et les anomalies se refont par une nouvelle lecture de Notion ; les correspondances, non : ce sont les seules clés de reprise. Refus tant qu'une table du schéma a des lignes, forçable par `capsul.annulation_forcee` (section 4) après les avoir exportées. Les clients et opérations déjà importés restent dans leurs tables.
+- **Garde-fous** : refus si le schéma n'existe pas, si un objet hors du schéma s'en sert, ou si le schéma contient un objet que la migration n'a pas créé.
+- **Verrous** : seulement les tables du schéma `reprise` ; aucune policy.
+
+### Essais sur le banc local, 5 décembre 2026
+
+Script d'essai hors du dépôt, comme ceux de la section 10 ; mêmes conditions (`psql -1`, rôle `postgres`, bases dédiées supprimées ensuite). 566 vérifications, 0 échec.
+
+| Essai | Résultat |
+|---|---|
+| Chaque annulation du sprint 1 jouée avant `annulation_operations` | 4 refus ; `annulation_rpc_clients` nomme `c_clients_apres`, `ecrire_evenement`, `fusionner_clients`, `operations_avant`, `operations_apres`... ; schéma inchangé |
+| Objets inattendus créés juste avant l'annulation : vue (de `public` et d'un autre schéma) et vue matérialisée sur les vues, colonne du type de ligne de `clients_liste` et colonne tableau de `operations_tableau`, domaine, fonction qui rend des lignes de `clients_liste`, fonction en SQL standard qui appelle `fusionner_clients`, fonction plpgsql de `private` qui appelle `ecrire_evenement`, policies sur `activites`, `taches`, `projects` et `clients`, triggers sur `operations`, `taches` et `projects` | 16 refus qui nomment l'objet ; schéma inchangé |
+| Migration de base, toutes les migrations, puis `annulation_operations` | passe ; empreintes identiques à celles de la même base sans `v2_operations` (454) |
+| Jouée une seconde fois | refus « jamais appliquée, ou déjà annulée » ; schéma inchangé |
+| Puis `annulation_reprise` et les quatre annulations du sprint 1 | toutes passent ; empreintes identiques à la production d'avant la v2 (94) |
+| Avec des données (clients, une opération, deux intervenants, cinq événements du fil) | passe sans réglage ; aucune ligne perdue ; le référent ne lit plus l'opération par l'API (0 ligne) |
+| Annulation, puis la migration appliquée de nouveau | passe ; les 11 fichiers de tests du banc ensuite : 530 tests, 0 échec |
+| `essai_sur_existant.sh` avec `v2_operations` (données comme en production) | 81 vérifications, 0 échec |
