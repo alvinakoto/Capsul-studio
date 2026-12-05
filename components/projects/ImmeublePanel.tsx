@@ -28,7 +28,7 @@ const LABEL: Record<TypeScenario, string> = { lmnp_meuble: 'Meublé', colocation
 
 const sansCharges = { electriciteEau: 0, internet: 0, chauffage: 0 }
 
-export default function ImmeublePanel({ project, immeubleInitial }: { project: any; immeubleInitial: ImmeubleSaisie }) {
+export default function ImmeublePanel({ project, immeubleInitial, lectureSeule = false }: { project: any; immeubleInitial: ImmeubleSaisie; lectureSeule?: boolean }) {
   const [immeuble, setImmeuble] = useState<ImmeubleSaisie>(immeubleInitial)
   // Lots dépliés à l'ouverture : ceux qui restent à chiffrer, sinon le premier
   const [ouverts, setOuverts] = useState<Set<string>>(() => {
@@ -51,7 +51,8 @@ export default function ImmeublePanel({ project, immeubleInitial }: { project: a
     (p: { immeuble: ImmeubleSaisie; complet: boolean }) => updateProjectImmeuble(project.id, p.immeuble, p.complet),
     [project.id],
   )
-  const { statut, enregistrerMaintenant, telecharger } = useEnregistrementAuto(payload, enregistrer)
+  // Fiche d'un collègue en consultation : rien n'est enregistré, les champs sont désactivés
+  const { statut, enregistrerMaintenant, telecharger } = useEnregistrementAuto(lectureSeule ? null : payload, enregistrer)
   const refResultat = useRef<HTMLDivElement>(null)
 
   const modifierLot = (id: string, champs: Partial<LotImmeuble>) =>
@@ -81,6 +82,7 @@ export default function ImmeublePanel({ project, immeubleInitial }: { project: a
   }
 
   return (
+    <fieldset disabled={lectureSeule} className="m-0 min-w-0 border-0 p-0">
     <section className="space-y-5">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <h2 className="cs-h2">Simulation</h2>
@@ -202,6 +204,7 @@ export default function ImmeublePanel({ project, immeubleInitial }: { project: a
         statut={statut}
       />
     </section>
+    </fieldset>
   )
 }
 

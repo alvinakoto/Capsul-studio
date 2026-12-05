@@ -4,18 +4,41 @@ import { usePathname } from 'next/navigation'
 import Sidebar from './Sidebar'
 import BarreNavigationMobile from './BarreNavigationMobile'
 import SuiviClavier from './SuiviClavier'
+import EcranAttente from './EcranAttente'
+import { UtilisateurProvider, useUtilisateur } from './utilisateur'
+import { SuiviProvider } from './suivi'
 
 const NO_SIDEBAR_PATHS = ['/login', '/inscription', '/mot-de-passe-oublie', '/reinitialiser-mot-de-passe']
 
-export default function AppLayout({ children }: { children: React.ReactNode }) {
+/**
+ * `suiviActif` : drapeau SUIVI_ACTIF, lu côté serveur par app/layout.tsx
+ * (lib/drapeauSuivi.ts) et transmis à la navigation.
+ * Hors pages d'authentification, le compte connecté est lu une fois
+ * (UtilisateurProvider) ; un compte inactif voit l'écran d'attente.
+ */
+export default function AppLayout({ children, suiviActif }: { children: React.ReactNode; suiviActif: boolean }) {
   const pathname = usePathname()
   const showSidebar = !NO_SIDEBAR_PATHS.includes(pathname)
 
   if (!showSidebar) return <>{children}</>
 
   return (
+    <SuiviProvider actif={suiviActif}>
+      <UtilisateurProvider>
+        <Application suiviActif={suiviActif}>{children}</Application>
+      </UtilisateurProvider>
+    </SuiviProvider>
+  )
+}
+
+function Application({ children, suiviActif }: { children: React.ReactNode; suiviActif: boolean }) {
+  const { actif } = useUtilisateur()
+  // Seulement si la base dit explicitement « inactif » : un état inconnu laisse l'application
+  if (actif === false) return <EcranAttente />
+
+  return (
     <div className="flex min-h-screen">
-      <Sidebar />
+      <Sidebar suiviActif={suiviActif} />
       {/* Décalé de la barre latérale en grand écran, de la barre du bas sinon
           (--cs-sidebar / --cs-nav-bas, globals.css). Les marges latérales
           évitent l'encoche de l'iPhone à l'horizontale. */}
@@ -30,7 +53,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       >
         {children}
       </main>
-      <BarreNavigationMobile />
+      <BarreNavigationMobile suiviActif={suiviActif} />
       <SuiviClavier />
     </div>
   )

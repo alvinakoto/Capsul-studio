@@ -1,0 +1,135 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useParams, useSearchParams } from 'next/navigation'
+import FicheOperation from '@/components/operations/FicheOperation'
+import type { Bareme } from '@/components/operations/BlocsOperation'
+import { Alerte } from '@/components/clients/champs'
+import { calculerDetailHonorairesCapsul } from '@/lib/calculs/communs'
+import { donneesProjet } from '@/lib/calculs/depuisProjet'
+import { createClient } from '@/lib/supabase/client'
+import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
+import { chargerClient, type Client } from '@/lib/supabase/clients'
+import { listerPartenaires, type Partenaire } from '@/lib/supabase/partenaires'
+import {
+  chargerFichePourBareme, chargerOperation, intervientSurClient, listerFichesClient, listerFil,
+  type Evenement, type FicheResume, type OperationComplete,
+} from '@/lib/supabase/operations'
+import { listerVilles } from '@/lib/supabase/villes'
+import type { Ville } from '@/lib/data/villes'
+
+// Fiche d'une opération (spécification v2, section 9, écran 3), derrière le drapeau SUIVI_ACTIF.
+
+interface Donnees {
+  operation: OperationComplete
+  client: Client
+  moi: Compte | null
+  comptes: Compte[]
+  villes: Ville[]
+  partenaires: Partenaire[]
+  intervient: boolean
+  fiches: FicheResume[]
+  fil: Evenement[]
+  bareme: Bareme | null
+}
+
+/**
+ * « Barème actuel » des honoraires, d'après la fiche retenue (spécification,
+ * section 9) : jamais pour une opération reprise de Notion, un projet supp. ou le
+ * client interne, facturés à d'autres barèmes.
+ */
+function bareme(fiche: Record<string, unknown> | null, operation: OperationComplete['operation'], client: Client): Bareme | null {
+  if (!fiche || operation.repriseNotion || operation.projetSupp || client.typeClient === 'interne') return null
+  const p = donneesProjet(fiche)
+  if (p.honorairesOverride) return { achat: 0, travaux: 0, total: p.honorairesCapsul ?? 0, force: true }
+  const d = calculerDetailHonorairesCapsul(p.prixAchat, p.travaux, p.fraisAgence)
+  return { achat: d.achat, travaux: d.travaux, total: d.total, force: false }
+}
+
+export default function OperationPage() {
+  const { id } = useParams<{ id: string }>()
+  const [donnees, setDonnees] = useState<Donnees | 'introuvable' | 'inactif' | null>(null)
+  const [erreur, setErreur] = useState<string | null>(null)
+  const parametres = useSearchParams()
+  const [creee] = useState(() => parametres.has('creee'))
+
+  useEffect(() => {
+    if (creee) window.history.replaceState(null, '', `/operations/${id}`)
+  }, [creee, id])
+
+  useEffect(() => {
+    let annule = false
+    const charger = async () => {
+      const [operation, equipe, villes, partenaires] = await Promise.all([
+        chargerOperation(id), chargerEquipe(createClient()), listerVilles(), listerPartenaires(),
+      ])
+      if (equipe.moi && !equipe.moi.actif) return 'inactif' as const
+      if (!operation) return 'introuvable' as const
+      const [client, intervient, fiches, fil, fiche] = await Promise.all([
+        chargerClient(operation.operation.clientId),
+        equipe.moi ? intervientSurClient(operation.operation.clientId, equipe.moi.id) : Promise.resolve(false),
+        listerFichesClient(operation.operation.clientId),
+        listerFil({ operationId: id }),
+        operation.operation.ficheId ? chargerFichePourBareme(operation.operation.ficheId) : Promise.resolve(null),
+      ])
+      if (!client) return 'introuvable' as const
+      return {
+        operation, client, ...equipe, villes, partenaires, intervient, fiches, fil,
+        bareme: bareme(fiche, operation.operation, client),
+      }
+    }
+    charger()
+      .then((d) => { if (!annule) setDonnees(d) })
+      .catch((err) => {
+        console.error('Chargement de l’opération échoué :', err)
+        if (!annule) setErreur('Impossible de charger cette opération. Vérifiez la connexion, puis rechargez la page.')
+      })
+    return () => { annule = true }
+  }, [id])
+
+  if (erreur) return (
+    <div className="max-w-[1180px] mx-auto px-4 md:px-10 py-8">
+      <Alerte ton="erreur">{erreur}</Alerte>
+    </div>
+  )
+
+  if (!donnees) return (
+    <div className="max-w-[1180px] mx-auto px-4 md:px-10 py-8 space-y-4" aria-hidden="true">
+      {[72, 48, 260, 200].map((h, i) => (
+        <div key={i} className="rounded-xl animate-pulse" style={{ height: h, backgroundColor: 'var(--cs-stone)' }} />
+      ))}
+    </div>
+  )
+
+  if (donnees === 'inactif') return (
+    <div className="max-w-[880px] mx-auto px-4 md:px-10 py-16 text-center">
+      <p className="cs-h3">Votre compte attend son activation</p>
+      <p className="cs-sub mt-1">Alvin ou Lucas doivent l’activer avant que vous voyiez les opérations.</p>
+    </div>
+  )
+
+  if (donnees === 'introuvable') return (
+    <div className="max-w-[880px] mx-auto px-4 md:px-10 py-16 text-center">
+      <p className="cs-h3">Opération introuvable</p>
+      <p className="cs-sub mt-1 mb-5">Le lien est peut-être incomplet.</p>
+      <Link href="/operations" className="cs-btn">Retour aux opérations</Link>
+    </div>
+  )
+
+  return (
+    <FicheOperation
+      initiale={donnees.operation}
+      client={donnees.client}
+      moi={donnees.moi}
+      comptes={donnees.comptes}
+      villes={donnees.villes}
+      partenaires={donnees.partenaires}
+      intervientSurLeClient={donnees.intervient}
+      fichesClient={donnees.fiches}
+      filInitial={donnees.fil}
+      bareme={donnees.bareme}
+      creee={creee}
+    />
+  )
+}

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Montserrat } from "next/font/google";
 import "./globals.css";
 import AppLayout from "@/components/layout/AppLayout";
+import { suiviActif } from "@/lib/drapeauSuivi";
 
 const montserrat = Montserrat({
   variable: "--font-montserrat",
@@ -31,7 +32,8 @@ export default function RootLayout({
   return (
     <html lang="fr" className={`${montserrat.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-capsul-ivory">
-        <AppLayout>{children}</AppLayout>
+        {/* Drapeau SUIVI_ACTIF (variable serveur) : navigation du suivi des clients, éteinte par défaut */}
+        <AppLayout suiviActif={suiviActif()}>{children}</AppLayout>
       </body>
     </html>
   );

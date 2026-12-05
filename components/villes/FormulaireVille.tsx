@@ -9,7 +9,7 @@ import {
   LIMITES_VILLE, erreursVilleForm, lignesRenseignees, longueurListe, villeVersForm,
   type ChampVille, type Ville, type VilleForm, type VilleInfosForm,
 } from '@/lib/data/villes'
-import { creerVille, envoyerImageVille, modifierVille, retirerImageVille } from '@/lib/supabase/villes'
+import { AncienneImageRestee, creerVille, envoyerImageVille, modifierVille, retirerImageVille } from '@/lib/supabase/villes'
 import { ratioBandeauVille } from '@/lib/pdf/common/mesuresVille'
 
 // Fiche d'une ville du catalogue : écran Villes (variante « page ») et ajout
@@ -101,6 +101,7 @@ export default function FormulaireVille({ ville, variante, onEnregistree, onCree
     }
 
     const echecs: string[] = []
+    const restes: string[] = []
     const images: [('photo' | 'carte'), EtatImage, (etat: EtatImage) => void, string][] = [
       ['photo', photo, setPhoto, 'la photo'],
       ['carte', carte, setCarte, 'la carte'],
@@ -109,13 +110,19 @@ export default function FormulaireVille({ ville, variante, onEnregistree, onCree
       try {
         if (etat.nouvelle) v = await envoyerImageVille(v, type, etat.nouvelle)
         else if (etat.retiree && etat.existante) v = await retirerImageVille(v, type)
-        if (etat.nouvelle) URL.revokeObjectURL(etat.nouvelle.apercu)
-        setEtat(etatImageInitial(type === 'photo' ? v.photo : v.carte))
-      } catch {
-        echecs.push(libelle)
-        // Le choix reste en attente pour pouvoir réessayer
-        setEtat({ ...etat, existante: type === 'photo' ? v.photo : v.carte })
+      } catch (err) {
+        if (!(err instanceof AncienneImageRestee)) {
+          echecs.push(libelle)
+          // Le choix reste en attente pour pouvoir réessayer
+          setEtat({ ...etat, existante: type === 'photo' ? v.photo : v.carte })
+          continue
+        }
+        // Image enregistrée : seul l'ancien fichier est resté dans le stockage, rien à renvoyer
+        v = err.ville
+        restes.push(libelle)
       }
+      if (etat.nouvelle) URL.revokeObjectURL(etat.nouvelle.apercu)
+      setEtat(etatImageInitial(type === 'photo' ? v.photo : v.carte))
     }
 
     setVilleCourante(v)
@@ -125,12 +132,18 @@ export default function FormulaireVille({ ville, variante, onEnregistree, onCree
     setTentative(false)
     setEnregistrement(false)
 
+    const resteStockage = restes.length === 0
+      ? ''
+      : restes.length > 1
+        ? ` Les anciens fichiers de ${restes.join(' et de ')} n’ont pas pu être supprimés du stockage.`
+        : ` L’ancien fichier de ${restes[0]} n’a pas pu être supprimé du stockage.`
     if (echecs.length > 0) {
       setErreurServeur(
-        `${v.nom} est enregistrée, mais l’envoi de ${echecs.join(' et de ')} a échoué. Réessayez avec le bouton Enregistrer.`
+        `${v.nom} est enregistrée, mais l’envoi de ${echecs.join(' et de ')} a échoué. Réessayez avec le bouton Enregistrer.${resteStockage}`
       )
       return
     }
+    if (resteStockage) setErreurServeur(`${v.nom} est enregistrée.${resteStockage}`)
     setEnregistreA(new Date())
     onEnregistree(v)
   }

@@ -8,6 +8,7 @@ import { CheckIcon, ChevronLeftIcon, Trash2Icon } from 'lucide-react'
 import FormulaireVille from '@/components/villes/FormulaireVille'
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
 import { compterProjetsVille, supprimerVille, trouverVille } from '@/lib/supabase/villes'
+import { FichiersNonSupprimes } from '@/lib/supabase/ecriture'
 import { estAdministrateur } from '@/lib/supabase/charge'
 import type { Ville } from '@/lib/data/villes'
 
@@ -96,8 +97,12 @@ function SuppressionVille({ ville, onSupprimee }: { ville: Ville; onSupprimee: (
   const [nbProjets, setNbProjets] = useState<number | null>(null)
   const [suppression, setSuppression] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
+  // Ville supprimée, mais ses images sont restées dans le stockage : plus rien à confirmer
+  const [supprimee, setSupprimee] = useState(false)
 
   const ouvrir = (o: boolean) => {
+    // La ville n'existe plus : fermer la fenêtre ramène à la liste
+    if (!o && supprimee) { onSupprimee(); return }
     setOuverte(o)
     setErreur(null)
     if (o) {
@@ -113,6 +118,7 @@ function SuppressionVille({ ville, onSupprimee }: { ville: Ville; onSupprimee: (
       await supprimerVille(ville)
       onSupprimee()
     } catch (err) {
+      if (err instanceof FichiersNonSupprimes) setSupprimee(true)
       setErreur(err instanceof Error ? err.message : 'Suppression impossible.')
       setSuppression(false)
     }
@@ -130,7 +136,7 @@ function SuppressionVille({ ville, onSupprimee }: { ville: Ville; onSupprimee: (
       </DialogTrigger>
       <DialogContent titre={`Supprimer ${ville.nom} ?`} className="max-w-[460px]">
         <div className="space-y-3 px-6 py-5 text-[13.5px] leading-relaxed" style={{ color: 'var(--cs-ink)' }}>
-          {nbProjets === null ? (
+          {supprimee ? null : nbProjets === null ? (
             <p style={{ color: 'var(--cs-mist)' }}>Vérification des projets rattachés…</p>
           ) : utilisee ? (
             <p>
@@ -145,10 +151,16 @@ function SuppressionVille({ ville, onSupprimee }: { ville: Ville; onSupprimee: (
           {erreur && <p role="alert" className="font-semibold" style={{ color: 'var(--cs-neg)' }}>{erreur}</p>}
         </div>
         <div className="flex justify-end gap-2 border-t border-[var(--cs-line-soft)] px-6 py-3.5" style={{ backgroundColor: '#FBFAF7' }}>
-          <button type="button" className="cs-btn h-10 px-4" onClick={() => ouvrir(false)} disabled={suppression}>
-            {utilisee ? 'Fermer' : 'Annuler'}
-          </button>
-          {!utilisee && (
+          {supprimee ? (
+            <button type="button" className="cs-btn h-10 px-4" onClick={onSupprimee}>
+              Retour aux villes
+            </button>
+          ) : (
+            <button type="button" className="cs-btn h-10 px-4" onClick={() => ouvrir(false)} disabled={suppression}>
+              {utilisee ? 'Fermer' : 'Annuler'}
+            </button>
+          )}
+          {!utilisee && !supprimee && (
             <button
               type="button"
               className="cs-btn cs-btn-danger-plein h-10 px-4"

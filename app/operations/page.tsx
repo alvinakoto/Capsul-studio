@@ -1,0 +1,345 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { ChevronDownIcon, PlusIcon, SlidersHorizontalIcon } from 'lucide-react'
+import { Skeleton } from '@/components/ui/skeleton'
+import CarteOperation from '@/components/operations/CarteOperation'
+import { Alerte, Puce, Selecteur } from '@/components/clients/champs'
+import { createClient } from '@/lib/supabase/client'
+import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
+import { chargesHistoriques, listerTableau, mesOperations, type LigneTableau } from '@/lib/supabase/operations'
+import {
+  ETAPES, LIBELLES_ETAPE, LIBELLES_NATURE, LIBELLES_STATUT_OPERATION, NATURES_OPERATION, type Etape, type NatureOperation,
+} from '@/lib/data/suivi'
+
+// Écran Opérations (spécification v2, section 9, écran 2), derrière le drapeau
+// SUIVI_ACTIF. En cours : colonnes par étape à partir de 1 280 px, puces
+// d'étapes avec compteurs puis liste en dessous. Pas de glisser-déposer :
+// l'étape change par sa feuille, sur l'opération. Onglet Terminées : compteurs
+// par année, ville et chargé.
+
+type Onglet = 'en_cours' | 'terminees' | 'abandonnees'
+const ETAPES_EN_COURS = ETAPES.filter((e) => e !== 'terminee')
+
+interface Donnees {
+  operations: LigneTableau[]
+  comptes: Compte[]
+  moi: Compte | null
+  miennes: Set<string>
+  historiques: Map<string, string>
+}
+
+/** Année comptée d'une opération terminée : celle de l'acte, sinon de l'offre validée, sinon de la création. */
+const annee = (o: LigneTableau) => (o.dateActe ?? o.dateOffreValidee ?? o.creeLe).slice(0, 4)
+
+export default function OperationsPage() {
+  const [donnees, setDonnees] = useState<Donnees | null>(null)
+  const [erreur, setErreur] = useState<string | null>(null)
+  const [onglet, setOnglet] = useState<Onglet>('en_cours')
+  const [miennes, setMiennes] = useState(false)
+  const [ville, setVille] = useState('')
+  const [charge, setCharge] = useState('')
+  const [nature, setNature] = useState<NatureOperation | null>(null)
+  const [statut, setStatut] = useState<'en_cours' | 'standby' | null>(null)
+  const [etape, setEtape] = useState<Etape | null>(null)
+  const [compteur, setCompteur] = useState<{ type: 'annee' | 'ville' | 'charge'; valeur: string } | null>(null)
+  // Sur téléphone, les filtres secondaires se replient derrière un bouton
+  const [filtresOuverts, setFiltresOuverts] = useState(false)
+
+  useEffect(() => {
+    const supabase = createClient()
+    chargerEquipe(supabase)
+      .then(async (equipe) => {
+        const [operations, miennesIds, historiques] = await Promise.all([
+          listerTableau(),
+          equipe.moi ? mesOperations(equipe.moi.id) : Promise.resolve(new Set<string>()),
+          chargesHistoriques(),
+        ])
+        setDonnees({ operations, miennes: miennesIds, historiques, ...equipe })
+      })
+      .catch((err) => {
+        console.error('Chargement des opérations échoué :', err)
+        setErreur('Impossible de charger les opérations. Vérifiez la connexion, puis rechargez la page.')
+      })
+  }, [])
+
+  const operations = useMemo(() => donnees?.operations ?? [], [donnees])
+  const comptes = useMemo(() => donnees?.comptes ?? [], [donnees])
+  const moi = donnees?.moi ?? null
+
+  const nomCompte = (id: string | null) => (id ? comptes.find((c) => c.id === id)?.nom ?? null : null)
+  const chargeCompte = (o: LigneTableau) =>
+    donnees?.historiques.get(o.id) ?? nomCompte(o.chargeId) ?? 'Sans référent'
+
+  const parOnglet = {
+    en_cours: operations.filter((o) => o.statut === 'en_cours' || o.statut === 'standby'),
+    terminees: operations.filter((o) => o.statut === 'terminee'),
+    abandonnees: operations.filter((o) => o.statut === 'abandonnee'),
+  }
+
+  const estMienne = (o: LigneTableau) => !!moi && (o.chargeId === moi.id || !!donnees?.miennes.has(o.id))
+  const villesPresentes = [...new Set(operations.map((o) => o.villeNom).filter((v): v is string => !!v))]
+    .sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }))
+  const referents = comptes.filter((c) => operations.some((o) => o.chargeId === c.id))
+
+  /** Filtres communs, sans le statut ni le compteur des terminées (qui restent ainsi tous visibles). */
+  const filtrerSansCompteur = (liste: LigneTableau[]) => liste.filter((o) =>
+    (!miennes || estMienne(o)) && (!ville || o.villeNom === ville) && (!charge || o.chargeId === charge) && (!nature || o.nature === nature))
+
+  const filtrer = (liste: LigneTableau[]) => filtrerSansCompteur(liste).filter((o) =>
+    (onglet !== 'en_cours' || !statut || o.statut === statut)
+    && (onglet !== 'terminees' || !compteur
+      || (compteur.type === 'annee' && annee(o) === compteur.valeur)
+      || (compteur.type === 'ville' && (o.villeNom ?? 'Sans ville') === compteur.valeur)
+      || (compteur.type === 'charge' && chargeCompte(o) === compteur.valeur)))
+
+  const visibles = filtrer(parOnglet[onglet])
+  const visiblesEtape = etape ? visibles.filter((o) => o.etape === etape) : visibles
+  const filtresActifs = miennes || !!ville || !!charge || !!nature || !!statut || !!etape || !!compteur
+  const nbFiltresSecondaires = [ville, charge, nature, statut].filter(Boolean).length
+
+  const effacerFiltres = () => {
+    setMiennes(false); setVille(''); setCharge(''); setNature(null); setStatut(null); setEtape(null); setCompteur(null)
+  }
+  const changerOnglet = (o: Onglet) => { setOnglet(o); setEtape(null); setCompteur(null); setStatut(null) }
+
+  const nouvelle = (
+    <Link href="/operations/nouvelle" className="cs-btn cs-btn-primary h-10 px-4">
+      <PlusIcon size={15} strokeWidth={2.4} aria-hidden="true" />
+      Nouvelle opération
+    </Link>
+  )
+
+  return (
+    <div className="max-w-[1440px] mx-auto px-4 md:px-10 py-8">
+      <div className="flex items-end justify-between gap-5 flex-wrap">
+        <div>
+          <p className="cs-eyebrow">Capsul Studio</p>
+          <h1 className="cs-h1 mt-1.5">Opérations</h1>
+          {donnees && (
+            <p className="text-[13.5px] mt-1" style={{ color: 'var(--cs-mist)' }}>
+              {parOnglet.en_cours.length === 0
+                ? 'Aucune opération en cours'
+                : `${parOnglet.en_cours.length} opération${parOnglet.en_cours.length > 1 ? 's' : ''} en cours`}
+            </p>
+          )}
+        </div>
+        {nouvelle}
+      </div>
+
+      {erreur && <Alerte ton="erreur" className="mt-7">{erreur}</Alerte>}
+
+      {!donnees && !erreur && (
+        <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {[...Array(6)].map((_, i) => (
+            <Skeleton key={i} className="h-[150px] rounded-[14px]" style={{ backgroundColor: 'var(--cs-stone)' }} />
+          ))}
+        </div>
+      )}
+
+      {donnees && moi && !moi.actif && (
+        <div className="mt-8 rounded-[14px] border-2 border-dashed py-16 px-6 text-center" style={{ borderColor: 'var(--cs-line)' }}>
+          <p className="cs-h3">Votre compte attend son activation</p>
+          <p className="cs-sub mt-1">Alvin ou Lucas doivent l’activer avant que vous voyiez les opérations.</p>
+        </div>
+      )}
+
+      {donnees && moi?.actif !== false && operations.length === 0 && (
+        <div className="mt-8 rounded-[14px] border-2 border-dashed py-20 px-6 text-center" style={{ borderColor: 'var(--cs-line)' }}>
+          <p className="cs-h3">Aucune opération pour l’instant</p>
+          <p className="cs-sub mt-1 mb-6 mx-auto max-w-[52ch]">
+            Une opération naît d’un client : depuis sa fiche, ou depuis une fiche d’analyse retenue pour lui.
+          </p>
+          {nouvelle}
+        </div>
+      )}
+
+      {donnees && operations.length > 0 && (
+        <div className="mt-7 space-y-3">
+          {/* Onglets */}
+          <div className="flex flex-wrap gap-0.5 p-1 rounded-[11px] bg-white w-fit max-w-full" style={{ border: '1px solid var(--cs-line)' }} role="group" aria-label="Opérations affichées">
+            <Filtre actif={onglet === 'en_cours'} onClick={() => changerOnglet('en_cours')} libelle="En cours" nombre={parOnglet.en_cours.length} />
+            <Filtre actif={onglet === 'terminees'} onClick={() => changerOnglet('terminees')} libelle="Terminées" nombre={parOnglet.terminees.length} />
+            <Filtre actif={onglet === 'abandonnees'} onClick={() => changerOnglet('abandonnees')} libelle="Abandonnées" nombre={parOnglet.abandonnees.length} />
+          </div>
+
+          {/* Filtres : « Mes opérations » toujours visible, les autres repliés sur téléphone */}
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Affiner la liste">
+            <Puce actif={miennes} onClick={() => setMiennes(!miennes)}>
+              Mes opérations <Nombre n={parOnglet[onglet].filter(estMienne).length} />
+            </Puce>
+            <button
+              type="button"
+              onClick={() => setFiltresOuverts(!filtresOuverts)}
+              aria-expanded={filtresOuverts}
+              aria-controls="operations-filtres"
+              className="cs-btn rounded-full px-3.5 md:hidden"
+            >
+              <SlidersHorizontalIcon size={15} strokeWidth={2} aria-hidden="true" />
+              Filtres{nbFiltresSecondaires > 0 ? ` (${nbFiltresSecondaires})` : ''}
+              <ChevronDownIcon size={15} strokeWidth={2} aria-hidden="true" className={`transition-transform ${filtresOuverts ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
+          <div id="operations-filtres" className={`${filtresOuverts ? 'flex' : 'hidden'} md:flex flex-wrap items-center gap-2`} role="group" aria-label="Autres filtres">
+            {onglet === 'en_cours' && (['en_cours', 'standby'] as const).map((s) => (
+              <Puce key={s} actif={statut === s} onClick={() => setStatut(statut === s ? null : s)}>
+                {LIBELLES_STATUT_OPERATION[s]} <Nombre n={parOnglet.en_cours.filter((o) => o.statut === s).length} />
+              </Puce>
+            ))}
+            {NATURES_OPERATION.map((n) => (
+              <Puce key={n} actif={nature === n} onClick={() => setNature(nature === n ? null : n)}>
+                {LIBELLES_NATURE[n]}
+              </Puce>
+            ))}
+            <div className="w-[170px]">
+              <label htmlFor="filtre-ville" className="sr-only">Ville</label>
+              <Selecteur id="filtre-ville" valeur={ville} onChange={setVille}>
+                <option value="">Toutes les villes</option>
+                {villesPresentes.map((v) => <option key={v} value={v}>{v}</option>)}
+              </Selecteur>
+            </div>
+            <div className="w-[190px]">
+              <label htmlFor="filtre-charge" className="sr-only">Référent</label>
+              <Selecteur id="filtre-charge" valeur={charge} onChange={setCharge}>
+                <option value="">Tous les référents</option>
+                {referents.map((c) => <option key={c.id} value={c.id}>{c.nom}{c.id === moi?.id ? ' (vous)' : ''}</option>)}
+              </Selecteur>
+            </div>
+          </div>
+
+          {filtresActifs && (
+            <p className="flex flex-wrap items-center gap-3 text-[12px]" style={{ color: 'var(--cs-mist)' }} aria-live="polite">
+              {visiblesEtape.length === 0 ? 'Aucun résultat' : `${visiblesEtape.length} résultat${visiblesEtape.length > 1 ? 's' : ''}`}
+              <button type="button" onClick={effacerFiltres} className="cs-link cs-cible text-[12px]">Effacer les filtres</button>
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* En cours : colonnes par étape (≥ 1 280 px) */}
+      {donnees && onglet === 'en_cours' && parOnglet.en_cours.length > 0 && (
+        <>
+          {/* Colonnes d'au moins 210 px : le tableau défile à l'horizontale quand l'écran est juste */}
+          <div className="mt-6 hidden xl:block overflow-x-auto pb-2">
+          <div className="grid grid-cols-[repeat(6,minmax(210px,1fr))] gap-3 items-start min-w-[1320px]">
+            {ETAPES_EN_COURS.map((e) => {
+              const colonne = visibles.filter((o) => o.etape === e)
+              return (
+                <section key={e} aria-labelledby={`colonne-${e}`} className="min-w-0 rounded-[14px] p-2" style={{ backgroundColor: 'var(--cs-stone)' }}>
+                  <h2 id={`colonne-${e}`} className="flex items-center justify-between px-1.5 pt-1 pb-2 text-[12px] font-bold" style={{ color: 'var(--cs-navy)' }}>
+                    {LIBELLES_ETAPE[e]}
+                    <span className="text-[11px] tabular-nums opacity-60">{colonne.length}</span>
+                  </h2>
+                  {colonne.length === 0 ? (
+                    <p className="cs-hint px-1.5 pb-2">Aucune opération</p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {colonne.map((o) => <li key={o.id}><CarteOperation operation={o} comptes={comptes} /></li>)}
+                    </ul>
+                  )}
+                </section>
+              )
+            })}
+          </div>
+          </div>
+
+          {/* Puces d'étapes puis liste (< 1 280 px) */}
+          <div className="xl:hidden mt-5">
+            <div className="-mx-4 px-4 overflow-x-auto pb-1">
+              <div className="flex gap-2 w-max" role="group" aria-label="Filtrer par étape">
+                <Puce actif={!etape} onClick={() => setEtape(null)}>Toutes <Nombre n={visibles.length} /></Puce>
+                {ETAPES_EN_COURS.map((e) => (
+                  <Puce key={e} actif={etape === e} onClick={() => setEtape(etape === e ? null : e)}>
+                    {LIBELLES_ETAPE[e]} <Nombre n={visibles.filter((o) => o.etape === e).length} />
+                  </Puce>
+                ))}
+              </div>
+            </div>
+            <ListeCartes operations={visiblesEtape} comptes={comptes} avecEtape />
+          </div>
+        </>
+      )}
+
+      {/* Terminées : compteurs par année, ville et chargé */}
+      {donnees && onglet === 'terminees' && parOnglet.terminees.length > 0 && (
+        <div className="mt-5 cs-card p-[18px] space-y-4">
+          {([
+            ['annee', 'Par année', (o: LigneTableau) => annee(o)],
+            ['ville', 'Par ville', (o: LigneTableau) => o.villeNom ?? 'Sans ville'],
+            ['charge', 'Par chargé', chargeCompte],
+          ] as const).map(([type, titre, cle]) => {
+            const comptage = new Map<string, number>()
+            filtrerSansCompteur(parOnglet.terminees).forEach((o) => comptage.set(cle(o), (comptage.get(cle(o)) ?? 0) + 1))
+            const entrees = [...comptage.entries()].sort((a, b) =>
+              type === 'annee' ? b[0].localeCompare(a[0]) : b[1] - a[1] || a[0].localeCompare(b[0], 'fr'))
+            return (
+              <div key={type}>
+                <p className="cs-label mb-2">{titre}</p>
+                <div className="flex flex-wrap gap-2">
+                  {entrees.map(([valeur, n]) => {
+                    const actif = compteur?.type === type && compteur.valeur === valeur
+                    return (
+                      <Puce key={valeur} actif={actif} onClick={() => setCompteur(actif ? null : { type, valeur })}>
+                        {valeur} <Nombre n={n} />
+                      </Puce>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+          <p className="cs-hint">
+            L’année est celle de l’acte, sinon de l’offre validée, sinon de la création. Pour une opération reprise de Notion, le chargé compté est le premier nom de « Personne assignées ».
+          </p>
+        </div>
+      )}
+
+      {donnees && onglet !== 'en_cours' && <ListeCartes operations={visibles} comptes={comptes} avecEtape={onglet === 'abandonnees'} />}
+
+      {donnees && operations.length > 0 && parOnglet[onglet].length === 0 && (
+        <div className="py-16 text-center">
+          <p className="cs-h3">
+            {onglet === 'en_cours' ? 'Aucune opération en cours' : onglet === 'terminees' ? 'Aucune opération terminée' : 'Aucune opération abandonnée'}
+          </p>
+        </div>
+      )}
+
+      {donnees && parOnglet[onglet].length > 0 && visiblesEtape.length === 0 && filtresActifs && (
+        <div className="py-16 text-center">
+          <p className="cs-h3">Aucune opération ne correspond</p>
+          <p className="cs-sub mt-1 mb-4">Changez de filtre, ou effacez-les.</p>
+          <button type="button" onClick={effacerFiltres} className="cs-btn">Effacer les filtres</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ListeCartes({ operations, comptes, avecEtape }: { operations: LigneTableau[]; comptes: Compte[]; avecEtape: boolean }) {
+  if (operations.length === 0) return null
+  return (
+    <ul className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      {operations.map((o) => <li key={o.id}><CarteOperation operation={o} comptes={comptes} avecEtape={avecEtape} /></li>)}
+    </ul>
+  )
+}
+
+function Nombre({ n }: { n: number }) {
+  return <span className="text-[11px] font-bold tabular-nums opacity-70">{n}</span>
+}
+
+function Filtre({ actif, onClick, libelle, nombre }: { actif: boolean; onClick: () => void; libelle: string; nombre: number }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={actif}
+      className={`cs-cible inline-flex items-center gap-1.5 rounded-lg px-[11px] py-1.5 text-[12.5px] font-semibold transition-colors ${actif ? '' : 'hover:text-[var(--cs-navy)]'}`}
+      style={{ backgroundColor: actif ? 'var(--cs-navy)' : 'transparent', color: actif ? '#fff' : 'var(--cs-mist)' }}
+    >
+      {libelle}
+      <span className="text-[11px] font-bold opacity-60 tabular-nums">{nombre}</span>
+    </button>
+  )
+}

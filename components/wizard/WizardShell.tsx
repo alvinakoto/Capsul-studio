@@ -18,6 +18,7 @@ import { createProject, updateProject } from '@/lib/supabase/projects'
 import { uploadPhoto, getProjectPhotos, deletePhoto, type ExistingPhoto } from '@/lib/supabase/storage'
 import { villeInfosToForm, type Ville, type VilleInfosForm } from '@/lib/data/villes'
 import type { ImmeubleSaisie } from '@/lib/data/immeuble'
+import type { TypeBienFiche } from '@/lib/data/typesBien'
 import { listerVilles } from '@/lib/supabase/villes'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -25,6 +26,7 @@ import { listerVilles } from '@/lib/supabase/villes'
 export interface WizardState {
   // Bloc A
   nom_projet: string                   // vide → le nom du projet suit l'adresse du bien
+  client_id: string                    // client auquel la fiche est rattachée ('' = aucun ; v2, suivi allumé)
   adresse: string
   ville: string                        // nom de la ville (affichage, nom du projet)
   ville_id: string                     // ville du catalogue `villes` ('' = aucune)
@@ -32,7 +34,7 @@ export interface WizardState {
   surface_m2: number | ''
   dpe_actuel: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | ''
   dpe_apres_travaux: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | ''
-  type_bien: 'studio' | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6+' | 'maison' | 'immeuble' | ''
+  type_bien: TypeBienFiche | ''           // lib/data/typesBien.ts
   immeuble: ImmeubleSaisie | null      // lots d'un immeuble ; null = bien simple (ou immeuble saisi avant les lots)
   description_bien: string
 
@@ -85,6 +87,7 @@ export type WizardAction =
 
 const initialState: WizardState = {
   nom_projet: '',
+  client_id: '',
   adresse: '',
   ville: '',
   ville_id: '',
@@ -198,7 +201,14 @@ export default function WizardShell({
   }, [editProjectId])
 
   const handleDeleteExisting = async (photo: ExistingPhoto) => {
-    await deletePhoto(photo.id, photo.storagePath)
+    try {
+      await deletePhoto(photo.id, photo.storagePath)
+    } catch (err) {
+      // Photo laissée à l'écran : sa ligne existe encore, un nouvel essai reste possible
+      console.error('Erreur lors de la suppression de la photo :', err)
+      alert(`Erreur : ${err instanceof Error ? err.message : 'la photo n’a pas pu être supprimée.'}`)
+      return
+    }
     if (photo.type === 'cover') setExistingCover(null)
     else if (photo.type === 'main') setExistingMain(null)
     else if (photo.type === 'localisation') setExistingLocalisation(null)
@@ -331,7 +341,7 @@ export default function WizardShell({
 
       if (editProjectId) {
         // ── Mode édition : UPDATE + upload des nouvelles photos ─────────
-        await updateProject(editProjectId, state, user.id)
+        await updateProject(editProjectId, state)
         const uploads: Promise<void>[] = []
         if (coverPhoto)
           uploads.push(uploadPhoto(editProjectId, coverPhoto.file, 0, 'cover', coverPhoto.legende))
