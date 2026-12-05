@@ -4,7 +4,8 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { ChevronRightIcon, LogOutIcon, PlusIcon, UserRoundIcon, XIcon, type LucideIcon } from 'lucide-react'
-import { NOUVEAU, NOUVEAU_PROJET, entreesNav, estActif, useUtilisateur } from './navigation'
+import { NOUVEAU, NOUVEAU_PROJET, entreesNav, estActif } from './navigation'
+import { useUtilisateur } from './utilisateur'
 
 // Barre d'onglets du bas, à la place de la barre latérale sous 1 024 px :
 // à portée du pouce, icône + libellé, au-dessus de la barre d'accueil de l'iPhone.

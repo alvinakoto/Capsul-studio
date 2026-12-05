@@ -4,18 +4,34 @@ import { usePathname } from 'next/navigation'
 import Sidebar from './Sidebar'
 import BarreNavigationMobile from './BarreNavigationMobile'
 import SuiviClavier from './SuiviClavier'
+import EcranAttente from './EcranAttente'
+import { UtilisateurProvider, useUtilisateur } from './utilisateur'
 
 const NO_SIDEBAR_PATHS = ['/login', '/inscription', '/mot-de-passe-oublie', '/reinitialiser-mot-de-passe']
 
 /**
  * `suiviActif` : drapeau SUIVI_ACTIF, lu côté serveur par app/layout.tsx
  * (lib/drapeauSuivi.ts) et transmis à la navigation.
+ * Hors pages d'authentification, le compte connecté est lu une fois
+ * (UtilisateurProvider) ; un compte inactif voit l'écran d'attente.
  */
 export default function AppLayout({ children, suiviActif }: { children: React.ReactNode; suiviActif: boolean }) {
   const pathname = usePathname()
   const showSidebar = !NO_SIDEBAR_PATHS.includes(pathname)
 
   if (!showSidebar) return <>{children}</>
+
+  return (
+    <UtilisateurProvider>
+      <Application suiviActif={suiviActif}>{children}</Application>
+    </UtilisateurProvider>
+  )
+}
+
+function Application({ children, suiviActif }: { children: React.ReactNode; suiviActif: boolean }) {
+  const { actif } = useUtilisateur()
+  // Seulement si la base dit explicitement « inactif » : un état inconnu laisse l'application
+  if (actif === false) return <EcranAttente />
 
   return (
     <div className="flex min-h-screen">

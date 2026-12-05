@@ -4,7 +4,8 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { DropdownMenu } from 'radix-ui'
 import { ChevronDownIcon, LogOutIcon, PlusIcon } from 'lucide-react'
-import { NOUVEAU, NOUVEAU_PROJET, entreesNav, estActif, useUtilisateur } from './navigation'
+import { NOUVEAU, NOUVEAU_PROJET, entreesNav, estActif } from './navigation'
+import { useUtilisateur } from './utilisateur'
 
 // Barre latérale, à partir de 1 024 px. En dessous : BarreNavigationMobile.
 // Largeur : --cs-sidebar, dans globals.css.

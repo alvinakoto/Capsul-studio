@@ -1,8 +1,5 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { createBrowserClient } from '@supabase/ssr'
 import {
   FilePlusIcon, LayoutGridIcon, MapPinIcon, UserRoundPlusIcon, UsersRoundIcon, type LucideIcon,
 } from 'lucide-react'
@@ -55,51 +52,4 @@ export const NOUVEAU: EntreeNav[] = [
 export function estActif(pathname: string, href: string): boolean {
   if (pathname === NOUVEAU_PROJET || pathname === NOUVEAU_CLIENT) return href === pathname
   return pathname === href || pathname.startsWith(href + '/')
-}
-
-function supabaseNavigateur() {
-  return createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  )
-}
-
-// Valeurs brutes de users.role (sans accent en base)
-const LIBELLES_ROLE: Record<string, string> = { charge: 'Chargé', admin: 'Admin' }
-
-/**
- * Libellé du rôle, seulement pour un compte actif : « Admin » ne vaut que pour
- * un compte actif, comme private.is_admin(). Un compte n'est inactif que si
- * `actif` vaut false ; sans réponse lisible, aucun libellé.
- */
-function libelleRole(ligne: { role?: string | null; actif?: boolean | null }): string | null {
-  if (ligne.actif === false) return 'Compte inactif'
-  if (ligne.actif !== true || !ligne.role) return null
-  return LIBELLES_ROLE[ligne.role] ?? ligne.role
-}
-
-/** Nom et rôle du chargé connecté, et déconnexion. */
-export function useUtilisateur() {
-  const router = useRouter()
-  const [nom, setNom] = useState<string | null>(null)
-  const [role, setRole] = useState<string | null>(null)
-
-  useEffect(() => {
-    const charger = async () => {
-      const supabase = supabaseNavigateur()
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-      const { data } = await supabase.from('users').select('full_name, role, actif').eq('id', user.id).single()
-      setNom(data?.full_name ?? user.email?.split('@')[0] ?? null)
-      setRole(data ? libelleRole(data) : null)
-    }
-    charger()
-  }, [])
-
-  const deconnecter = async () => {
-    await supabaseNavigateur().auth.signOut()
-    router.push('/login')
-  }
-
-  return { nom, role, deconnecter }
 }
