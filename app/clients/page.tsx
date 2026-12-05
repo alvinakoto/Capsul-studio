@@ -12,10 +12,10 @@ import {
 } from '@/components/clients/recherche'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
-import { listerClients, nomPersonne, sansChargeActif, type Client } from '@/lib/supabase/clients'
+import { listerClients, nomPersonne, sansChargeActif, statutsAffiches, type Client } from '@/lib/supabase/clients'
 import { listerVilles } from '@/lib/supabase/villes'
 import {
-  EXPLOITATIONS_RECHERCHEES, LIBELLES_EXPLOITATION, LIBELLES_STATUT_CLIENT, STATUTS_CLIENT, type StatutClient,
+  EXPLOITATIONS_RECHERCHEES, LIBELLES_EXPLOITATION, LIBELLES_STATUT_CLIENT, type StatutClient, type StatutClientDeduit,
 } from '@/lib/data/suivi'
 import type { Ville } from '@/lib/data/villes'
 import { euros } from '@/lib/utils/format'
@@ -33,21 +33,23 @@ interface Donnees {
   villes: Ville[]
   comptes: Compte[]
   moi: Compte | null
+  /** Statut affiché de chaque client (vue clients_liste). */
+  statuts: Map<string, string>
 }
 
 export default function ClientsPage() {
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [recherche, setRecherche] = useState('')
-  const [statut, setStatut] = useState<StatutClient | null>(null)
+  const [statut, setStatut] = useState<StatutClient | StatutClientDeduit | null>(null)
   const [portefeuille, setPortefeuille] = useState<Portefeuille>('tous')
   const [aCompleter, setACompleter] = useState(false)
   const [criteres, setCriteres] = useState<CriteresRecherche>(CRITERES_RECHERCHE_VIDES)
   const [criteresOuverts, setCriteresOuverts] = useState(false)
 
   useEffect(() => {
-    Promise.all([chargerEquipe(createClient()), listerClients(), listerVilles()])
-      .then(([equipe, clients, villes]) => setDonnees({ clients, villes, ...equipe }))
+    Promise.all([chargerEquipe(createClient()), listerClients(), listerVilles(), statutsAffiches()])
+      .then(([equipe, clients, villes, statuts]) => setDonnees({ clients, villes, statuts, ...equipe }))
       .catch((err) => {
         console.error('Chargement des clients échoué :', err)
         setErreur('Impossible de charger les clients. Vérifiez la connexion, puis rechargez la page.')
@@ -58,6 +60,7 @@ export default function ClientsPage() {
   const comptes = useMemo(() => donnees?.comptes ?? [], [donnees])
   const villes = useMemo(() => donnees?.villes ?? [], [donnees])
   const moi = donnees?.moi ?? null
+  const statutDe = (c: Client) => donnees?.statuts.get(c.id) ?? c.statut
 
   // Villes hors catalogue citées par les clients, proposées dans le critère de ville
   const horsCatalogue = useMemo(() => {
@@ -75,13 +78,15 @@ export default function ClientsPage() {
 
   const filtres = clients.filter((c) =>
     correspondRecherche(c, recherche)
-    && (!statut || c.statut === statut)
+    && (!statut || statutDe(c) === statut)
     && (portefeuille !== 'miens' || estMien(c))
     && (portefeuille !== 'sans_charge' || estSansCharge(c))
     && (!aCompleter || c.aCompleter)
     && correspondCriteres(c, criteres, villes))
 
-  const parStatut = STATUTS_CLIENT.map((s) => ({ s, n: clients.filter((c) => c.statut === s).length }))
+  // Les 7 statuts de Notion : Sous offre, Sous projet et Standby se déduisent des opérations (vue clients_liste)
+  const parStatut = (Object.keys(LIBELLES_STATUT_CLIENT) as (StatutClient | StatutClientDeduit)[])
+    .map((s) => ({ s, n: clients.filter((c) => statutDe(c) === s).length }))
   const nbMiens = clients.filter(estMien).length
   const nbSansCharge = clients.filter(estSansCharge).length
   const nbACompleter = clients.filter((c) => c.aCompleter).length
@@ -276,7 +281,7 @@ export default function ClientsPage() {
         <ul className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtres.map((c) => (
             <li key={c.id}>
-              <CarteClient client={c} comptes={comptes} villes={villes} moiId={moi?.id ?? null} />
+              <CarteClient client={c} statut={statutDe(c)} comptes={comptes} villes={villes} moiId={moi?.id ?? null} />
             </li>
           ))}
         </ul>
@@ -304,7 +309,7 @@ function Filtre({ actif, onClick, libelle, nombre }: { actif: boolean; onClick: 
   )
 }
 
-function CarteClient({ client, comptes, villes, moiId }: { client: Client; comptes: Compte[]; villes: Ville[]; moiId: string | null }) {
+function CarteClient({ client, statut, comptes, villes, moiId }: { client: Client; statut: string; comptes: Compte[]; villes: Ville[]; moiId: string | null }) {
   const principale = client.personnes[0]
   const autres = client.personnes.length - 1
   const charge = comptes.find((c) => c.id === client.chargeId)
@@ -326,7 +331,7 @@ function CarteClient({ client, comptes, villes, moiId }: { client: Client; compt
     >
       <div className="flex items-start justify-between gap-3">
         <h2 className="cs-h3 min-w-0 [overflow-wrap:anywhere]">{client.nom}</h2>
-        <PastilleStatut statut={client.statut} />
+        <PastilleStatut statut={statut} />
       </div>
 
       {principale ? (

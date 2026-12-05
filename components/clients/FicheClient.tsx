@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { ChevronLeftIcon, PlusIcon, StarIcon, Trash2Icon } from 'lucide-react'
 import ActionsContact from './ActionsContact'
@@ -10,7 +10,7 @@ import OrigineClient from './OrigineClient'
 import PastilleStatut from './PastilleStatut'
 import { Alerte, Champ, GroupePuces, Puce, Section, Selecteur, decritPar, styleErreur } from './champs'
 import { Textarea } from '@/components/ui/textarea'
-import { IndicateurEnregistrement, useEnregistrementAuto, type StatutEnregistrement } from '@/lib/hooks/enregistrementAuto'
+import { EtatBloc, ErreurBloc, Lecture, Vide, useBloc, useInscriptions, type Inscrire } from '@/components/suivi/blocs'
 import { peutEtreCharge, type Compte } from '@/lib/supabase/charge'
 import type { Partenaire } from '@/lib/supabase/partenaires'
 import {
@@ -38,8 +38,6 @@ import { PAYS_PAR_DEFAUT, afficherTelephone } from '@/lib/utils/telephone'
 // Sans droit de modification (option 2), tout est en lecture. Les fiches
 // proposées, opérations, tâches, documents et le fil arrivent aux sprints suivants.
 
-type Inscrire = (vider: () => Promise<boolean>) => () => void
-
 interface Props {
   clientInitial: Client
   moi: Compte | null
@@ -50,24 +48,20 @@ interface Props {
   parrains: { id: string; nom: string }[]
   /** Arrivée depuis « Nouveau client » : message de confirmation. */
   cree: boolean
+  /** Statut déduit des opérations (vue clients_liste : Sous projet, Sous offre ou Standby), s'il diffère du statut saisi. */
+  statutDeduit?: string | null
+  /** Opérations, fiches et fil du client (sprint 2), rendus après les blocs (components/clients/SuiviClient.tsx). */
+  suivi?: (contexte: { peutModifier: boolean; onStatut: (statut: StatutClient) => void }) => ReactNode
 }
 
-export default function FicheClient({ clientInitial, moi, comptes, villes, partenaires: partenairesInitiaux, parrains, cree }: Props) {
+export default function FicheClient({ clientInitial, moi, comptes, villes, partenaires: partenairesInitiaux, parrains, cree, statutDeduit, suivi }: Props) {
   const [client, setClient] = useState(clientInitial)
   const [partenaires, setPartenaires] = useState(partenairesInitiaux)
   const majClient = useCallback((m: Partial<Client>) => setClient((c) => ({ ...c, ...m })), [])
 
   // Enregistrements en attente de chaque bloc, vidés avant de changer de chargé
   // (sans quoi une modification partirait après la perte du droit de modifier)
-  const vidages = useRef(new Set<() => Promise<boolean>>())
-  const inscrire = useCallback<Inscrire>((vider) => {
-    vidages.current.add(vider)
-    return () => { vidages.current.delete(vider) }
-  }, [])
-  const toutEnregistrer = useCallback(
-    async () => (await Promise.all([...vidages.current].map((vider) => vider()))).every(Boolean),
-    [],
-  )
+  const { inscrire, toutEnregistrer } = useInscriptions()
 
   const peutModifier = peutModifierClient(client.chargeId, moi, comptes)
   const peutReattribuer = peutReattribuerClient(client.chargeId, moi, comptes)
@@ -88,7 +82,8 @@ export default function FicheClient({ clientInitial, moi, comptes, villes, parte
       <div className="min-w-0">
         <h1 className="cs-h1 [overflow-wrap:anywhere]">{client.nom}</h1>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px]" style={{ color: 'var(--cs-mist)' }}>
-          <PastilleStatut statut={client.statut} />
+          <PastilleStatut statut={statutDeduit ?? client.statut} />
+          {statutDeduit && <span>Statut saisi : {LIBELLES_STATUT_CLIENT[client.statut]}</span>}
           <span>
             {sansCharge ? (
               <span className="font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>Sans chargé</span>
@@ -129,64 +124,11 @@ export default function FicheClient({ clientInitial, moi, comptes, villes, parte
           partenaires={partenaires} onPartenaireCree={ajouterPartenaire} parrains={parrains}
         />
         <BlocNotes client={client} lectureSeule={lectureSeule} inscrire={inscrire} />
+        {suivi?.({ peutModifier, onStatut: (statut) => majClient({ statut }) })}
       </div>
     </div>
   )
 }
-
-// ─── Enregistrement d'un bloc ─────────────────────────────────────────────────
-
-/**
- * useEnregistrementAuto pour un bloc de la fiche : garde le message d'erreur
- * traduit de la dernière écriture, et inscrit le bloc pour qu'il soit vidé
- * avant un changement de chargé. `payload` null : saisie à corriger, rien ne part.
- */
-function useBloc<T>(payload: T | null, enregistrer: (p: T) => Promise<void>, inscrire: Inscrire) {
-  const [erreur, setErreur] = useState<string | null>(null)
-  const enregistrerEtTraduire = useCallback(async (p: T) => {
-    try {
-      await enregistrer(p)
-      setErreur(null)
-    } catch (err) {
-      setErreur(messageErreurClient(err))
-      throw err
-    }
-  }, [enregistrer])
-  const { statut, enregistrerMaintenant } = useEnregistrementAuto(payload, enregistrerEtTraduire)
-  useEffect(() => inscrire(enregistrerMaintenant), [inscrire, enregistrerMaintenant])
-  return { statut, enregistrerMaintenant, erreur }
-}
-
-/** État d'un bloc : à corriger (rien ne part), sinon celui de l'enregistrement automatique. */
-function EtatBloc({ statut, aCorriger, lectureSeule, onReessayer }: {
-  statut: StatutEnregistrement
-  aCorriger: boolean
-  lectureSeule: boolean
-  onReessayer: () => void
-}) {
-  if (lectureSeule) return null
-  if (aCorriger) return <span className="text-[12px] font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>À corriger, non enregistré</span>
-  return <IndicateurEnregistrement statut={statut} onReessayer={onReessayer} />
-}
-
-function ErreurBloc({ statut, erreur }: { statut: StatutEnregistrement; erreur: string | null }) {
-  if (statut !== 'error' || !erreur) return null
-  return <Alerte ton="erreur" className="mt-4">{erreur}</Alerte>
-}
-
-/** Valeur en lecture seule : libellé et texte. */
-function Lecture({ libelle, children }: { libelle: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <p className="cs-label">{libelle}</p>
-      <div className="mt-1 text-[14px] font-medium [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>{children}</div>
-    </div>
-  )
-}
-
-const Vide = ({ children = 'Non renseigné' }: { children?: ReactNode }) => (
-  <span style={{ color: 'var(--cs-mist)' }}>{children}</span>
-)
 
 // ─── Personnes ────────────────────────────────────────────────────────────────
 
@@ -275,7 +217,7 @@ function CartePersonne({ personne, lectureSeule, inscrire, onEnregistree, onPrin
     })
     onEnregistree(p)
   }, [personne.id, onEnregistree])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire)
+  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurClient)
   // Nom, appel, WhatsApp et mail : la saisie si elle est valide (elle part en base), sinon ce qui est enregistré
   const valide: Personne = payload ? { ...personne, ...payload } : personne
   const nom = nomPersonne(valide) || 'Personne sans nom'
@@ -419,7 +361,7 @@ function BlocDossier({ client, lectureSeule, inscrire, onEnregistre }: {
     await modifierClient(client.id, p)
     onEnregistre({ nom: p.nom, statut: p.statut, typeClient: p.typeClient, dateSignature: p.dateSignature })
   }, [client.id, onEnregistre])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire)
+  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurClient)
 
   return (
     <Section
@@ -592,7 +534,7 @@ function BlocCriteres({ client, villes, lectureSeule, inscrire }: {
     await modifierVillesClient(client.id, ajouts, retraits)
     villesEnregistrees.current = villeIds
   }, [client.id])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire)
+  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurClient)
 
   const nomsVilles = villes.filter((v) => saisie.villeIds.includes(v.id)).map((v) => v.nom)
 
@@ -638,7 +580,7 @@ function BlocOrigine({ client, lectureSeule, inscrire, partenaires, onPartenaire
   const enregistrer = useCallback(async (p: NonNullable<typeof payload>) => {
     await modifierClient(client.id, p)
   }, [client.id])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire)
+  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurClient)
 
   const apporteur = saisie.origine === 'partenaire' ? partenaires.find((p) => p.id === saisie.apporteurPartenaireId) : undefined
   const parrain = saisie.origine === 'recommandation_client' ? parrains.find((p) => p.id === saisie.parrainClientId) : undefined
@@ -678,7 +620,7 @@ function BlocNotes({ client, lectureSeule, inscrire }: { client: Client; lecture
   const enregistrer = useCallback(async (p: { notes: string | null }) => {
     await modifierClient(client.id, p)
   }, [client.id])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire)
+  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurClient)
 
   return (
     <Section

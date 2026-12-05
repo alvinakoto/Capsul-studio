@@ -4,10 +4,11 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
 import FicheClient from '@/components/clients/FicheClient'
+import SuiviClient from '@/components/clients/SuiviClient'
 import { Alerte } from '@/components/clients/champs'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
-import { chargerClient, listerNomsClients, type Client } from '@/lib/supabase/clients'
+import { chargerClient, listerNomsClients, statutsAffiches, type Client } from '@/lib/supabase/clients'
 import { listerPartenaires, type Partenaire } from '@/lib/supabase/partenaires'
 import { listerVilles } from '@/lib/supabase/villes'
 import type { Ville } from '@/lib/data/villes'
@@ -21,6 +22,7 @@ interface Donnees {
   villes: Ville[]
   partenaires: Partenaire[]
   clients: { id: string; nom: string }[]
+  statutAffiche: string | null
 }
 
 export default function ClientPage() {
@@ -38,8 +40,9 @@ export default function ClientPage() {
   }, [cree, id])
 
   useEffect(() => {
-    Promise.all([chargerClient(id), chargerEquipe(createClient()), listerVilles(), listerPartenaires(), listerNomsClients()])
-      .then(([client, equipe, villes, partenaires, clients]) => setDonnees({ client, ...equipe, villes, partenaires, clients }))
+    Promise.all([chargerClient(id), chargerEquipe(createClient()), listerVilles(), listerPartenaires(), listerNomsClients(), statutsAffiches()])
+      .then(([client, equipe, villes, partenaires, clients, statuts]) =>
+        setDonnees({ client, ...equipe, villes, partenaires, clients, statutAffiche: statuts.get(id) ?? null }))
       .catch((err) => {
         console.error('Chargement du client échoué :', err)
         setErreur('Impossible de charger ce client. Vérifiez la connexion, puis rechargez la page.')
@@ -85,6 +88,13 @@ export default function ClientPage() {
       partenaires={donnees.partenaires}
       parrains={donnees.clients.filter((c) => c.id !== donnees.client?.id)}
       cree={cree}
+      statutDeduit={donnees.statutAffiche && donnees.statutAffiche !== donnees.client.statut ? donnees.statutAffiche : null}
+      suivi={({ peutModifier, onStatut }) => donnees.client && (
+        <SuiviClient
+          client={donnees.client} moi={donnees.moi} comptes={donnees.comptes} villes={donnees.villes}
+          partenaires={donnees.partenaires} peutModifier={peutModifier} onStatut={onStatut}
+        />
+      )}
     />
   )
 }

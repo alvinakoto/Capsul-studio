@@ -434,6 +434,16 @@ export async function chargerClient(id: string): Promise<Client | null> {
   return data ? ligneVersClient(data as unknown as LigneClient) : null
 }
 
+/**
+ * Statut affiché de chaque client (vue clients_liste, sprint 2) : Sous projet, Sous
+ * offre ou Standby déduits de ses opérations, sinon le statut saisi. Jamais écrit.
+ */
+export async function statutsAffiches(): Promise<Map<string, string>> {
+  const { data, error } = await createClient().from('clients_liste').select('id, statut_affiche')
+  if (error) throw error
+  return new Map((data as { id: string; statut_affiche: string }[]).map((l) => [l.id, l.statut_affiche]))
+}
+
 /** Noms des clients, pour choisir un parrain. */
 export async function listerNomsClients(): Promise<{ id: string; nom: string }[]> {
   const { data, error } = await createClient().from('clients').select('id, nom').eq('stade', 'client')

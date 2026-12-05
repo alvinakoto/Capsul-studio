@@ -208,7 +208,8 @@ const COLONNES_OPERATION = [
 const COLONNES_INTERVENANT = 'operation_id, user_id, role, ajoute_par, ajoute_le'
 const COLONNES_PARTENAIRE = 'operation_id, partenaire_id, role, created_at'
 const COLONNES_EVENEMENT = 'id, client_id, operation_id, type, evenement, auteur_id, contenu, donnees, created_at'
-const COLONNES_FICHE = 'id, name, address, city, type_bien, prix_achat, charge_id, client_id, created_at'
+// adresse : colonne écrite par le wizard ; address : ancienne colonne, lue en repli
+const COLONNES_FICHE = 'id, name, adresse, address, city, type_bien, prix_achat, charge_id, client_id, created_at'
 
 export function ligneVersOperation(l: LigneOperation): Operation {
   const dates = Object.fromEntries(DATES_OPERATION.map((d) => [d, (l[d] as string | null) ?? null])) as Dates
@@ -355,6 +356,7 @@ const ligneVersEvenement = (l: LigneEvenement): Evenement => ({
 interface LigneFiche {
   id: string
   name: string | null
+  adresse: string | null
   address: string | null
   city: string | null
   type_bien: string | null
@@ -366,8 +368,8 @@ interface LigneFiche {
 
 const ligneVersFiche = (l: LigneFiche): FicheResume => ({
   id: l.id,
-  nom: l.name?.trim() || l.address || 'Fiche sans adresse',
-  adresse: l.address,
+  nom: l.name?.trim() || l.adresse || l.address || 'Fiche sans adresse',
+  adresse: l.adresse ?? l.address,
   ville: l.city,
   typeBien: l.type_bien,
   prixAchat: nombre(l.prix_achat),
@@ -591,6 +593,15 @@ export async function listerFichesClient(clientId: string): Promise<FicheResume[
   return (data as LigneFiche[]).map(ligneVersFiche)
 }
 
+/** Fiches retenues par une opération du client : elles ne se délient pas (clé operations_fiche_du_client). */
+export async function fichesRetenues(clientId: string): Promise<Set<string>> {
+  if (!UUID.test(clientId)) return new Set()
+  const { data, error } = await createClient().from('operations').select('fiche_id').eq('client_id', clientId)
+    .not('fiche_id', 'is', null)
+  if (error) throw error
+  return new Set((data as { fiche_id: string }[]).map((l) => l.fiche_id))
+}
+
 /** Mes fiches sans client, à lier à un client. */
 export async function listerMesFichesLibres(userId: string): Promise<FicheResume[]> {
   const { data, error } = await createClient().from('projects').select(COLONNES_FICHE).eq('charge_id', userId)
@@ -605,6 +616,19 @@ export async function chargerFicheResume(id: string): Promise<FicheResume | null
   const { data, error } = await createClient().from('projects').select(COLONNES_FICHE).eq('id', id).maybeSingle()
   if (error) throw error
   return data ? ligneVersFiche(data as LigneFiche) : null
+}
+
+/**
+ * Ligne de la fiche retenue, avec les colonnes que lit donneesProjet()
+ * (lib/calculs/depuisProjet.ts) pour le « Barème actuel » des honoraires.
+ */
+export async function chargerFichePourBareme(ficheId: string): Promise<Record<string, unknown> | null> {
+  if (!UUID.test(ficheId)) return null
+  const { data, error } = await createClient().from('projects')
+    .select('id, prix_achat, travaux, frais_agence, honoraires_override, honoraires_capsul, frais_notaire_pct, mobilier, autres_frais')
+    .eq('id', ficheId).maybeSingle()
+  if (error) throw error
+  return data as Record<string, unknown> | null
 }
 
 // ─── Écriture ─────────────────────────────────────────────────────────────────
