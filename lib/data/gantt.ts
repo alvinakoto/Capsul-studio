@@ -57,9 +57,8 @@ export function ecart(jours: number): string {
 // ─── Règles métier ────────────────────────────────────────────────────────────
 
 /**
- * Durées par défaut d'un segment sans date (jours). Proposées le 5 décembre
- * 2026, à faire valider par Lucas (travaux) et Enzo (décoration) :
- * README, section 2.
+ * Durées par défaut d'un segment sans date (jours), validées par Alvin le
+ * 5 décembre 2026 (README, section 2).
  */
 export const DUREES_ESTIMEES = { offre: 14, compromis: 90, attente: 21, travaux: 60, deco: 30 } as const
 /** Une estimation tombée dans le passé est repoussée à aujourd'hui + 7 jours : elle n'est jamais « en retard ». */

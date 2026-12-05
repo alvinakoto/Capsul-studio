@@ -1,6 +1,6 @@
 # Vue Gantt des opérations : cadrage
 
-État au 5 décembre 2026 : **validé par Alvin** (« Oui à tout. Je suis tes reco. »), **construit et recetté le même jour** sur la base de recette (section 9). La migration `v2_compromis_prevu` est sur la recette ; **la production attend le feu vert d'Alvin**.
+État au 5 décembre 2026 : **validé par Alvin** (« Oui à tout. Je suis tes reco. »), **construit et recetté le même jour** sur la base de recette (section 9). La migration `v2_compromis_prevu` est **en production depuis le 5 décembre 2026** (version `20261205220240`, feu vert d'Alvin ; empreinte, fonction et vue identiques au banc et à la recette). Durées par défaut validées par Alvin le même jour.
 Maquette interactive (données fictives) : `docs/v2/vue-gantt/maquette.html`, publiée aussi en page privée.
 
 ## En bref
@@ -54,7 +54,7 @@ Pièges relevés dans les avis, que la maquette évite : flèches illisibles, gl
 - **Chevauchement** : une étape qui commence avant la fin de la précédente (par exemple des travaux prévus avant l'acte prévu), ou une limite de prêt après l'acte prévu : pastille rouge sur la barre et dans la colonne de gauche.
 - **Standby** : barre désaturée, pastille « Standby ».
 
-Durées par défaut des segments estimés, à faire valider par Lucas et Enzo (décision 3) :
+Durées par défaut des segments estimés, validées par Alvin le 5 décembre 2026 (décision 3) :
 
 | Segment | Proposé | D'où ça vient |
 |---|---|---|
@@ -137,7 +137,7 @@ Organisation du code : les règles dans un module pur (`lib/data/gantt.ts` : dat
 
 1. **Colonne `date_compromis_prevue`** : ajoutée (migration `v2_compromis_prevu`). Saisie dans la feuille de passage en Offre validée, le bloc Dates de l'opération et le Gantt ; « Compromis dans N j » sur les cartes en Offre validée.
 2. **Propagation** : option A. Retarder décale les dates prévues suivantes du même écart, avancer ne décale rien, Alt ne déplace que la date tenue.
-3. **Durées par défaut** : celles de la section 2, dans `DUREES_ESTIMEES` (`lib/data/gantt.ts`), à faire valider par Lucas (travaux) et Enzo (décoration).
+3. **Durées par défaut** : celles de la section 2, dans `DUREES_ESTIMEES` (`lib/data/gantt.ts`), validées par Alvin le 5 décembre 2026.
 4. **Charge** : seuil de 5 opérations simultanées par référent (`SEUIL_CHARGE_REFERENT`).
 5. **Standby** : dates figées dans le Gantt (aucune poignée, même pour un admin ; le panneau le dit).
 6. **Limite d'obtention du prêt** : se glisse avec une confirmation (« C'est une date du compromis : la changer suppose un avenant signé par les parties. »), seule confirmation de la vue.
@@ -153,7 +153,7 @@ Sources principales : centres d'aide et notes de version des outils cités (Micr
 ## 9. Réalisation et recette (5 décembre 2026)
 
 **Fichiers.**
-- Base : `supabase/migrations/20261205200000_v2_compromis_prevu.sql` (colonne, trigger du fil, vue `operations_tableau`) et son annulation dans `supabase/retour_arriere/` (README, section 12) ; tests `test/rls/12_compromis_prevu.sql`.
+- Base : `supabase/migrations/20261205220240_v2_compromis_prevu.sql` (colonne, trigger du fil, vue `operations_tableau`) et son annulation dans `supabase/retour_arriere/` (README, section 12) ; tests `test/rls/12_compromis_prevu.sql`.
 - Règles : `lib/data/gantt.ts` (dates retenues, estimations, segments, jalons, limite de prêt, chevauchements, propagation, référence initiale, échelle, charge), testées par `npx tsx test/gantt.ts` (78 vérifications).
 - Lecture : `listerOperationsGantt`, `clientsOuJInterviens`, `modificationsDesOperations` dans `lib/supabase/operations.ts` ; écriture par `modifierOperation`, inchangée.
 - Écran : `components/operations/gantt/` (`VueGantt`, `LigneGantt` mémoïsée, `PanneauGantt`), styles `cs-g-*` dans `app/globals.css`, bascule Colonnes | Gantt dans `app/operations/page.tsx`.
@@ -176,7 +176,6 @@ Sources principales : centres d'aide et notes de version des outils cités (Micr
 - Mineurs : total des flèches au-delà d'une butée, estimation écrite à « 0 j », champ du panneau gardant une date refusée, aperçu clavier qui survivait au passage dans le panneau, défilement qui revenait à « Aujourd'hui » à chaque changement d'échelle, étape suivante recouvrant les hachures d'un retard, Sous offre compté dans la charge, focus caché sous la colonne figée (`scroll-padding`), clic sans effet sur certains éléments de la barre, compteur et cartes des Colonnes à rafraîchir, création lue en UTC et date du jour figée, mémo des lignes cassé, étape sautée sans date sans barre.
 
 **Reste.**
-- Feu vert d'Alvin pour appliquer `v2_compromis_prevu` en production (puis renommer la migration et son annulation à la version donnée par la production, `git mv`). Sans conséquence d'ici là : les écrans du suivi sont derrière `SUIVI_ACTIF`, et la preview de la branche utilise la recette.
-- Durées par défaut à valider avec Lucas et Enzo ; seuil de charge à revoir à l'usage.
+- Seuil de charge à revoir à l'usage.
 - Reprise Notion : aucune colonne Notion ne porte un compromis prévu ; les opérations reprises auront des segments estimés tant qu'on ne complète pas leurs dates.
 - Plus tard : export PDF ou image, tâches du sprint 4 sur la ligne d'une opération dépliée.
