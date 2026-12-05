@@ -96,7 +96,7 @@ function LigneGanttBrute(p: PropsLigne) {
   segments(o, aujourdhui).forEach((s, i) => {
     const l = X(s.debut), w = Math.max(3, X(s.fin) - X(s.debut))
     if (s.phase === 'sous_offre') {
-      elements.push(<span key={`seg-${i}`} className="cs-g-seg" data-style="sous_offre" style={{ left: l, width: w }} />)
+      elements.push(<span key={`seg-${i}`} className="cs-g-seg" data-style="sous_offre" data-op={id} data-bulle={`Sous offre depuis le ${jourLong(s.debut)}`} style={{ left: l, width: w }} />)
       elements.push(<span key="texte-sous-offre" className="cs-g-texte" style={{ left: l + w + 8 }}>Sous offre depuis {aujourdhui - s.debut}{' '}j</span>)
       return
     }
@@ -134,13 +134,13 @@ function LigneGanttBrute(p: PropsLigne) {
         aria-label={`${LIBELLES_PRISE.date_limite_pret}, ${jourLong(pret.jour)}${etat ? `, ${etat}` : ''}. Flèches pour décaler, Entrée pour valider.`}
         style={{ left: X(pret.jour) }} />
     ) : (
-      <span key="pret" className="cs-g-pret" data-alerte={pret.alerte ? '' : undefined} data-bulle={bulle} style={{ left: X(pret.jour) }} />
+      <span key="pret" className="cs-g-pret" data-alerte={pret.alerte ? '' : undefined} data-op={id} data-bulle={bulle} style={{ left: X(pret.jour) }} />
     ))
   }
   if (pret?.accordee && dates.date_accord_pret) {
     const jour = jourDe(dates.date_accord_pret as string)
     elements.push(
-      <span key="accord" className="cs-g-accord" data-bulle={`Accord de prêt\n${jourLong(jour)}`} style={{ left: X(jour) }}>
+      <span key="accord" className="cs-g-accord" data-op={id} data-bulle={`Accord de prêt\n${jourLong(jour)}`} style={{ left: X(jour) }}>
         <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2l2 2 4-4.4" stroke="#fff" strokeWidth="1.8" fill="none" /></svg>
       </span>,
     )
@@ -156,7 +156,7 @@ function LigneGanttBrute(p: PropsLigne) {
       <button key={`jalon-${j.type}`} type="button" {...commun} data-op={id} data-prise={j.cle}
         aria-label={`${nom}, ${j.nature === 'estime' ? 'estimé' : 'prévu'}, ${jourLong(j.jour)}. Flèches pour décaler, Entrée pour valider.`} />
     ) : (
-      <span key={`jalon-${j.type}`} {...commun} />
+      <span key={`jalon-${j.type}`} {...commun} data-op={id} />
     ))
   }
 
@@ -172,7 +172,7 @@ function LigneGanttBrute(p: PropsLigne) {
   }
 
   conflits.forEach((c, i) => {
-    elements.push(<span key={`conflit-${i}`} className="cs-g-chevauchement" data-bulle={`Chevauchement\n${c.texte}`} style={{ left: X(c.jour) }}><IconeAlerte /></span>)
+    elements.push(<span key={`conflit-${i}`} className="cs-g-chevauchement" title={c.texte} style={{ left: X(c.jour) }}><IconeAlerte /></span>)
   })
 
   const dv = derive(o, p.reference)

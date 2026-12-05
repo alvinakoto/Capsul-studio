@@ -21,7 +21,10 @@ import { LIBELLES_DATE, rangEtape, type DateOperation, type Etape, type StatutOp
 export type Jour = number
 const MS_JOUR = 86_400_000
 
-export function jourDe(iso: string): Jour {
+const PARIS = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' })
+/** « 2026-12-05 », ou un horodatage, lu à l'heure de Paris (comme aujourdhuiParis). */
+export function jourDe(valeur: string): Jour {
+  const iso = valeur.length > 10 ? PARIS.format(new Date(valeur)) : valeur
   const [a, m, j] = iso.slice(0, 10).split('-').map(Number)
   return Math.round(Date.UTC(a, m - 1, j) / MS_JOUR)
 }
@@ -141,6 +144,19 @@ export function estGlissable(o: OperationGantt, cle: CleGantt): boolean {
   }
 }
 
+/** Date prévue d'une étape pas encore franchie : celles que la propagation décale (même en Offre validée pour l'acte prévu). */
+export function estAVenir(o: OperationGantt, cle: (typeof CHAINE)[number]): boolean {
+  const r = rang(o)
+  if (r < R.offre) return false
+  switch (cle) {
+    case 'date_compromis_prevue': return r <= R.offre
+    case 'date_acte_prevue': return r <= R.compromis
+    case 'date_debut_travaux': return r <= R.acte
+    case 'date_fin_travaux_prevue': return r <= R.travaux
+    case 'date_livraison_prevue': return r <= R.deco
+  }
+}
+
 /** Dates retenues pour le dessin, à partir des dates stockées (`dates` remplace celles de l'opération, pour un aperçu). */
 export function bornes(o: OperationGantt, aujourdhui: Jour, dates = o.dates): Bornes {
   const r = rang(o)
@@ -150,26 +166,37 @@ export function bornes(o: OperationGantt, aujourdhui: Jour, dates = o.dates): Bo
   const estime = (depuis: Jour, duree: number, cle: CleGantt): DateRetenue =>
     ({ jour: Math.max(depuis + duree, aujourdhui + MARGE_ESTIMATION), nature: 'estime', cle })
 
+  // Étape sautée sans date (on avance librement, et on peut reculer) : l'estimation de l'étape en cours part
+  // de la dernière date connue, sinon de la création de l'opération
+  const creation = jourDe(o.creeLe)
   const offre = r >= R.offre ? j('date_offre_validee') : null
   let compromis: DateRetenue | null = null
   if (r > R.offre) compromis = reel('date_compromis') ?? prevu('date_compromis_prevue')
-  else if (r === R.offre) compromis = prevu('date_compromis_prevue') ?? (offre !== null ? estime(offre, DUREES_ESTIMEES.offre, 'date_compromis_prevue') : null)
+  else if (r === R.offre) compromis = prevu('date_compromis_prevue') ?? estime(offre ?? creation, DUREES_ESTIMEES.offre, 'date_compromis_prevue')
 
   let acte: DateRetenue | null = null
   if (r > R.compromis) acte = reel('date_acte') ?? prevu('date_acte_prevue')
-  else if (r === R.compromis) acte = prevu('date_acte_prevue') ?? (compromis ? estime(compromis.jour, DUREES_ESTIMEES.compromis, 'date_acte_prevue') : null)
+  else if (r === R.compromis) acte = prevu('date_acte_prevue') ?? estime(compromis?.jour ?? offre ?? creation, DUREES_ESTIMEES.compromis, 'date_acte_prevue')
   else if (r === R.offre) acte = prevu('date_acte_prevue')
 
   let debutTravaux: DateRetenue | null = null
   if (r > R.acte) debutTravaux = reel('date_debut_travaux')
-  else if (r >= R.offre) debutTravaux = prevu('date_debut_travaux') ?? (r === R.acte && acte ? estime(acte.jour, DUREES_ESTIMEES.attente, 'date_debut_travaux') : null)
+  else if (r >= R.offre) debutTravaux = prevu('date_debut_travaux') ?? (r === R.acte ? estime(acte?.jour ?? compromis?.jour ?? creation, DUREES_ESTIMEES.attente, 'date_debut_travaux') : null)
 
   let finTravaux: DateRetenue | null = null
   if (r > R.travaux) finTravaux = reel('date_fin_travaux') ?? prevu('date_fin_travaux_prevue')
-  else if (r >= R.offre) finTravaux = prevu('date_fin_travaux_prevue') ?? (debutTravaux ? estime(debutTravaux.jour, DUREES_ESTIMEES.travaux, 'date_fin_travaux_prevue') : null)
+  else if (r >= R.offre) {
+    finTravaux = prevu('date_fin_travaux_prevue')
+      ?? (debutTravaux ? estime(debutTravaux.jour, DUREES_ESTIMEES.travaux, 'date_fin_travaux_prevue')
+        : r === R.travaux ? estime(acte?.jour ?? creation, DUREES_ESTIMEES.travaux, 'date_fin_travaux_prevue') : null)
+  }
 
   let livraison: DateRetenue | null = null
-  if (r >= R.offre) livraison = prevu('date_livraison_prevue') ?? (finTravaux ? estime(finTravaux.jour, DUREES_ESTIMEES.deco, 'date_livraison_prevue') : null)
+  if (r >= R.offre) {
+    livraison = prevu('date_livraison_prevue')
+      ?? (finTravaux ? estime(finTravaux.jour, DUREES_ESTIMEES.deco, 'date_livraison_prevue')
+        : r === R.deco ? estime(creation, DUREES_ESTIMEES.deco, 'date_livraison_prevue') : null)
+  }
 
   return { offre, compromis, acte, debutTravaux, finTravaux, livraison }
 }
@@ -222,10 +249,18 @@ export function segments(o: OperationGantt, aujourdhui: Jour, dates = o.dates): 
     travaux: b.debutTravaux?.nature === 'estime', deco: b.finTravaux?.nature === 'estime',
   }[p])
   const out: Segment[] = []
-  for (const [phase, debut, fin] of phases) {
+  const creation = jourDe(o.creeLe)
+  let finPrecedente: Jour | null = null
+  let apresRetard = false
+  for (const [phase, debutBrut, fin] of phases) {
+    const rangPhase = rangEtape(ETAPE_DE_PHASE[phase])
+    // Début inconnu (étape sautée sans date) : la fin de l'étape d'avant, sinon la création pour l'étape en cours.
+    // Après un retard, les étapes suivantes partent d'aujourd'hui : elles ne recouvrent pas les hachures.
+    let debut = debutBrut ?? finPrecedente ?? (rangPhase === r ? creation : null)
+    if (debut !== null && apresRetard) debut = Math.max(debut, aujourdhui)
+    finPrecedente = fin?.jour ?? finPrecedente
     if (debut === null || !fin || fin.jour < debut) continue
     if (fin.jour === debut && phase === 'attente') continue
-    const rangPhase = rangEtape(ETAPE_DE_PHASE[phase])
     const aVenir: StyleSegment = fin.nature === 'estime' || debutEstime(phase) ? 'estime' : 'prevu'
     if (rangPhase < r) {
       out.push({ phase, debut, fin: fin.jour, style: 'reel' })
@@ -236,7 +271,10 @@ export function segments(o: OperationGantt, aujourdhui: Jour, dates = o.dates): 
       const droite = fin.jour - Math.max(debut, aujourdhui)
       if (debut < aujourdhui) out.push({ phase, debut, fin: Math.min(aujourdhui, fin.jour), style: 'reel', coupe: fin.jour > aujourdhui ? 'gauche' : undefined, muet: fin.jour > aujourdhui && droite > gauche })
       if (fin.jour > aujourdhui) out.push({ phase, debut: Math.max(debut, aujourdhui), fin: fin.jour, style: aVenir, coupe: debut < aujourdhui ? 'droite' : undefined, muet: debut < aujourdhui && gauche >= droite })
-      if (fin.jour < aujourdhui && fin.nature === 'prevu') out.push({ phase, debut: fin.jour, fin: aujourdhui, style: 'retard', retard: aujourdhui - fin.jour, cle: fin.cle })
+      if (fin.jour < aujourdhui && fin.nature === 'prevu') {
+        out.push({ phase, debut: fin.jour, fin: aujourdhui, style: 'retard', retard: aujourdhui - fin.jour, cle: fin.cle })
+        apresRetard = true
+      }
     }
   }
   return out
@@ -294,7 +332,7 @@ export function chevauchements(o: OperationGantt, aujourdhui: Jour, dates = o.da
   const out: Chevauchement[] = []
   let precedent: { jour: Jour; libelle: string } | null = null
   for (const [d, libelle] of suite) {
-    if (!d) continue
+    if (!d || d.nature === 'estime') continue
     if (precedent && d.jour < precedent.jour) out.push({ jour: d.jour, texte: `${libelle} avant ${precedent.libelle.toLowerCase()}` })
     precedent = { jour: d.jour, libelle }
   }
@@ -328,14 +366,16 @@ export function prochaineDate(o: OperationGantt, aujourdhui: Jour): number {
 /** Date minimale d'une prise : jamais avant la date qui la précède. */
 function minimum(o: OperationGantt, cle: CleGantt, aujourdhui: Jour, dates: OperationGantt['dates']): Jour {
   const b = bornes(o, aujourdhui, dates)
-  const offre = b.offre ?? aujourdhui
+  const sur = (d: DateRetenue | null) => (d && d.nature !== 'estime' ? d.jour : null)
+  const offre = b.offre ?? jourDe(o.creeLe)
+  const compromis = sur(b.compromis), acte = sur(b.acte), debut = sur(b.debutTravaux), fin = sur(b.finTravaux)
   switch (cle) {
     case 'date_compromis_prevue': return offre + 1
-    case 'date_acte_prevue': return (b.compromis?.jour ?? offre) + 1
-    case 'date_limite_pret': return (b.compromis?.jour ?? offre) + 1
-    case 'date_debut_travaux': return b.acte?.jour ?? (b.compromis?.jour ?? offre) + 1
-    case 'date_fin_travaux_prevue': return (b.debutTravaux?.jour ?? aujourdhui) + 1
-    case 'date_livraison_prevue': return b.finTravaux?.jour ?? aujourdhui
+    case 'date_acte_prevue':
+    case 'date_limite_pret': return (compromis ?? offre) + 1
+    case 'date_debut_travaux': return acte ?? (compromis ?? offre) + 1
+    case 'date_fin_travaux_prevue': return (debut ?? acte ?? compromis ?? offre) + 1
+    case 'date_livraison_prevue': return fin ?? debut ?? acte ?? compromis ?? offre
   }
 }
 
@@ -362,15 +402,16 @@ export function decaler(o: OperationGantt, prise: Prise, delta: number, aujourdh
   const depart = Object.fromEntries(cles.map((c) => [c, valeurDe(o, c, aujourdhui)])) as Record<CleGantt, Jour | null>
   if (cles.some((c) => depart[c] === null)) return { dates: avant, changements: {}, ecart: 0, suivantes: [] }
   const dates = { ...avant }
+  // La butée limite un recul, sans jamais pousser en avant une date qui chevauche déjà (Alt, données reprises)
   let applique = delta
-  const mini = minimum(o, cles[0], aujourdhui, avant)
-  if (depart[cles[0]]! + applique < mini) applique = mini - depart[cles[0]]!
+  if (delta < 0) applique = Math.max(delta, Math.min(0, minimum(o, cles[0], aujourdhui, avant) - depart[cles[0]]!))
+  if (applique === 0) return { dates: avant, changements: {}, ecart: 0, suivantes: [] }
   for (const c of cles) dates[c] = isoDe(depart[c]! + applique)
   const suivantes: CleGantt[] = []
   if (applique > 0 && !seule && prise !== 'date_limite_pret') {
     const derniere = cles[cles.length - 1] as (typeof CHAINE)[number]
     for (const c of CHAINE.slice(CHAINE.indexOf(derniere) + 1)) {
-      if (estGlissable(o, c) && avant[c]) {
+      if (estAVenir(o, c) && avant[c]) {
         dates[c] = isoDe(jourDe(avant[c] as string) + applique)
         suivantes.push(c)
       }
@@ -493,7 +534,9 @@ export const libelleMois = (j: Jour) => `${MOIS_LONGS[date(j).getUTCMonth()]} ${
 export interface CaseCharge { debut: Jour; fin: Jour; operations: number; jalons: number }
 /** Opérations en cours et jalons (compromis, acte, livraison) de chaque période. */
 export function charge(ops: OperationGantt[], periodes: Unite[], aujourdhui: Jour): CaseCharge[] {
-  const pre = ops.map((o) => ({ etendue: etendue(o, aujourdhui), jalons: jalons(o, aujourdhui).map((j) => j.jour) }))
+  // De l'offre validée à la livraison prévue : une opération Sous offre ne compte pas ; un jalon estimé non plus
+  const pre = ops.filter((o) => rang(o) >= R.offre)
+    .map((o) => ({ etendue: etendue(o, aujourdhui), jalons: jalons(o, aujourdhui).filter((j) => j.nature !== 'estime').map((j) => j.jour) }))
   return periodes.map((u) => ({
     debut: u.debut,
     fin: u.fin,
@@ -503,7 +546,7 @@ export function charge(ops: OperationGantt[], periodes: Unite[], aujourdhui: Jou
 }
 /** Jalons de l'équipe par période, par type. */
 export function jalonsParPeriode(ops: OperationGantt[], periodes: Unite[], aujourdhui: Jour): Record<TypeJalon, number>[] {
-  const tous = ops.flatMap((o) => jalons(o, aujourdhui))
+  const tous = ops.flatMap((o) => jalons(o, aujourdhui)).filter((j) => j.nature !== 'estime')
   return periodes.map((u) => {
     const c: Record<TypeJalon, number> = { compromis: 0, acte: 0, livraison: 0 }
     for (const j of tous) if (j.jour >= u.debut && j.jour < u.fin) c[j.type]++

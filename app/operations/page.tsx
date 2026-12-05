@@ -66,7 +66,12 @@ function PageOperations() {
   const ecranLarge = useEcranLarge()
   // API d'historique native (prise en charge par Next, useSearchParams suit) : après un chargement direct de
   // « ?vue=gantt », router.replace remettait l'ancienne adresse (constaté en recette, Next 16.2)
-  const changerVue = (v: 'colonnes' | 'gantt') => window.history.replaceState(null, '', `?vue=${v}`)
+  // Retour aux colonnes : les cartes se rechargent (les dates ont pu changer dans le Gantt)
+  const [rechargement, setRechargement] = useState(0)
+  const changerVue = (v: 'colonnes' | 'gantt') => {
+    if (v === 'colonnes' && vue === 'gantt') setRechargement((n) => n + 1)
+    window.history.replaceState(null, '', `?vue=${v}`)
+  }
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [onglet, setOnglet] = useState<Onglet>('en_cours')
@@ -96,6 +101,13 @@ function PageOperations() {
         setErreur('Impossible de charger les opérations. Vérifiez la connexion, puis rechargez la page.')
       })
   }, [])
+
+  useEffect(() => {
+    if (rechargement === 0) return
+    listerTableau()
+      .then((operations) => setDonnees((d) => d && { ...d, operations }))
+      .catch((err) => console.error('Rechargement des opérations échoué :', err))
+  }, [rechargement])
 
   const operations = useMemo(() => donnees?.operations ?? [], [donnees])
   const comptes = useMemo(() => donnees?.comptes ?? [], [donnees])
@@ -254,7 +266,7 @@ function PageOperations() {
 
           {filtresActifs && (
             <p className="flex flex-wrap items-center gap-3 text-[12px]" style={{ color: 'var(--cs-mist)' }} aria-live="polite">
-              {visiblesEtape.length === 0 ? 'Aucun résultat' : `${visiblesEtape.length} résultat${visiblesEtape.length > 1 ? 's' : ''}`}
+              {(() => { const n = gantt ? visibles.length : visiblesEtape.length; return n === 0 ? 'Aucun résultat' : `${n} résultat${n > 1 ? 's' : ''}` })()}
               <button type="button" onClick={effacerFiltres} className="cs-link cs-cible text-[12px]">Effacer les filtres</button>
             </p>
           )}

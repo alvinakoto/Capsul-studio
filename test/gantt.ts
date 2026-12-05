@@ -29,7 +29,8 @@ const op = (etape: OperationGantt['etape'], dates: Record<string, number>, statu
 // ─── 1. Jours ─────────────────────────────────────────────────────────────────
 
 verifier('Aller-retour d’une date', isoDe(jourDe('2027-02-28')), '2027-02-28')
-verifier('Un horodatage se lit par sa date', jourDe('2026-12-05T23:10:00Z'), AUJ)
+verifier('Un horodatage se lit à l’heure de Paris (23 h 10 UTC le 5 = le 6 à Paris)', jourDe('2026-12-05T23:10:00Z'), AUJ + 1)
+verifier('Un horodatage de l’après-midi : même jour', jourDe('2026-12-05T14:00:00Z'), AUJ)
 verifier('Semaine ISO du 7 décembre 2026', semaineIso(jourDe('2026-12-07')), 50)
 verifier('Semaine ISO du 28 décembre 2026 (année de 53 semaines)', semaineIso(jourDe('2026-12-28')), 53)
 verifier('Semaine ISO du 4 janvier 2027', semaineIso(jourDe('2027-01-04')), 1)
@@ -120,6 +121,36 @@ verifier('Glissables en Compromis', [...CHAINE, 'date_limite_pret' as const].fil
 verifier('Glissables en Travaux', [...CHAINE].filter((c) => estGlissable(travaux, c)), ['date_fin_travaux_prevue', 'date_livraison_prevue'])
 verifier('Prêt accordé : la limite ne se glisse plus', estGlissable(op('compromis', { date_compromis: -58, date_limite_pret: -3, date_accord_pret: -6 }), 'date_limite_pret'), false)
 verifier('Sous offre : rien ne se glisse', [...CHAINE].filter((c) => estGlissable(sous, c)), [])
+
+// Revue du 5 décembre 2026 : cas limites
+const chevaucheEstime = op('compromis', { date_offre_validee: -30, date_compromis: -20, date_debut_travaux: 40, date_fin_travaux_prevue: 100, date_livraison_prevue: 130 })
+verifier('Butée : reculer un chantier sous un acte estimé ne le pousse jamais en avant',
+  decaler(chevaucheEstime, 'chantier', -3, AUJ).changements,
+  { date_debut_travaux: j(37), date_fin_travaux_prevue: j(97) })
+verifier('Aucun chevauchement signalé contre une estimation', chevauchements(chevaucheEstime, AUJ), [])
+const dejaChevauche = op('compromis', { date_offre_validee: -30, date_compromis: -20, date_acte_prevue: 70, date_debut_travaux: 66, date_fin_travaux_prevue: 150 })
+verifier('Une date qui chevauche déjà ne recule pas davantage, et ne saute pas en avant (flèche gauche)',
+  decaler(dejaChevauche, 'date_debut_travaux', -1, AUJ).changements, {})
+verifier('… et avance sans propagation inattendue', decaler(dejaChevauche, 'date_debut_travaux', 2, AUJ).changements,
+  { date_debut_travaux: j(68), date_fin_travaux_prevue: j(152) })
+verifier('Offre validée : retarder le compromis prévu décale aussi l’acte prévu saisi',
+  Object.keys(decaler(op('offre_validee', { date_offre_validee: -9, date_compromis_prevue: 6, date_acte_prevue: 100, date_debut_travaux: 120 }), 'date_compromis_prevue', 30, AUJ).changements),
+  ['date_compromis_prevue', 'date_acte_prevue', 'date_debut_travaux'])
+verifier('Glisser puis revenir au départ : rien n’est écrit (pas de « 0 j »)', decaler(offreAncienne, 'date_compromis_prevue', 0, AUJ).changements, {})
+const travauxEnRetard = op('travaux', { date_compromis: -165, date_acte: -95, date_debut_travaux: -80, date_fin_travaux_prevue: -5, date_livraison_prevue: 25 })
+const deco = segments(travauxEnRetard, AUJ).find((x) => x.phase === 'deco')
+verifier('Après un retard, l’étape suivante part d’aujourd’hui (les hachures restent visibles)', [deco?.debut, deco?.fin], [AUJ, AUJ + 25])
+const sautee = op('travaux', { date_compromis: -100, date_acte: -40 })
+verifier('Étape sautée sans date : la barre de l’étape en cours existe (repli sur la date d’avant)',
+  segments(sautee, AUJ).filter((x) => x.phase === 'travaux').map((x) => x.style), ['reel', 'estime'])
+const sansDate = op('compromis', {}, 'en_cours', j(-10))
+verifier('Compromis sans aucune date : estimation depuis la création', bornes(sansDate, AUJ).acte?.jour, AUJ - 10 + DUREES_ESTIMEES.compromis)
+const anciens = Array.from({ length: 6 }, () => op('compromis', { date_offre_validee: -200, date_compromis: -190 }))
+verifier('Charge : un acte estimé ne compte pas comme jalon',
+  charge(anciens, unites('semaine', AUJ, AUJ + 21, 9), AUJ).reduce((n, c) => n + c.jalons, 0), 0)
+verifier('Jalons de l’équipe : les estimations ne comptent pas',
+  jalonsParPeriode(anciens, unites('semaine', AUJ, AUJ + 21, 9), AUJ).reduce((n, c) => n + c.acte, 0), 0)
+verifier('Charge : une opération Sous offre ne compte pas', charge([sous], unites('semaine', AUJ - 7, AUJ + 7, 9), AUJ).map((c) => c.operations), [0, 0, 0])
 
 // ─── 5. Référence initiale et dérive ──────────────────────────────────────────
 

@@ -276,12 +276,12 @@
 }
 
 @layer components {
-  .cs-g { position: relative; overflow: auto; background: #fff; border: 1px solid var(--cs-line); border-radius: 14px; overscroll-behavior: contain; }
+  .cs-g { position: relative; overflow: auto; background: #fff; border: 1px solid var(--cs-line); border-radius: 14px; overscroll-behavior: contain; scroll-padding: 60px 24px 46px 324px; } /* focus jamais caché sous l'en-tête, le pied ou la colonne figés (WCAG 2.4.11) */
   .cs-g-tete { position: sticky; top: 0; z-index: 6; display: flex; height: 60px; background: #fff; border-bottom: 1px solid var(--cs-line); }
   .cs-g-pied { position: sticky; bottom: 0; z-index: 6; display: flex; height: 46px; background: #fff; border-top: 1px solid var(--cs-line); }
   .cs-g-gauche { position: sticky; left: 0; z-index: 3; flex: none; background: #fff; border-right: 1px solid var(--cs-line); }
   .cs-g-tete .cs-g-gauche, .cs-g-pied .cs-g-gauche { z-index: 7; }
-  .cs-g-temps { position: relative; flex: none; }
+  .cs-g-temps { position: relative; flex: none; z-index: 0; } /* contexte d'empilement : rien de la barre ne passe sur la colonne figée */
   .cs-g-unite-haut, .cs-g-unite-bas { position: absolute; white-space: nowrap; overflow: hidden; font-size: 11px; padding-left: 6px; }
   .cs-g-unite-haut { top: 4px; font-weight: 700; color: var(--cs-navy); }
   .cs-g-unite-haut::first-letter { text-transform: uppercase; }
@@ -357,7 +357,7 @@
   .cs-g-reference { position: absolute; height: 4px; top: calc(50% + var(--cs-g-b, 18px) / 2 + 3px); background: #A7ABB2; border-radius: 2px; z-index: 1; }
   .cs-g-derive { position: absolute; top: 50%; transform: translateY(-50%); font-size: 10.5px; font-weight: 700; padding: 1px 7px 1px 5px; border-radius: 999px; background: var(--cs-neg-wash); color: var(--cs-neg); white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; z-index: 2; }
   .cs-g-derive[data-avance] { background: var(--cs-pos-wash); color: var(--cs-pos); }
-  .cs-g-chevauchement { position: absolute; top: 50%; width: 18px; height: 18px; transform: translate(-50%, -50%); color: var(--cs-neg); z-index: 4; display: grid; place-items: center; background: #fff; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--cs-neg); }
+  .cs-g-chevauchement { position: absolute; top: 1px; width: 14px; height: 14px; transform: translateX(-50%); color: var(--cs-neg); z-index: 1; display: grid; place-items: center; background: #fff; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--cs-neg); pointer-events: none; } /* au-dessus de la barre, sans couvrir la poignée à glisser */
   .cs-g-fantome { position: absolute; top: 50%; height: var(--cs-g-b, 18px); transform: translateY(-50%); border: 1.5px dashed var(--cs-navy); border-radius: 5px; opacity: .55; pointer-events: none; }
   .cs-g-pied-barres { position: absolute; bottom: 5px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 1px; font-size: 10px; font-weight: 700; color: var(--cs-navy); }
   .cs-g-pied-barres > i { display: block; width: 12px; border-radius: 2px; }

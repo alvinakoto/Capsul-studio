@@ -53,8 +53,12 @@ function lireReglages(): Reglages {
 
 const comparer = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1)
 
+/** File des écritures, par opération : deux gestes rapprochés arrivent en base dans l'ordre. */
+const filesEcriture = new Map<string, Promise<unknown>>()
+
 interface Donnees { lignes: Ligne[]; jinterviens: Set<string>; references: Map<string, Reference> }
-interface Brouillon { id: string; prise: Prise; decalage: Decalage; source: 'souris' | 'clavier'; delta: number; fantome: [Jour, Jour] }
+/** Aperçu en cours : glisser (souris), flèches (clavier, delta = écart appliqué), ou limite de prêt saisie dans le panneau. */
+interface Brouillon { id: string; prise: Prise; decalage: Decalage; source: 'souris' | 'clavier' | 'panneau'; delta: number; fantome: [Jour, Jour] }
 interface Glisse { id: string; prise: Prise; x0: number; bouge: boolean }
 type Valeurs = Partial<Record<CleGantt, string | null>>
 interface Bulle { x: number; y: number; texte: string }
@@ -95,27 +99,32 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
 }) {
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
-  const [aujourdhui] = useState(() => jourDe(aujourdhuiParis()))
+  const [aujourdhui, setAujourdhui] = useState(() => jourDe(aujourdhuiParis()))
   const [reglages, setReglages] = useState<Reglages>(lireReglages)
   const [ppjAjuste, setPpjAjuste] = useState(4)
   const [largeurVisible, setLargeurVisible] = useState(0)
   const [fermes, setFermes] = useState<Set<string>>(() => new Set())
   const [selection, setSelection] = useState<string | null>(null)
-  const [retourFocus, setRetourFocus] = useState<string | null>(null)
   const [periode, setPeriode] = useState<{ debut: Jour; fin: Jour } | null>(null)
   const [brouillon, setBrouillon] = useState<Brouillon | null>(null)
   const [glisse, setGlisse] = useState<Glisse | null>(null)
-  const [confirmation, setConfirmation] = useState<{ ligne: Ligne; prise: Prise; decalage: Decalage } | null>(null)
+  const [confirmation, setConfirmation] = useState<{ ligne: Ligne; prise: Prise; decalage: Decalage; origine: 'gantt' | 'panneau' } | null>(null)
+  // Incrémenté quand une saisie du panneau est refusée ou annulée : ses champs reprennent la date enregistrée
+  const [remise, setRemise] = useState(0)
   const [message, setMessage] = useState<{ texte: string; annulable: boolean; erreur?: boolean } | null>(null)
   const [pile, setPile] = useState<{ id: string; avant: Valeurs }[]>([])
   const [annonce, setAnnonce] = useState('')
   const [bulle, setBulle] = useState<Bulle | null>(null)
   // Défilement demandé par un bouton (« Aujourd'hui », « Tout voir ») : appliqué par un effet
   const [defilement, setDefilement] = useState<{ jour: Jour; part: number; lisse: boolean; n: number } | null>(null)
-  const conteneur = useRef<HTMLDivElement>(null)
+  // Le conteneur, par une ref de rappel : il est recréé quand la liste filtrée redevient non vide. L'état `noeud`
+  // relance les effets ; la ref sert à le modifier (défilement, hauteur).
+  const conteneur = useRef<HTMLDivElement | null>(null)
+  const [noeud, setNoeud] = useState<HTMLDivElement | null>(null)
+  const brancher = useCallback((el: HTMLDivElement | null) => { conteneur.current = el; setNoeud(el) }, [])
   // Jour au repère de 22 %, tenu à jour au défilement : gardé quand l'échelle change
   const jourRepere = useRef<Jour | null>(null)
-  const dejaPlace = useRef(false)
+  const placePour = useRef<HTMLDivElement | null>(null)
 
   // ─── Données ──────────────────────────────────────────────────────────────
   const moiId = moi?.id ?? null
@@ -137,6 +146,12 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
     try { window.localStorage.setItem(CLE_STOCKAGE, JSON.stringify(reglages)) } catch { /* navigation privée : réglages non gardés */ }
   }, [reglages])
 
+  // Un onglet resté ouvert la nuit passe au jour suivant
+  useEffect(() => {
+    const minuterie = setInterval(() => { const j = jourDe(aujourdhuiParis()); setAujourdhui((a) => (a === j ? a : j)) }, 60_000)
+    return () => clearInterval(minuterie)
+  }, [])
+
   const lignes = donnees?.lignes ?? AUCUNE
   const retenues = useMemo(() => new Set(idsVisibles ? idsVisibles.split(',') : []), [idsVisibles])
   const visibles = useMemo(() => lignes.filter((l) => retenues.has(l.operation.id)), [lignes, retenues])
@@ -149,6 +164,15 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
   const X = (j: Jour) => (j - fen.debut) * ppj + ppj / 2
 
   const nomCompte = useCallback((id: string | null) => (id ? comptes.find((c) => c.id === id)?.nom ?? null : null), [comptes])
+  // Référents en objets stables (la ligne est mémoïsée) : par compte, et par nom repris de Notion
+  const referents = useMemo(() => new Map(comptes.map((c) => [c.id, { nom: c.nom, initiales: initiales(c.nom) }])), [comptes])
+  const historiques = useMemo(() => {
+    const noms = new Set(lignes.map((l) => l.operation.chargeHistorique).filter((n): n is string => !!n))
+    return new Map([...noms].map((n) => [n, { nom: n, initiales: initiales(n) }]))
+  }, [lignes])
+  const referentDe = useCallback((l: Ligne) =>
+    (l.operation.chargeId ? referents.get(l.operation.chargeId) : undefined)
+      ?? (l.operation.chargeHistorique ? historiques.get(l.operation.chargeHistorique) : undefined) ?? null, [referents, historiques])
   const peutModifier = useCallback(
     (l: Ligne) => peutModifierOperation(l.clientChargeId, moi, comptes, !!donnees?.jinterviens.has(l.operation.clientId)),
     [moi, comptes, donnees],
@@ -190,7 +214,6 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
   const ligneSelectionnee = selection ? lignes.find((l) => l.operation.id === selection) ?? null : null
 
   // ─── Taille, défilement, zoom ─────────────────────────────────────────────
-  const estCharge = !!donnees
   useEffect(() => {
     const el = conteneur.current
     if (!el) return
@@ -203,15 +226,15 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
     observateur.observe(el)
     window.addEventListener('resize', ajuster)
     return () => { observateur.disconnect(); window.removeEventListener('resize', ajuster) }
-  }, [estCharge])
+  }, [noeud])
 
-  // Première ouverture : aujourd'hui au repère
+  // Première ouverture (et conteneur recréé) : aujourd'hui au repère
   useEffect(() => {
     const el = conteneur.current
-    if (!el || !donnees || dejaPlace.current) return
-    dejaPlace.current = true
+    if (!el || !donnees || placePour.current === el) return
+    placePour.current = el
     el.scrollLeft = Math.max(0, (aujourdhui - fen.debut) * ppj - (el.clientWidth - GAUCHE) * PART)
-  }, [donnees, aujourdhui, fen.debut, ppj])
+  }, [noeud, donnees, aujourdhui, fen.debut, ppj])
 
   // Changement d'échelle : le jour au repère reste en place
   useLayoutEffect(() => {
@@ -219,7 +242,7 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
     const jour = jourRepere.current
     if (!el || jour === null) return
     el.scrollLeft = Math.max(0, (jour - fen.debut) * ppj - (el.clientWidth - GAUCHE) * PART)
-  }, [ppj, fen.debut])
+  }, [noeud, ppj, fen.debut])
 
   const surDefilement = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget
@@ -237,11 +260,13 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
     setDefilement((d) => ({ jour: a - 5, part: 0, lisse: false, n: (d?.n ?? 0) + 1 }))
   }
   const allerAujourdhui = () => setDefilement((d) => ({ jour: aujourdhui, part: PART, lisse: true, n: (d?.n ?? 0) + 1 }))
-  useEffect(() => {
+  // Appliqué une fois par demande : un changement d'échelle ensuite garde le jour au repère, sans y revenir
+  const defiler = useEffectEvent((d: { jour: Jour; part: number; lisse: boolean }) => {
     const el = conteneur.current
-    if (!el || !defilement) return
-    el.scrollTo({ left: Math.max(0, (defilement.jour - fen.debut) * ppj - (el.clientWidth - GAUCHE) * defilement.part), behavior: defilement.lisse ? 'smooth' : 'auto' })
-  }, [defilement, fen.debut, ppj])
+    if (!el) return
+    el.scrollTo({ left: Math.max(0, (d.jour - fen.debut) * ppj - (el.clientWidth - GAUCHE) * d.part), behavior: d.lisse ? 'smooth' : 'auto' })
+  })
+  useEffect(() => { if (defilement) defiler(defilement) }, [defilement])
 
   const surMolette = useEffectEvent((e: WheelEvent) => {
     if (!e.ctrlKey && !e.metaKey) return
@@ -257,11 +282,22 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
     const ecouteur = (e: WheelEvent) => surMolette(e)
     el.addEventListener('wheel', ecouteur, { passive: false })
     return () => el.removeEventListener('wheel', ecouteur)
-  }, [estCharge])
+  }, [noeud])
 
   // ─── Ouvrir et fermer le panneau ──────────────────────────────────────────
   const ouvrir = (id: string) => { setSelection(id); setBulle(null) }
-  const fermer = () => { setRetourFocus(selection); setSelection(null) }
+  const fermer = () => {
+    const id = selection
+    setSelection(null)
+    if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-ouvrir="${id}"]`)?.focus())
+  }
+  /** Après la confirmation de la limite de prêt : le focus revient d'où elle est partie. */
+  const rendreFocusPret = (id: string, origine: 'gantt' | 'panneau') => requestAnimationFrame(() => {
+    const cible = origine === 'panneau'
+      ? document.getElementById('gantt-date_limite_pret')
+      : document.querySelector<HTMLElement>(`[data-op="${id}"][data-prise="date_limite_pret"]`)
+    cible?.focus()
+  })
 
   // ─── Écritures, annulation ────────────────────────────────────────────────
   const appliquer = (id: string, valeurs: Valeurs) => setDonnees((d) => d && ({
@@ -269,9 +305,22 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
     lignes: d.lignes.map((l) => (l.operation.id === id ? { ...l, operation: { ...l.operation, dates: { ...l.operation.dates, ...valeurs } } } : l)),
   }))
 
-  const enregistrer = async (id: string, valeurs: Valeurs, avant: Valeurs, texte: string, annulation: boolean) => {
+  /** Échec d'une écriture : seules les dates encore telles qu'on les a écrites reprennent leur valeur d'avant. */
+  const revenir = (id: string, valeurs: Valeurs, avant: Valeurs) => setDonnees((d) => d && ({
+    ...d,
+    lignes: d.lignes.map((l) => {
+      if (l.operation.id !== id) return l
+      const retour = Object.fromEntries((Object.keys(avant) as CleGantt[]).filter((c) => (l.operation.dates[c] ?? null) === (valeurs[c] ?? null)).map((c) => [c, avant[c] ?? null]))
+      return { ...l, operation: { ...l.operation, dates: { ...l.operation.dates, ...retour } } }
+    }),
+  }))
+
+  const enregistrer = (id: string, valeurs: Valeurs, avant: Valeurs, texte: string, annulation: boolean) => {
     appliquer(id, valeurs)
+    // L'annulation est possible dès le dépôt (Ctrl+Z juste après) ; retirée si l'écriture échoue
+    const entree = { id, avant }
     if (!annulation) {
+      setPile((p) => [...p.slice(-19), entree])
       // Première modification d'une date : sa référence est la valeur d'avant (le fil l'aura désormais)
       setDonnees((d) => {
         if (!d) return d
@@ -280,17 +329,21 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
         return { ...d, references: new Map(d.references).set(id, ref) }
       })
     }
-    try {
-      await modifierOperation(id, valeurs)
-      if (!annulation) setPile((p) => [...p.slice(-19), { id, avant }])
-      setMessage({ texte, annulable: !annulation })
-      setAnnonce(texte)
-    } catch (err) {
-      appliquer(id, avant)
-      const t = messageErreurOperation(err)
-      setMessage({ texte: t, annulable: false, erreur: true })
-      setAnnonce(t)
-    }
+    const ecriture = (filesEcriture.get(id) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => modifierOperation(id, valeurs))
+      .then(
+        () => { setMessage({ texte, annulable: !annulation }); setAnnonce(texte) },
+        (err) => {
+          revenir(id, valeurs, avant)
+          if (!annulation) setPile((p) => p.filter((x) => x !== entree))
+          setRemise((n) => n + 1)
+          const t = messageErreurOperation(err)
+          setMessage({ texte: t, annulable: false, erreur: true })
+          setAnnonce(t)
+        },
+      )
+    filesEcriture.set(id, ecriture)
   }
 
   const valider = (l: Ligne, prise: Prise, d: Decalage) => {
@@ -303,9 +356,9 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
   }
 
   /** La limite d'obtention du prêt est une date du compromis : seule modification qui demande une confirmation. */
-  const proposer = (l: Ligne, prise: Prise, d: Decalage) => {
-    if (Object.keys(d.changements).length === 0) { setBrouillon(null); return }
-    if (prise === 'date_limite_pret') setConfirmation({ ligne: l, prise, decalage: d })
+  const proposer = (l: Ligne, prise: Prise, d: Decalage, origine: 'gantt' | 'panneau' = 'gantt') => {
+    if (Object.keys(d.changements).length === 0) { setBrouillon(null); setRemise((n) => n + 1); return }
+    if (prise === 'date_limite_pret') setConfirmation({ ligne: l, prise, decalage: d, origine })
     else valider(l, prise, d)
   }
 
@@ -399,10 +452,6 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
     document.addEventListener('keydown', ecouteur)
     return () => document.removeEventListener('keydown', ecouteur)
   }, [panneauOuvert])
-  useEffect(() => {
-    if (!retourFocus) return
-    document.querySelector<HTMLElement>(`[data-ouvrir="${retourFocus}"]`)?.focus()
-  }, [retourFocus])
 
   const changerDepuisPanneau = (cle: CleGantt, iso: string) => {
     if (!ligneSelectionnee) return
@@ -410,8 +459,8 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
     const v0 = valeurDe(o, cle, aujourdhui)
     if (v0 === null) return
     const d = decaler(o, cle, jourDe(iso) - v0, aujourdhui)
-    if (cle === 'date_limite_pret') setBrouillon({ id: ligneSelectionnee.operation.id, prise: cle, decalage: d, source: 'clavier', delta: 0, fantome: fantomeDe(o, cle, aujourdhui) })
-    proposer(ligneSelectionnee, cle, d)
+    if (cle === 'date_limite_pret') setBrouillon({ id: ligneSelectionnee.operation.id, prise: cle, decalage: d, source: 'panneau', delta: 0, fantome: fantomeDe(o, cle, aujourdhui) })
+    proposer(ligneSelectionnee, cle, d, 'panneau')
   }
 
   // ─── Délégation des événements du conteneur ───────────────────────────────
@@ -454,7 +503,8 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
       const total = (brouillon?.source === 'clavier' && brouillon.id === id && brouillon.prise === prise ? brouillon.delta : 0) + pas
       const o = operationGantt(l)
       const d = decaler(o, prise, total, aujourdhui, e.altKey)
-      setBrouillon({ id, prise, decalage: d, source: 'clavier', delta: total, fantome: fantomeDe(o, prise, aujourdhui) })
+      // Le total gardé est l'écart réellement appliqué : au-delà d'une butée, un appui en sens inverse agit tout de suite
+      setBrouillon({ id, prise, decalage: d, source: 'clavier', delta: d.ecart, fantome: fantomeDe(o, prise, aujourdhui) })
       const r = t.getBoundingClientRect()
       setBulle({ x: r.left, y: r.bottom, texte: texteGlisser(o, prise, d, aujourdhui, true) })
       return
@@ -463,7 +513,7 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
       e.preventDefault()
       setBulle(null)
       const l = lignes.find((x) => x.operation.id === id)
-      if (l && brouillon?.source === 'clavier' && brouillon.id === id) proposer(l, prise, brouillon.decalage)
+      if (l && brouillon?.source === 'clavier' && brouillon.id === id && brouillon.prise === prise) proposer(l, prise, brouillon.decalage)
       else ouvrir(id)
       return
     }
@@ -473,7 +523,7 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
   }
   const surSortieFocus = (e: React.FocusEvent) => {
     const t = e.target as HTMLElement
-    if (brouillon?.source === 'clavier' && !confirmation && t.dataset?.prise && !(e.relatedTarget as HTMLElement | null)?.closest('[data-panneau]')) {
+    if (brouillon?.source === 'clavier' && !confirmation && t.dataset?.prise) {
       setBrouillon(null)
       setAnnonce('Déplacement annulé')
     }
@@ -500,10 +550,6 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
   if (erreur) return <Alerte ton="erreur" className="mt-6">{erreur}</Alerte>
   if (!donnees) return <Skeleton className="mt-6 h-[520px] rounded-[14px]" style={{ backgroundColor: 'var(--cs-stone)' }} />
 
-  const referentDe = (l: Ligne) => {
-    const nom = nomCompte(l.operation.chargeId) ?? l.operation.chargeHistorique
-    return nom ? { nom, initiales: initiales(nom) } : null
-  }
   const attenuee = (l: Ligne) => {
     if (!periode) return false
     const e = etendues.get(l.operation.id)
@@ -530,7 +576,7 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
         </div>
       ) : (
         <div
-          ref={conteneur}
+          ref={brancher}
           className={`cs-g${reglages.compact ? ' cs-g-compact' : ''}`}
           style={{ '--cs-g-h': reglages.compact ? '28px' : '40px', '--cs-g-b': reglages.compact ? '12px' : '18px', height: 600 } as React.CSSProperties}
           role="region"
@@ -716,6 +762,7 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
             referent={referentDe(ligneSelectionnee)?.nom ?? null}
             onChanger={changerDepuisPanneau}
             onFermer={fermer}
+            remise={remise}
           />
         </div>
       )}
@@ -723,8 +770,17 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
         <Confirmation
           ligne={confirmation.ligne}
           decalage={confirmation.decalage}
-          onConfirmer={() => valider(confirmation.ligne, confirmation.prise, confirmation.decalage)}
-          onAnnuler={() => { setConfirmation(null); setBrouillon(null); setAnnonce('Limite d’obtention du prêt inchangée') }}
+          onConfirmer={() => {
+            valider(confirmation.ligne, confirmation.prise, confirmation.decalage)
+            rendreFocusPret(confirmation.ligne.operation.id, confirmation.origine)
+          }}
+          onAnnuler={() => {
+            setConfirmation(null)
+            setBrouillon(null)
+            setRemise((n) => n + 1)
+            setAnnonce('Limite d’obtention du prêt inchangée')
+            rendreFocusPret(confirmation.ligne.operation.id, confirmation.origine)
+          }}
         />
       )}
       {message && (

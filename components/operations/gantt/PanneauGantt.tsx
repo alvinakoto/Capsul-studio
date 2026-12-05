@@ -15,7 +15,7 @@ import { operationGantt } from './LigneGantt'
 // C'est l'alternative au glisser (WCAG 2.5.7) : même règle de propagation,
 // par un champ date pour chaque date prévue.
 
-export default function PanneauGantt({ ligne, peutModifier, aujourdhui, reference, referent, onChanger, onFermer }: {
+export default function PanneauGantt({ ligne, peutModifier, aujourdhui, reference, referent, onChanger, onFermer, remise }: {
   ligne: LigneGantt
   peutModifier: boolean
   aujourdhui: Jour
@@ -23,6 +23,8 @@ export default function PanneauGantt({ ligne, peutModifier, aujourdhui, referenc
   referent: string | null
   onChanger: (cle: CleGantt, iso: string) => void
   onFermer: () => void
+  /** Change quand une saisie est refusée ou annulée : les champs reprennent la date enregistrée. */
+  remise: number
 }) {
   const fermer = useRef<HTMLButtonElement>(null)
   useEffect(() => { fermer.current?.focus() }, [ligne.operation.id])
@@ -50,6 +52,7 @@ export default function PanneauGantt({ ligne, peutModifier, aujourdhui, referenc
               id={`gantt-${cle}`}
               libelle={`${LIBELLES_PRISE[cle]}${d.nature === 'estime' ? `, estimée au ${jourLong(d.jour)}` : ''}`}
               valeur={op.dates[cle] ?? ''}
+              remise={remise}
               onValider={(iso) => onChanger(cle, iso)}
             />
           ) : (
@@ -155,11 +158,12 @@ function Nature({ nature }: { nature: DateRetenue['nature'] }) {
  * un navigateur rend une date valide dès la première chiffre de l'année
  * (0002), qui partirait en base avec sa propagation.
  */
-function ChampDate({ id, libelle, valeur, onValider }: { id: string; libelle: string; valeur: string; onValider: (iso: string) => void }) {
+function ChampDate({ id, libelle, valeur, remise, onValider }: { id: string; libelle: string; valeur: string; remise: number; onValider: (iso: string) => void }) {
   const [saisie, setSaisie] = useState(valeur)
-  // La date enregistrée a changé (glisser, annulation) : le champ la reprend, sans être recréé (il garde le focus)
-  const [connue, setConnue] = useState(valeur)
-  if (valeur !== connue) { setConnue(valeur); setSaisie(valeur) }
+  // La date enregistrée a changé (glisser, annulation), ou la saisie a été refusée : le champ reprend la date
+  // enregistrée, sans être recréé (il garde le focus)
+  const [connue, setConnue] = useState({ valeur, remise })
+  if (valeur !== connue.valeur || remise !== connue.remise) { setConnue({ valeur, remise }); setSaisie(valeur) }
   const valider = () => {
     if (saisie && saisie !== valeur && /^(19|20)\d{2}-\d{2}-\d{2}$/.test(saisie)) onValider(saisie)
     else setSaisie(valeur)
