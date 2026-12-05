@@ -20,6 +20,8 @@ import {
 import type { Ville } from '@/lib/data/villes'
 import { euros } from '@/lib/utils/format'
 import { afficherTelephone } from '@/lib/utils/telephone'
+import { dateLongue } from '@/lib/utils/dates'
+import { BasculeVue, Tableau, useEcranLarge, usePreference, type Colonne } from '@/components/ui/tableau'
 
 // Écran Clients (spécification v2, section 9, écran 4), derrière le drapeau
 // SUIVI_ACTIF : recherche tolérante, statuts, « Mes clients », « Sans chargé »,
@@ -46,6 +48,10 @@ export default function ClientsPage() {
   const [aCompleter, setACompleter] = useState(false)
   const [criteres, setCriteres] = useState<CriteresRecherche>(CRITERES_RECHERCHE_VIDES)
   const [criteresOuverts, setCriteresOuverts] = useState(false)
+  // Cartes ou tableau (≥ 1 024 px), choix gardé dans le navigateur
+  const [vue, setVue] = usePreference('capsul.vue-clients', 'cartes', ['cartes', 'tableau'] as const)
+  const ecranLarge = useEcranLarge()
+  const tableau = vue === 'tableau' && ecranLarge
 
   useEffect(() => {
     Promise.all([chargerEquipe(createClient()), listerClients(), listerVilles(), statutsAffiches()])
@@ -122,7 +128,10 @@ export default function ClientsPage() {
             </p>
           )}
         </div>
-        {nouveauClient}
+        <div className="flex items-center gap-3">
+          <BasculeVue valeur={vue} options={[['cartes', 'Cartes'], ['tableau', 'Tableau']]} onChange={setVue} />
+          {nouveauClient}
+        </div>
       </div>
 
       {erreur && <Alerte ton="erreur" className="mt-7">{erreur}</Alerte>}
@@ -277,7 +286,20 @@ export default function ClientsPage() {
         </div>
       )}
 
-      {donnees && filtres.length > 0 && (
+      {donnees && filtres.length > 0 && tableau && (
+        <div className="mt-5">
+          <Tableau
+            libelle="Clients"
+            lignes={filtres}
+            cle={(c) => c.id}
+            lien={(c) => `/clients/${c.id}`}
+            triInitial={{ cle: 'nom', sens: 'asc' }}
+            colonnes={colonnesClients(statutDe, comptes, villes, moi?.id ?? null)}
+          />
+        </div>
+      )}
+
+      {donnees && filtres.length > 0 && !tableau && (
         <ul className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtres.map((c) => (
             <li key={c.id}>
@@ -366,4 +388,32 @@ function CarteClient({ client, statut, comptes, villes, moiId }: { client: Clien
       )}
     </Link>
   )
+}
+
+function colonnesClients(statutDe: (c: Client) => string, comptes: Compte[], villes: Ville[], moiId: string | null): Colonne<Client>[] {
+  const nomCharge = (c: Client) => (sansChargeActif(c.chargeId, comptes) ? null : comptes.find((x) => x.id === c.chargeId)?.nom ?? null)
+  const nomsVilles = (c: Client) => [...villes.filter((v) => c.villeIds.includes(v.id)).map((v) => v.nom), ...c.villesHorsCatalogue].join(', ')
+  return [
+    { cle: 'nom', libelle: 'Client', tri: (c) => c.nom, rendu: (c) => <span className="[overflow-wrap:anywhere]">{c.nom}</span> },
+    { cle: 'statut', libelle: 'Statut', tri: (c) => LIBELLES_STATUT_CLIENT[statutDe(c) as StatutClient] ?? statutDe(c), rendu: (c) => <PastilleStatut statut={statutDe(c)} />, largeur: 'w-[140px]' },
+    {
+      cle: 'personne', libelle: 'Personne', tri: (c) => (c.personnes[0] ? nomPersonne(c.personnes[0]) : null),
+      rendu: (c) => c.personnes[0] ? (
+        <span>
+          {nomPersonne(c.personnes[0]) || 'Sans nom'}
+          {c.personnes[0].telephone && <span className="block text-[12px] tabular-nums" style={{ color: 'var(--cs-mist)' }}>{afficherTelephone(c.personnes[0].telephone)}</span>}
+        </span>
+      ) : <span style={{ color: 'var(--cs-mist)' }}>Aucune</span>,
+    },
+    {
+      cle: 'charge', libelle: 'Chargé', tri: (c) => nomCharge(c),
+      rendu: (c) => nomCharge(c)
+        ? <span>{nomCharge(c)}{c.chargeId === moiId ? ' (vous)' : ''}</span>
+        : <span className="font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>Sans chargé</span>,
+    },
+    { cle: 'budget', libelle: 'Budget', tri: (c) => c.budget, rendu: (c) => (c.budget !== null ? euros(c.budget) : '—'), droite: true },
+    { cle: 'exploitation', libelle: 'Exploitation', tri: (c) => c.exploitations.join(','), rendu: (c) => c.exploitations.map((e) => LIBELLES_EXPLOITATION[e]).join(', ') || '—' },
+    { cle: 'villes', libelle: 'Villes', tri: (c) => nomsVilles(c) || null, rendu: (c) => (c.villeIndifferente ? 'Peu importe' : nomsVilles(c) || '—') },
+    { cle: 'signature', libelle: 'Signature', tri: (c) => c.dateSignature, rendu: (c) => (c.dateSignature ? dateLongue(c.dateSignature) : '—'), droite: true },
+  ]
 }

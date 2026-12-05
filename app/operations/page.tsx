@@ -1,18 +1,24 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon, SlidersHorizontalIcon } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import CarteOperation from '@/components/operations/CarteOperation'
 import VueGantt from '@/components/operations/gantt/VueGantt'
+import { PastilleEtape, PastilleStatutOperation } from '@/components/operations/PastilleEtape'
+import { Tableau, useEcranLarge, type Colonne } from '@/components/ui/tableau'
+import { dateLongue } from '@/lib/utils/dates'
 import { Alerte, Puce, Selecteur } from '@/components/clients/champs'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
-import { chargesHistoriques, listerTableau, mesOperations, type LigneTableau } from '@/lib/supabase/operations'
 import {
-  ETAPES, LIBELLES_ETAPE, LIBELLES_NATURE, LIBELLES_STATUT_OPERATION, NATURES_OPERATION, type Etape, type NatureOperation,
+  chargesHistoriques, listerTableau, mesOperations, prochaineEcheance, texteDerniereActivite, texteEcheance, type LigneTableau,
+} from '@/lib/supabase/operations'
+import {
+  ETAPES, LIBELLES_ETAPE, LIBELLES_MOTIF_ABANDON, LIBELLES_NATURE, LIBELLES_STATUT_OPERATION, NATURES_OPERATION, rangEtape, type Etape,
+  type NatureOperation,
 } from '@/lib/data/suivi'
 
 // Écran Opérations (spécification v2, section 9, écran 2), derrière le drapeau
@@ -25,6 +31,7 @@ import {
 // Les filtres de la page s'y appliquent.
 
 type Onglet = 'en_cours' | 'terminees' | 'abandonnees'
+type Vue = 'colonnes' | 'liste' | 'gantt'
 const ETAPES_EN_COURS = ETAPES.filter((e) => e !== 'terminee')
 
 interface Donnees {
@@ -38,20 +45,6 @@ interface Donnees {
 /** Année comptée d'une opération terminée : celle de l'acte, sinon de l'offre validée, sinon de la création. */
 const annee = (o: LigneTableau) => (o.dateActe ?? o.dateOffreValidee ?? o.creeLe).slice(0, 4)
 
-/** Écran d'au moins 1 024 px (barre latérale) : seul cas où le Gantt est proposé, et monté. */
-const ECRAN_LARGE = '(min-width: 64rem)'
-function useEcranLarge(): boolean {
-  return useSyncExternalStore(
-    (rappel) => {
-      const m = window.matchMedia(ECRAN_LARGE)
-      m.addEventListener('change', rappel)
-      return () => m.removeEventListener('change', rappel)
-    },
-    () => window.matchMedia(ECRAN_LARGE).matches,
-    () => false,
-  )
-}
-
 // useSearchParams dans une page construite d'avance : un Suspense autour (Next.js 16)
 export default function OperationsPage() {
   return (
@@ -62,14 +55,15 @@ export default function OperationsPage() {
 }
 
 function PageOperations() {
-  const vue = useSearchParams().get('vue') === 'gantt' ? 'gantt' : 'colonnes'
+  const v = useSearchParams().get('vue')
+  const vue: Vue = v === 'gantt' || v === 'liste' ? v : 'colonnes'
   const ecranLarge = useEcranLarge()
   // API d'historique native (prise en charge par Next, useSearchParams suit) : après un chargement direct de
   // « ?vue=gantt », router.replace remettait l'ancienne adresse (constaté en recette, Next 16.2)
   // Retour aux colonnes : les cartes se rechargent (les dates ont pu changer dans le Gantt)
   const [rechargement, setRechargement] = useState(0)
-  const changerVue = (v: 'colonnes' | 'gantt') => {
-    if (v === 'colonnes' && vue === 'gantt') setRechargement((n) => n + 1)
+  const changerVue = (v: Vue) => {
+    if (v !== 'gantt' && vue === 'gantt') setRechargement((n) => n + 1)
     window.history.replaceState(null, '', `?vue=${v}`)
   }
   const [donnees, setDonnees] = useState<Donnees | null>(null)
@@ -153,6 +147,8 @@ function PageOperations() {
   // Opérations retenues par les filtres, passées au Gantt en une chaîne (valeur simple, stable d'un affichage à l'autre)
   const idsVisibles = visibles.map((o) => o.id).join(',')
   const gantt = vue === 'gantt' && onglet === 'en_cours' && ecranLarge
+  // Liste : le tableau, sur les trois onglets (≥ 1 024 px)
+  const liste = vue === 'liste' && ecranLarge
   const visiblesEtape = etape ? visibles.filter((o) => o.etape === etape) : visibles
   const filtresActifs = miennes || !!ville || !!charge || !!nature || !!statut || !!etape || !!compteur
   const nbFiltresSecondaires = [ville, charge, nature, statut].filter(Boolean).length
@@ -222,12 +218,11 @@ function PageOperations() {
               <Filtre actif={onglet === 'terminees'} onClick={() => changerOnglet('terminees')} libelle="Terminées" nombre={parOnglet.terminees.length} />
               <Filtre actif={onglet === 'abandonnees'} onClick={() => changerOnglet('abandonnees')} libelle="Abandonnées" nombre={parOnglet.abandonnees.length} />
             </div>
-            {onglet === 'en_cours' && (
-              <div className="hidden lg:flex gap-0.5 p-1 rounded-[11px] bg-white" style={{ border: '1px solid var(--cs-line)' }} role="group" aria-label="Vue">
-                <Filtre actif={vue === 'colonnes'} onClick={() => changerVue('colonnes')} libelle="Colonnes" />
-                <Filtre actif={vue === 'gantt'} onClick={() => changerVue('gantt')} libelle="Gantt" />
-              </div>
-            )}
+            <div className="hidden lg:flex gap-0.5 p-1 rounded-[11px] bg-white" style={{ border: '1px solid var(--cs-line)' }} role="group" aria-label="Vue">
+              <Filtre actif={vue === 'colonnes' || (vue === 'gantt' && onglet !== 'en_cours')} onClick={() => changerVue('colonnes')} libelle={onglet === 'en_cours' ? 'Colonnes' : 'Cartes'} />
+              <Filtre actif={vue === 'liste'} onClick={() => changerVue('liste')} libelle="Liste" />
+              {onglet === 'en_cours' && <Filtre actif={vue === 'gantt'} onClick={() => changerVue('gantt')} libelle="Gantt" />}
+            </div>
           </div>
 
           {/* Filtres : « Mes opérations » toujours visible, les autres repliés sur téléphone */}
@@ -276,7 +271,7 @@ function PageOperations() {
 
           {filtresActifs && (
             <p className="flex flex-wrap items-center gap-3 text-[12px]" style={{ color: 'var(--cs-mist)' }} aria-live="polite">
-              {(() => { const n = gantt ? visibles.length : visiblesEtape.length; return n === 0 ? 'Aucun résultat' : `${n} résultat${n > 1 ? 's' : ''}` })()}
+              {(() => { const n = gantt || liste ? visibles.length : visiblesEtape.length; return n === 0 ? 'Aucun résultat' : `${n} résultat${n > 1 ? 's' : ''}` })()}
               <button type="button" onClick={effacerFiltres} className="cs-link cs-cible text-[12px]">Effacer les filtres</button>
             </p>
           )}
@@ -290,7 +285,7 @@ function PageOperations() {
 
       {/* En cours : colonnes par étape (≥ 1 280 px) */}
       {donnees && onglet === 'en_cours' && parOnglet.en_cours.length > 0 && (
-        <div className={gantt ? 'lg:hidden' : undefined}>
+        <div className={gantt || liste ? 'lg:hidden' : undefined}>
           {/* Colonnes d'au moins 210 px, repliables en bande étroite (clic sur l'en-tête, choix gardé dans le
               navigateur) : le tableau défile à l'horizontale quand l'écran est juste */}
           <div className="mt-6 hidden xl:block overflow-x-auto pb-2">
@@ -395,7 +390,21 @@ function PageOperations() {
         </div>
       )}
 
-      {donnees && onglet !== 'en_cours' && <ListeCartes operations={visibles} comptes={comptes} avecEtape={onglet === 'abandonnees'} />}
+      {/* Liste : tableau triable, sur l'onglet affiché */}
+      {donnees && liste && visibles.length > 0 && (
+        <div className="mt-5">
+          <Tableau
+            libelle="Opérations"
+            lignes={visibles}
+            cle={(o) => o.id}
+            lien={(o) => `/operations/${o.id}`}
+            triInitial={onglet === 'en_cours' ? { cle: 'echeance', sens: 'asc' } : { cle: 'cloture', sens: 'desc' }}
+            colonnes={colonnesOperations(onglet, chargeCompte)}
+          />
+        </div>
+      )}
+
+      {donnees && onglet !== 'en_cours' && !liste && <ListeCartes operations={visibles} comptes={comptes} avecEtape={onglet === 'abandonnees'} />}
 
       {donnees && operations.length > 0 && parOnglet[onglet].length === 0 && (
         <div className="py-16 text-center">
@@ -442,4 +451,51 @@ function Filtre({ actif, onClick, libelle, nombre }: { actif: boolean; onClick: 
       {nombre !== undefined && <span className="text-[11px] font-bold opacity-60 tabular-nums">{nombre}</span>}
     </button>
   )
+}
+
+function colonnesOperations(onglet: Onglet, chargeCompte: (o: LigneTableau) => string): Colonne<LigneTableau>[] {
+  const colonnes: Colonne<LigneTableau>[] = [
+    {
+      cle: 'adresse', libelle: 'Opération', tri: (o) => o.adresse,
+      rendu: (o) => (
+        <span>
+          {o.adresse}
+          {o.villeNom && <span className="block text-[12px] font-normal" style={{ color: 'var(--cs-mist)' }}>{o.villeNom}</span>}
+        </span>
+      ),
+    },
+    { cle: 'client', libelle: 'Client', tri: (o) => o.clientNom, rendu: (o) => o.clientNom },
+    {
+      cle: 'etape', libelle: 'Étape', tri: (o) => rangEtape(o.etape),
+      rendu: (o) => <span className="inline-flex flex-wrap gap-1.5"><PastilleEtape etape={o.etape} /><PastilleStatutOperation statut={o.statut} /></span>,
+    },
+    { cle: 'referent', libelle: 'Référent', tri: (o) => chargeCompte(o), rendu: (o) => chargeCompte(o) },
+  ]
+  if (onglet === 'en_cours') {
+    colonnes.push(
+      {
+        cle: 'echeance', libelle: 'Échéance', tri: (o) => prochaineEcheance(o)?.jours ?? null,
+        rendu: (o) => {
+          const e = prochaineEcheance(o)
+          return e ? <span className="whitespace-nowrap font-semibold" style={{ color: e.alerte ? 'var(--cs-neg)' : 'var(--cs-ink)' }}>{texteEcheance(e)}</span> : <span style={{ color: 'var(--cs-mist)' }}>—</span>
+        },
+      },
+      {
+        cle: 'taches', libelle: 'Tâches', tri: (o) => o.tachesEnRetard * 1000 + o.tachesOuvertes, droite: true,
+        rendu: (o) => (o.tachesOuvertes ? <span>{o.tachesOuvertes}{o.tachesEnRetard > 0 && <span className="font-semibold" style={{ color: 'var(--cs-neg)' }}> · {o.tachesEnRetard} en retard</span>}</span> : '—'),
+      },
+    )
+  }
+  if (onglet === 'terminees') colonnes.push({ cle: 'cloture', libelle: 'Terminée le', tri: (o) => o.dateCloture ?? o.dateActe, rendu: (o) => (o.dateCloture ? dateLongue(o.dateCloture) : '—'), droite: true })
+  if (onglet === 'abandonnees') {
+    colonnes.push(
+      { cle: 'motif', libelle: 'Motif', tri: (o) => (o.motifAbandon ? LIBELLES_MOTIF_ABANDON[o.motifAbandon] : null), rendu: (o) => (o.motifAbandon ? LIBELLES_MOTIF_ABANDON[o.motifAbandon] : '—') },
+      { cle: 'cloture', libelle: 'Abandonnée le', tri: (o) => o.dateCloture, rendu: (o) => (o.dateCloture ? dateLongue(o.dateCloture) : '—'), droite: true },
+    )
+  }
+  colonnes.push({
+    cle: 'activite', libelle: 'Dernière activité', tri: (o) => o.derniereActivite, droite: true,
+    rendu: (o) => <span style={{ color: 'var(--cs-mist)' }}>{(texteDerniereActivite(o.derniereActivite) ?? '—').replace('Dernière activité ', '')}</span>,
+  })
+  return colonnes
 }
