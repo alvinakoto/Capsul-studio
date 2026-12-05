@@ -61,7 +61,9 @@ function PastilleNouveau() {
 export default function BarreNavigationMobile({ suiviActif }: { suiviActif: boolean }) {
   const pathname = usePathname()
   const { nom, role, deconnecter } = useUtilisateur()
-  const entrees = entreesNav(suiviActif)
+  const toutes = entreesNav(suiviActif)
+  const entrees = toutes.filter((e) => !e.horsBarreMobile)
+  const dansCompte = toutes.filter((e) => e.horsBarreMobile)
   // « Nouveau » au milieu : après Projets (drapeau éteint, comme aujourd'hui), après Clients et Fiches (allumé)
   const avant = entrees.slice(0, Math.ceil(entrees.length / 2))
   const apres = entrees.slice(avant.length)
@@ -99,7 +101,7 @@ export default function BarreNavigationMobile({ suiviActif }: { suiviActif: bool
                 <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--cs-line)]" aria-hidden="true" />
                 <div className="flex items-center justify-between gap-3">
                   <DialogPrimitive.Title className="cs-h2">Nouveau</DialogPrimitive.Title>
-                  <DialogPrimitive.Description className="sr-only">Créer un client ou une fiche</DialogPrimitive.Description>
+                  <DialogPrimitive.Description className="sr-only">Créer un client, une opération ou une fiche</DialogPrimitive.Description>
                   <DialogPrimitive.Close className={FERMER} aria-label="Fermer">
                     <XIcon size={20} strokeWidth={2} aria-hidden="true" />
                   </DialogPrimitive.Close>
@@ -172,6 +174,26 @@ export default function BarreNavigationMobile({ suiviActif }: { suiviActif: bool
                   <p className="mt-1 truncate text-[15px] font-semibold text-[var(--cs-navy)]">{nom}</p>
                   {role && <p className="cs-hint mt-0.5 capitalize">{role}</p>}
                 </div>
+              )}
+
+              {dansCompte.length > 0 && (
+                <ul className="mt-4 space-y-2">
+                  {dansCompte.map(({ href, label, Icone }) => (
+                    <li key={href}>
+                      <DialogPrimitive.Close asChild>
+                        <Link
+                          href={href}
+                          aria-current={estActif(pathname, href) ? 'page' : undefined}
+                          className="flex min-h-[52px] items-center gap-3 rounded-xl border border-[var(--cs-line)] px-4 text-[15px] font-semibold text-[var(--cs-navy)] transition-colors active:bg-[var(--cs-ivory)] hover:bg-[var(--cs-ivory)]"
+                        >
+                          <Icone size={19} strokeWidth={2} aria-hidden="true" />
+                          {label}
+                          <ChevronRightIcon size={18} strokeWidth={2} className="ml-auto text-[var(--cs-mist)]" aria-hidden="true" />
+                        </Link>
+                      </DialogPrimitive.Close>
+                    </li>
+                  ))}
+                </ul>
               )}
 
               <button type="button" onClick={deconnecter} className="cs-btn cs-btn-lg mt-4 w-full">

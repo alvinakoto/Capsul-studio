@@ -627,7 +627,8 @@ const ELEMENTS_DISPARUS: [string, string][] = [
   ['clients_charge_id', 'Le chargé choisi n’existe pas. Rechargez la page.'],
 ]
 
-function lireErreur(err: unknown): { code: string; message: string; details: string } {
+/** Code, message et détail d'une erreur de la base (ou d'une chaîne). Partagé avec lib/supabase/operations.ts. */
+export function lireErreur(err: unknown): { code: string; message: string; details: string } {
   if (err && typeof err === 'object') {
     const e = err as { code?: unknown; message?: unknown; details?: unknown }
     return {
@@ -639,7 +640,8 @@ function lireErreur(err: unknown): { code: string; message: string; details: str
   return { code: '', message: typeof err === 'string' ? err : '', details: '' }
 }
 
-function parContrainte(table: [string, string][], message: string, defaut: string): string {
+/** Message de la première contrainte de `table` dont le nom commence le nom cité par l'erreur. */
+export function parContrainte(table: [string, string][], message: string, defaut: string): string {
   const contrainte = message.match(/constraint "([^"]+)"/)?.[1] ?? ''
   return table.find(([prefixe]) => contrainte.startsWith(prefixe))?.[1] ?? defaut
 }

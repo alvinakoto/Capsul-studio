@@ -1,7 +1,7 @@
 'use client'
 
 import {
-  FilePlusIcon, LayoutGridIcon, MapPinIcon, UserRoundPlusIcon, UsersRoundIcon, type LucideIcon,
+  FilePlusIcon, FolderKanbanIcon, HousePlusIcon, LayoutGridIcon, MapPinIcon, UserRoundPlusIcon, UsersRoundIcon, type LucideIcon,
 } from 'lucide-react'
 
 // Navigation principale, partagée par la barre latérale (grand écran) et la
@@ -13,6 +13,8 @@ export interface EntreeNav {
   href: string
   label: string
   Icone: LucideIcon
+  /** Absente de la barre du bas (téléphone) : proposée dans le panneau Compte, pour garder 5 onglets. */
+  horsBarreMobile?: boolean
 }
 
 export const NAV: { actuelle: EntreeNav[]; suivi: EntreeNav[] } = {
@@ -20,11 +22,13 @@ export const NAV: { actuelle: EntreeNav[]; suivi: EntreeNav[] } = {
     { href: '/projets', label: 'Projets', Icone: LayoutGridIcon },
     { href: '/villes', label: 'Villes', Icone: MapPinIcon },
   ],
-  // Ordre de la spécification (section 9) : Clients avant Fiches
+  // Ordre de la spécification (section 9) : Opérations, Clients, Fiches, Villes (Aujourd'hui viendra en tête).
+  // Sur téléphone, Villes passe dans le panneau Compte : Opérations, Clients, Nouveau, Fiches, Compte.
   suivi: [
+    { href: '/operations', label: 'Opérations', Icone: FolderKanbanIcon },
     { href: '/clients', label: 'Clients', Icone: UsersRoundIcon },
     { href: '/projets', label: 'Fiches', Icone: LayoutGridIcon },
-    { href: '/villes', label: 'Villes', Icone: MapPinIcon },
+    { href: '/villes', label: 'Villes', Icone: MapPinIcon, horsBarreMobile: true },
   ],
 }
 
@@ -34,6 +38,7 @@ export function entreesNav(suiviActif: boolean): EntreeNav[] {
 
 export const NOUVEAU_PROJET = '/projets/nouveau'
 export const NOUVEAU_CLIENT = '/clients/nouveau'
+export const NOUVELLE_OPERATION = '/operations/nouvelle'
 
 /**
  * Choix du bouton « Nouveau », drapeau allumé. Éteint, le bouton mène
@@ -41,15 +46,16 @@ export const NOUVEAU_CLIENT = '/clients/nouveau'
  */
 export const NOUVEAU: EntreeNav[] = [
   { href: NOUVEAU_CLIENT, label: 'Nouveau client', Icone: UserRoundPlusIcon },
+  { href: NOUVELLE_OPERATION, label: 'Nouvelle opération', Icone: HousePlusIcon },
   { href: NOUVEAU_PROJET, label: 'Nouvelle fiche', Icone: FilePlusIcon },
 ]
 
 /**
  * Une page de création n'active pas l'onglet de sa liste (« Projets » ou
- * « Fiches » sur /projets/nouveau, « Clients » sur /clients/nouveau) : elle a sa
- * propre entrée, le bouton « Nouveau ».
+ * « Fiches » sur /projets/nouveau, « Clients » sur /clients/nouveau,
+ * « Opérations » sur /operations/nouvelle) : elle a sa propre entrée, le bouton « Nouveau ».
  */
 export function estActif(pathname: string, href: string): boolean {
-  if (pathname === NOUVEAU_PROJET || pathname === NOUVEAU_CLIENT) return href === pathname
+  if (pathname === NOUVEAU_PROJET || pathname === NOUVEAU_CLIENT || pathname === NOUVELLE_OPERATION) return href === pathname
   return pathname === href || pathname.startsWith(href + '/')
 }

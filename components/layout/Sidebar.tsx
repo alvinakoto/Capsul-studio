@@ -103,7 +103,7 @@ export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
   )
 }
 
-/** Bouton « Nouveau » : menu « Nouveau client » / « Nouvelle fiche » (liens, aucune fenêtre ouverte depuis le menu). */
+/** Bouton « Nouveau » : menu « Nouveau client » / « Nouvelle opération » / « Nouvelle fiche » (liens, aucune fenêtre ouverte depuis le menu). */
 function MenuNouveau({ pathname }: { pathname: string }) {
   return (
     <DropdownMenu.Root>
