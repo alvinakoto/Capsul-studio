@@ -152,6 +152,10 @@ Capsul Studio est l'app web interne qui remplace le workflow Excel + Canva pour 
 
 ## Leçons d'infrastructure
 
+- Formulaires : ne jamais afficher une erreur au moment où l'on quitte un champ. Le texte qui apparaît décale la page et le clic suivant tombe à côté.
+- Après un `router.replace`, lire les paramètres de la nouvelle adresse avec `useSearchParams`, pas `window.location`.
+- Compte créé par SQL sur une branche Supabase : `instance_id` à `00000000-0000-0000-0000-000000000000`, jetons à `''` (jamais NULL) et une identité `email`, sinon « Invalid login credentials ».
+- Conteneur cloud : lancer `next start` avec `NODE_USE_ENV_PROXY=1`, sinon le serveur ne joint pas Supabase.
 - `<main>` (`AppLayout.tsx`) a `overflow-y-auto` alors que c'est la fenêtre qui défile : `position: sticky` n'y accroche jamais (barre d'enregistrement de l'écran Villes passée en `fixed` ; le récap « sticky » du wizard est probablement concerné).
 - Ne jamais ouvrir un Dialog Radix depuis une option de Select Radix : `pointer-events: none` reste sur `<body>` et bloque la page. Mettre l'action dans un bouton à côté.
 - react-pdf : en rendant plusieurs PDF dans le même processus, des mots ont été coupés en plein milieu selon l'ordre des rendus (observé en test, novembre 2026) : à surveiller en production.
@@ -173,6 +177,8 @@ Capsul Studio est l'app web interne qui remplace le workflow Excel + Canva pour 
 
 ## Capsul Studio v2 : décisions de cadrage (décembre 2026)
 
+- **Drapeau `SUIVI_ACTIF`** (variable serveur, `lib/drapeauSuivi.ts`) : éteint, l'application d'aujourd'hui ; allumé, le suivi des clients (menu Clients, Fiches, Villes, bouton « Nouveau »). Éteint, `proxy.ts` répond 404 sur les routes du suivi. Le changer demande un redéploiement. Les previews de la branche `verdict-aligne-simulateur-66b5xd` l'allument et utilisent la base `recette` (variables Vercel limitées à cette branche).
+- **Chargé d'un client** : seuls les comptes actifs avec la fonction `charge` sont proposés (`peutEtreCharge()`).
 - **Trois phases** voulues par Lucas : Phase 1, Studio remplace Notion (clients, opérations, tâches, fil d'activité, documents) ; Phase 2, prospection (fin de HubSpot) ; Phase 3, partenaires, commissions et tableaux de bord par rôle.
 - **Studio fait foi** : une seule source de vérité. En Phase 1, HubSpot ne garde que les prospects ; le client est créé dans Studio à la signature.
 - **Interne seulement** : pas d'espace client. Les groupes WhatsApp restent, les mails aux clients partent d'Outlook (Alvin administre Microsoft 365).
@@ -252,7 +258,7 @@ Site responsive (pas d'app native ni de PWA, choix d'Alvin), pour tous les usage
 
 ## Reste à faire / en cours
 
-- **v2, Phase 1, sprint 1** : base de données en production le 4 décembre 2026 (dossier, en tête). Reste : le code du sprint 1 (écran « Nouveau client », `lib/supabase/clients.ts`, `estAdministrateur` et libellé « Admin » qui tiennent compte de `actif`, dossier section 7, points 10 et 11), mettre à jour la spécification selon les écarts E1 à E17 acceptés (section 8.1 du dossier).
+- **v2, Phase 1, sprint 1** : base en production le 4 décembre 2026, spécification à jour (E1 à E17). Écrans écrits et recettés le 5 décembre (dossier, section 6.3), derrière `SUIVI_ACTIF`. Reste : l'écran d'attente d'un compte inactif, la recette d'Alvin sur la preview.
 - **Version mobile, test sur appareil réel** : sur la preview de la branche `version-mobile`, vérifier sur un iPhone et un Android le clavier virtuel (bandeaux posés au-dessus, barre d'onglets masquée), l'envoi d'une photo prise sur place et l'encoche / la barre d'accueil, puis fusionner dans `main`.
 - **Mentions de protection, validation juridique** : faire relire `lib/pdf/common/mentions.ts`. Questions ouvertes : la fiche et le diagnostic, qui affichent un taux et une mensualité, sont-ils des publicités pour un crédit ? Statut de Capsul (carte de la loi Hoguet, ORIAS) et mentions d'identification qui en découlent ; rôle de Capsul sur les travaux selon le contrat.
 - **Mentions de protection, priorités 2** : TTC sur les honoraires, « CFE (exonérée 1ère année) », définition de la rentabilité, sources et dates de la page Ville, diagnostic (taux de marché écrit en dur, « 7 % de rendement moyen », « 7 marchés », mentions légales absentes, adresse Gmail).
