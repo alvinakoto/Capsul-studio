@@ -7,7 +7,7 @@ Le sprint 2 donne vie aux opérations : la base (droits, règles, fil d'activit�
 | Étape | État |
 |---|---|
 | Migration `v2_operations` (base des opérations) | **en production depuis le 5 décembre 2026, 10 h 08** (section 3), après la recette du même jour |
-| Écrans des opérations, derrière `SUIVI_ACTIF` | à faire |
+| Écrans des opérations, derrière `SUIVI_ACTIF` | **écrits et recettés le 5 décembre** sur la base de recette (sections 4 et 5) ; preview de la branche à jour |
 | Reprise à blanc n°1 (clients, personnes, villes recherchées) | bloquée : jeton de l'intégration Notion, à créer par le propriétaire de l'espace (`scripts/reprise-notion/README.md`) |
 
 ## 1. La migration `v2_operations`
@@ -85,3 +85,45 @@ Accord d'Alvin le 5 décembre. Samedi matin, aucune requête en cours.
 2. `v2_operations` appliquée à 10 h 08 (version `20261205090850`), empreinte du texte enregistré identique au fichier (`52212e87a8873b6592da01fa030cb250`).
 3. Après : empreintes identiques au banc et à la recette sur les 166 objets touchés ; fiches, photos, villes et comptes inchangés (mêmes empreintes de contenu) ; un chargé lit ses 39 fiches et seulement elles, ses 131 photos, aucune opération ; la lecture anonyme des villes (PDF diagnostic) répond (9 villes).
 4. Migration et annulation renommées sous la version de production (`git mv`).
+
+## 4. Les écrans (derrière `SUIVI_ACTIF`)
+
+- **Navigation** : « Opérations » en tête, « Nouvelle opération » dans le bouton Nouveau. Sur téléphone, 5 onglets (Opérations, Clients, Nouveau, Fiches, Compte) : Villes passe dans le panneau Compte.
+- **Opérations** (`/operations`) : colonnes par étape à partir de 1 280 px (210 px au moins chacune : le tableau défile à l'horizontale quand l'écran est juste), puces d'étapes avec compteurs puis cartes en dessous sur téléphone. Carte : adresse, ville, client, initiales du référent, prochaine échéance du dossier (« Prêt dans 9 j », en rouge si dépassée ou si la limite de prêt est à moins de 7 jours), tâches (sprint 4), dernière activité, badges Standby et Projet supp. Filtres : mes opérations (référent ou intervenant), statut, nature, ville, référent ; repliés derrière « Filtres » sur téléphone. Onglets Terminées (compteurs par année, ville et chargé) et Abandonnées.
+- **Opération** (`/operations/[id]`) : en-tête (adresse, étape, client, référent) ; « Passer à : … » ouvre la feuille des jalons (date de l'étape obligatoire, préremplie à aujourd'hui ; dates prévues proposées ; « Achat comptant » au compromis ; prix de revente pour un achat-revente) ; « Autre étape » pour sauter ou revenir (retour confirmé, rien n'est créé ni supprimé) ; Financement obtenu (en Compromis) ; Standby, Reprendre, Abandonner (motif obligatoire), Rouvrir. Boutons à un appui : groupe WhatsApp, Appeler, Écrire (deux liens : application de messagerie et Outlook sur le web, objet « 12 rue X, Reims »), Canva, 3D, fiche liée. Blocs enregistrés seuls : bien, dates, prix et budgets, financement et honoraires (avec le « Barème actuel » d'après la fiche liée), liens ; équipe (Rejoindre, Ajouter, Retirer, changer de référent), partenaires, fiche retenue ; fil d'activité. Sans droit : tout en lecture, avec « Rejoindre l'opération pour la modifier ». Onglets Infos et Fil sur téléphone. Quand la dernière opération en cours d'un client se termine : « Le client cherche-t-il un autre bien ? » (Libre ou Terminé).
+- **Nouvelle opération** (`/operations/nouvelle`) : depuis un client, depuis une fiche (préremplie une fois par `operationDepuisFiche()`, la fiche est d'abord rattachée au client), ou avec le choix du client. Étape de départ et dates connues, référent (le chargé du client), déco par défaut annoncée, « Projet supp. » coché si le client a déjà une opération.
+- **Fiche client** : opérations (« Nouvelle opération »), fiches liées (« Lier une de mes fiches », « Délier », « Créer l'opération », « Nouvelle fiche pour ce client » ; la première fiche liée à un client Libre propose de le passer en Sous proposition), fil du client. Le statut affiché suit les opérations (Sous offre, Sous projet, Standby), le statut saisi est rappelé à côté et n'est jamais réécrit. La liste des clients filtre sur les 7 statuts.
+- **Fiches** : une fiche d'un collègue rattachée à un client s'ouvre en consultation (bandeau « Fiche de Quentin, en consultation. Dupliquer pour la modifier. », simulateur désactivé, sans enregistrement ; seulement « Dupliquer » et les PDF ; la page de modification renvoie vers la consultation). La copie appartient à celui qui duplique et garde le client et les photos (« N photos non copiées » en cas d'échec). La suppression d'une fiche liée cite le client ; une fiche retenue par une opération est refusée avec un message clair. Champ Client facultatif au Bloc A du wizard.
+- **Admins** : « Rattacher à un autre client » sur une opération (le fil, les tâches, les documents et les mails suivent ; la fiche retenue n'est plus retenue).
+
+Code : `lib/supabase/operations.ts` (lecture, écriture vérifiée, droits prévus, échéances, liens « Écrire », erreurs), `lib/data/activites.ts` (textes du fil), `components/operations/`, `components/suivi/blocs.tsx` (blocs partagés avec la fiche client), `components/ui/feuille.tsx` (feuille en bas d'écran sur téléphone), `components/layout/suivi.tsx` (drapeau lisible dans les pages). Tests unitaires : `npx tsx test/operations.ts` (94 vérifications).
+
+## 5. Recette des écrans, 5 décembre 2026
+
+Serveur local sur la base de recette, `SUIVI_ACTIF` allumé, comptes de test ; scripts Playwright hors du dépôt.
+
+| Parcours | Résultat |
+|---|---|
+| Client neuf, opération créée depuis lui, Offre validée puis Compromis avec les dates, Financement obtenu, date modifiée (enregistrement automatique), Standby et reprise, Écrire (deux liens), client affiché « Sous projet » sans saisie, Eloïse en lecture seule puis « Rejoindre », abandon (motif Doublon) et réouverture, tableau à 1 280 px, téléphone à 375 px, opération depuis une fiche (préremplie, rattachée d'abord, barème actuel) | 38/38 |
+| Fiche de Quentin rattachée : Eloïse la consulte (bandeau, simulateur désactivé, PDF 200, modification renvoyée vers la consultation), la duplique (copie à elle, client gardé, 2 photos copiées avec leurs fichiers, source intacte) ; Quentin ne peut pas supprimer la fiche retenue (message clair, fiche intacte) ; « Nouvelle fiche pour ce client » préremplit le champ Client | 14/14 |
+| Rattachement par un admin : pas d'action pour un chargé ; l'admin rattache l'opération à un autre client ; les 13 événements suivent, aucune tâche ni aucun document ne garde l'ancien client | 3/3, et contrôle en base |
+| R1 calculs | Créteil 270 055 €, Troyes 404 342 € et 244 €/mois |
+| R2 rendus PDF | fiche 6, 6, 6, 4, 6 pages ; diagnostic 9 (comme au sprint 1 ; aucun fichier des PDF modifié) |
+| R3 et R5 (wizard, simulateur, PDF, ville ; navigation à 375, 768 et 1 280 px) | 15/15 |
+| R4 | `/api/diagnostic-pdf` sans clé : 401 ; `chargerMarketData('Reims')` en anonyme : Reims reconnue sur la recette ; en production, lecture anonyme des 9 villes vérifiée par SQL après la migration (le conteneur de travail n'atteint pas la production par HTTP) |
+| R6 | banc : 536 tests, 0 échec |
+
+Les photos du jeu de test de la recette n'existaient pas comme fichiers (seulement comme lignes) : deux vraies images ont été déposées sur la fiche de Quentin pour vérifier la copie par un collègue.
+
+### Écarts et choix des écrans, à valider
+4. **Onglet Abandonnées** sur l'écran Opérations, en plus de Terminées (la spécification ne cite que Terminées).
+5. **Villes dans le panneau Compte** sur téléphone, en attendant l'écran Aujourd'hui et son menu.
+6. **Colonnes de 210 px au moins**, avec défilement horizontal du tableau entre 1 280 et 1 600 px : à six colonnes égales, l'adresse se coupait sur quatre lignes.
+7. **Déco à la création** : annoncée, posée par la base ; elle se retire ensuite depuis l'équipe de l'opération.
+8. **Fusion de deux clients** : la fonction existe (admins), sans écran pour l'instant. Une fusion supprime le client source : un écran demande ton accord.
+9. **Onglet Tâches** de l'opération : au sprint 4, avec les tâches.
+
+### Reste au sprint 2
+- La recette d'Alvin sur la preview de la branche (et l'essai de « Écrire » sur un iPhone et un PC de l'équipe).
+- La reprise à blanc n°1 : jeton de l'intégration Notion.
+- La démonstration à Lucas.
