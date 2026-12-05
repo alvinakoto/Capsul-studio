@@ -17,9 +17,12 @@ import {
 } from '../lib/data/suivi'
 import { LIBELLES_TYPE_BIEN, TYPES_BIEN_FICHE, TYPES_BIEN_OPERATION, TYPOLOGIES } from '../lib/data/typesBien'
 import { TYPES_LOT } from '../lib/data/immeuble'
-import { TELEPHONE_E164, afficherTelephone, chiffresTelephone, lienTel, lienWhatsApp, telephoneE164 } from '../lib/utils/telephone'
 import {
-  EMAIL_VALIDE, messageErreurClient, nomClientSuggere, normaliserEmail, personneVersColonnes, PERSONNE_VIDE, type Client,
+  TELEPHONE_E164, afficherTelephone, chiffresTelephone, drapeau, exempleTelephone, lienTel, lienWhatsApp, listePays, paysTelephone,
+  telephoneE164, telephonePourSaisie,
+} from '../lib/utils/telephone'
+import {
+  EMAIL_VALIDE, erreursPersonne, messageErreurClient, nomClientSuggere, normaliserEmail, personneVersColonnes, PERSONNE_VIDE, type Client,
 } from '../lib/supabase/clients'
 import { EcritureRefusee } from '../lib/supabase/ecriture'
 import { peutEtreCharge, type Compte } from '../lib/supabase/charge'
@@ -135,16 +138,53 @@ const partenaires = table(squelette, 'public.partenaires')
   }
   verifier('Affichage français', afficherTelephone('+33612345678'), '06 12 34 56 78')
   verifier('Affichage outre-mer', afficherTelephone('+590690123456'), '06 90 12 34 56')
-  verifier('Affichage étranger', afficherTelephone('+447911123456'), '+447911123456')
+  verifier('Affichage étranger', afficherTelephone('+447911123456'), '+44 7911 123456')
+  verifier('Affichage suisse', afficherTelephone('+41791234567'), '+41 79 123 45 67')
   verifier('Affichage relu à l’identique', telephoneE164(afficherTelephone('+590690123456')), '+590690123456')
   verifier('Chiffres pour la recherche', chiffresTelephone('+33612345678'), ['33612345678', '0612345678'])
+  verifier('Chiffres pour la recherche, étranger', chiffresTelephone('+41791234567'), ['41791234567', '0791234567', '791234567'])
+
+  // Numéros étrangers, pays choisi à côté du numéro
+  const etrangers: [string, string, string | null][] = [
+    ['079 123 45 67', 'CH', '+41791234567'],
+    ['0470 12 34 56', 'BE', '+32470123456'],
+    ['06 1234 5678', 'IT', '+390612345678'], // l'Italie garde le 0
+    ['(415) 555-2671', 'US', '+14155552671'],
+    ['07911 123456', 'GB', '+447911123456'],
+    ['621 12 34 56', 'LU', '+352621123456'],
+    ['06 12 34 56 78', 'MA', '+212612345678'],
+    ['0690 12 34 56', 'GP', '+590690123456'],
+    ['+41 79 123 45 67', 'FR', '+41791234567'], // l'indicatif l'emporte sur le pays choisi
+    ['0041 79 123 45 67', 'FR', '+41791234567'],
+    ['+33 6 12 34 56 78', 'CH', '+33612345678'],
+    ['0470 12 34 56 78', 'BE', null], // deux chiffres de trop pour la Belgique
+    ['123', 'CH', null],
+    ['079 123 45 67', 'XX', null], // pays inconnu
+  ]
+  for (const [saisie, pays, attendu] of etrangers) {
+    verifier(`telephoneE164(${JSON.stringify(saisie)}, ${pays})`, telephoneE164(saisie, pays), attendu)
+  }
+  verifier('Saisie depuis la base : France', telephonePourSaisie('+33612345678'), { pays: 'FR', telephone: '06 12 34 56 78' })
+  verifier('Saisie depuis la base : outre-mer reste en France', telephonePourSaisie('+590690123456'), { pays: 'FR', telephone: '06 90 12 34 56' })
+  verifier('Saisie depuis la base : Suisse', telephonePourSaisie('+41791234567'), { pays: 'CH', telephone: '079 123 45 67' })
+  verifier('Saisie : le Canada choisi reste le Canada (+1)', telephonePourSaisie('+14155552671', 'CA'), { pays: 'CA', telephone: '(415) 555-2671' })
+  verifier('Saisie : indicatif tapé, le pays suit le numéro', telephonePourSaisie('+41791234567', 'FR'), { pays: 'CH', telephone: '079 123 45 67' })
+  verifier('Saisie relue à l’identique (Suisse)', telephoneE164(telephonePourSaisie('+41791234567').telephone, 'CH'), '+41791234567')
+  verifier('Pays : la France en tête', listePays()[0], { code: 'FR', nom: 'France', indicatif: '33' })
+  verifier('Pays : nom français', paysTelephone('CH').nom, 'Suisse')
+  verifier('Pays : liste complète', listePays().length > 240, true)
+  verifier('Exemple suisse', exempleTelephone('CH'), '078 123 45 67')
+  verifier('Drapeau', drapeau('CH'), '🇨🇭')
+  verifier('Erreur : message du pays choisi',
+    erreursPersonne({ ...PERSONNE_VIDE, prenom: 'Hugo', telephone: '123', pays: 'CH' }).telephone,
+    'Numéro non reconnu (Suisse, +41). Exemple : 078 123 45 67.')
   verifier('Lien d’appel', lienTel('+33612345678'), 'tel:+33612345678')
   verifier('Lien WhatsApp', lienWhatsApp('+33612345678'), 'https://wa.me/33612345678')
 
   verifier('Mail en minuscules, sans espaces', normaliserEmail('  Hugo.Martin@Exemple.FR '), 'hugo.martin@exemple.fr')
   verifier('Mail vide', normaliserEmail('   '), null)
   verifier('Personne → colonnes de la base',
-    personneVersColonnes({ prenom: ' Hugo ', nom: 'MARTIN', telephone: '06 12 34 56 78', email: 'Hugo@Exemple.fr' }),
+    personneVersColonnes({ ...PERSONNE_VIDE, prenom: ' Hugo ', nom: 'MARTIN', telephone: '06 12 34 56 78', email: 'Hugo@Exemple.fr' }),
     { prenom: 'Hugo', nom: 'MARTIN', email: 'hugo@exemple.fr', telephone: '+33612345678' })
   let refus = ''
   try { personneVersColonnes({ ...PERSONNE_VIDE, prenom: 'Hugo', telephone: '06 12' }) } catch (e) { refus = (e as Error).name }

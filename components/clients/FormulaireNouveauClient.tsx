@@ -119,7 +119,7 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
   const requeteDoublons = JSON.stringify({
     nom: nomEffectif,
     emails: saisies.map((p) => normaliserEmail(p.email)).filter((e): e is string => !!e && EMAIL_VALIDE.test(e)),
-    telephones: saisies.map((p) => telephoneE164(p.telephone)).filter((t): t is string => !!t),
+    telephones: saisies.map((p) => telephoneE164(p.telephone, p.pays)).filter((t): t is string => !!t),
   })
   useEffect(() => {
     const { nom: n, emails, telephones } = JSON.parse(requeteDoublons) as { nom: string; emails: string[]; telephones: string[] }

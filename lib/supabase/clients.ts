@@ -4,7 +4,7 @@ import type { Compte } from '@/lib/supabase/charge'
 import type {
   Exploitation, Origine, OrigineSaisie, StatutClient, TypeClient,
 } from '@/lib/data/suivi'
-import { afficherTelephone, telephoneE164 } from '@/lib/utils/telephone'
+import { PAYS_PAR_DEFAUT, exempleTelephone, paysTelephone, telephoneE164, telephonePourSaisie } from '@/lib/utils/telephone'
 
 // ============================================================
 // Clients, personnes et villes recherchées (v2, sprint 1)
@@ -178,10 +178,12 @@ export interface SaisiePersonne {
   prenom: string
   nom: string
   telephone: string
+  /** Pays du numéro (code ISO, « FR » par défaut) : compte pour un numéro écrit sans son indicatif. */
+  pays: string
   email: string
 }
 
-export const PERSONNE_VIDE: SaisiePersonne = { prenom: '', nom: '', telephone: '', email: '' }
+export const PERSONNE_VIDE: SaisiePersonne = { prenom: '', nom: '', telephone: '', pays: PAYS_PAR_DEFAUT, email: '' }
 
 /** Même règle que la contrainte de contacts.email, une fois l'adresse en minuscules et sans espaces autour. */
 export const EMAIL_VALIDE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
@@ -192,9 +194,9 @@ export function normaliserEmail(saisie: string | null | undefined): string | nul
   return email || null
 }
 
-/** Personne enregistrée → saisie, le numéro au format affiché (« 06 12 34 56 78 »). */
+/** Personne enregistrée → saisie : le pays du numéro et le numéro écrit comme dans ce pays (« 06 12 34 56 78 »). */
 export function saisieDepuisPersonne(p: Personne): SaisiePersonne {
-  return { prenom: p.prenom ?? '', nom: p.nom ?? '', telephone: afficherTelephone(p.telephone), email: p.email ?? '' }
+  return { prenom: p.prenom ?? '', nom: p.nom ?? '', ...telephonePourSaisie(p.telephone), email: p.email ?? '' }
 }
 
 export function personneVide(p: SaisiePersonne): boolean {
@@ -207,8 +209,11 @@ export function erreursPersonne(p: SaisiePersonne): Partial<Record<keyof SaisieP
   if (!p.prenom.trim() && !p.nom.trim()) erreurs.prenom = 'Indiquez au moins un prénom ou un nom.'
   else if (p.prenom.trim().length > LIMITES_CLIENT.prenom) erreurs.prenom = `${LIMITES_CLIENT.prenom} caractères au plus.`
   if (p.nom.trim().length > LIMITES_CLIENT.nomPersonne) erreurs.nom = `${LIMITES_CLIENT.nomPersonne} caractères au plus.`
-  if (p.telephone.trim() && !telephoneE164(p.telephone)) {
-    erreurs.telephone = 'Numéro non reconnu : 06 12 34 56 78, ou avec l’indicatif pour l’étranger (+44…).'
+  if (p.telephone.trim() && !telephoneE164(p.telephone, p.pays)) {
+    const pays = paysTelephone(p.pays)
+    erreurs.telephone = pays.code === PAYS_PAR_DEFAUT
+      ? 'Numéro non reconnu : 06 12 34 56 78. À l’étranger, choisissez d’abord le pays.'
+      : `Numéro non reconnu (${pays.nom}, +${pays.indicatif}). Exemple : ${exempleTelephone(pays.code)}.`
   }
   const email = normaliserEmail(p.email)
   if (email && !EMAIL_VALIDE.test(email)) erreurs.email = 'Adresse invalide (exemple : prenom.nom@exemple.fr).'
@@ -231,7 +236,7 @@ export function personneVersColonnes(p: SaisiePersonne) {
     prenom: p.prenom.trim() || null,
     nom: p.nom.trim() || null,
     email: normaliserEmail(p.email),
-    telephone: p.telephone.trim() ? telephoneE164(p.telephone) : null,
+    telephone: p.telephone.trim() ? telephoneE164(p.telephone, p.pays) : null,
   }
 }
 
@@ -492,7 +497,7 @@ export interface ClientSimilaire {
 export async function clientsSimilaires(nom: string, emails: string[], telephones: string[]): Promise<ClientSimilaire[]> {
   const p_nom = nom.trim()
   const p_emails = [...new Set(emails.map(normaliserEmail).filter((e): e is string => !!e && EMAIL_VALIDE.test(e)))]
-  const p_telephones = [...new Set(telephones.map(telephoneE164).filter((t): t is string => !!t))]
+  const p_telephones = [...new Set(telephones.map((t) => telephoneE164(t)).filter((t): t is string => !!t))]
   if (p_nom.length < 2 && p_emails.length === 0 && p_telephones.length === 0) return []
   const { data, error } = await createClient().rpc('clients_similaires', { p_nom, p_emails, p_telephones })
   if (error) throw error

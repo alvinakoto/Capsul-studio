@@ -28,7 +28,7 @@ import {
 import type { Ville } from '@/lib/data/villes'
 import { euros } from '@/lib/utils/format'
 import { aujourdhuiParis, dateLongue } from '@/lib/utils/dates'
-import { afficherTelephone } from '@/lib/utils/telephone'
+import { PAYS_PAR_DEFAUT, afficherTelephone } from '@/lib/utils/telephone'
 
 // Fiche d'un client (spécification v2, section 9, écran 5), au sprint 1 :
 // personnes, dossier (statut, type, date), chargé, critères, origine et notes.
@@ -269,8 +269,9 @@ function CartePersonne({ personne, lectureSeule, inscrire, onEnregistree, onPrin
   // Valeurs normalisées : remettre un numéro en forme n'enregistre rien
   const payload = useMemo(() => (aCorriger ? null : personneVersColonnes(saisie)), [aCorriger, saisie])
   const enregistrer = useCallback(async (p: NonNullable<typeof payload>) => {
+    // Numéro déjà au format international : le pays n'y change rien
     await modifierPersonne(personne.id, {
-      prenom: p.prenom ?? '', nom: p.nom ?? '', telephone: p.telephone ?? '', email: p.email ?? '',
+      prenom: p.prenom ?? '', nom: p.nom ?? '', telephone: p.telephone ?? '', pays: PAYS_PAR_DEFAUT, email: p.email ?? '',
     })
     onEnregistree(p)
   }, [personne.id, onEnregistree])
