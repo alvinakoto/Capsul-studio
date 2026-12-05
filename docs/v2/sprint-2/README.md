@@ -6,13 +6,13 @@ Le sprint 2 donne vie aux opérations : la base (droits, règles, fil d'activit�
 
 | Étape | État |
 |---|---|
-| Migration `v2_operations` (base des opérations) | écrite, testée, annulation répétée ; **sur la recette le 5 décembre** (section 3) ; en production : sur feu vert d'Alvin |
+| Migration `v2_operations` (base des opérations) | **en production depuis le 5 décembre 2026, 10 h 08** (section 3), après la recette du même jour |
 | Écrans des opérations, derrière `SUIVI_ACTIF` | à faire |
 | Reprise à blanc n°1 (clients, personnes, villes recherchées) | bloquée : jeton de l'intégration Notion, à créer par le propriétaire de l'espace (`scripts/reprise-notion/README.md`) |
 
 ## 1. La migration `v2_operations`
 
-Fichier : `supabase/migrations/20261205120000_v2_operations.sql` (version provisoire, renommée par `git mv` sous la version que lui donnera la production). Annulation : `supabase/retour_arriere/`, même nom de fichier (README de ce dossier, section 11).
+Fichier : `supabase/migrations/20261205090850_v2_operations.sql`, sous la version que lui a donnée la production. Annulation : `supabase/retour_arriere/`, même nom de fichier, à appliquer sous le nom `annulation_operations` (README de ce dossier, section 11).
 
 **Effet sur l'application en service : aucun.** Les tables du suivi sont vides en production et les écrans sont derrière `SUIVI_ACTIF`. `projects` reçoit une policy de lecture des fiches rattachées (aucune fiche ne l'est) et deux triggers qui ne font rien tant que `client_id` ne change pas.
 
@@ -76,4 +76,12 @@ Après chaque application : comparer les empreintes du schéma au banc (`test/rl
 3. Migration corrigée appliquée sous le nom `v2_operations_corrigee` (version `20261205085416`, empreinte identique au fichier) : empreintes identiques au banc sur les 166 objets.
 4. Essai fonctionnel en chargé, entièrement annulé ensuite (0 opération, 0 événement restants) : Quentin crée une opération sur son client (événement de création à son nom), la passe à Compromis avec la date (événements étape et modification) ; le client s'affiche « Sous projet » sans saisie ; Eloïse lit l'opération mais ne la modifie qu'après « Rejoindre » ; le changement de client est refusé à un non-admin (`changement_client_reserve`).
 
-En production, la migration sera appliquée une seule fois, sous son nom `v2_operations`, avec le texte corrigé.
+En production, la migration est appliquée une seule fois, sous son nom `v2_operations`, avec le texte corrigé.
+
+### Production, 5 décembre 2026
+
+Accord d'Alvin le 5 décembre. Samedi matin, aucune requête en cours.
+1. Avant : migrations du sprint 1 et `v2_reprise` en place ; tables du suivi vides ; 133 fiches, 720 photos, 9 villes, 8 comptes, avec l'empreinte du contenu de chaque table.
+2. `v2_operations` appliquée à 10 h 08 (version `20261205090850`), empreinte du texte enregistré identique au fichier (`52212e87a8873b6592da01fa030cb250`).
+3. Après : empreintes identiques au banc et à la recette sur les 166 objets touchés ; fiches, photos, villes et comptes inchangés (mêmes empreintes de contenu) ; un chargé lit ses 39 fiches et seulement elles, ses 131 photos, aucune opération ; la lecture anonyme des villes (PDF diagnostic) répond (9 villes).
+4. Migration et annulation renommées sous la version de production (`git mv`).
