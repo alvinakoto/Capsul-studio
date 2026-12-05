@@ -11,7 +11,7 @@ import PastilleStatut from './PastilleStatut'
 import { Alerte, Champ, GroupePuces, Puce, Section, Selecteur, decritPar, styleErreur } from './champs'
 import { Textarea } from '@/components/ui/textarea'
 import { IndicateurEnregistrement, useEnregistrementAuto, type StatutEnregistrement } from '@/lib/hooks/enregistrementAuto'
-import type { Compte } from '@/lib/supabase/charge'
+import { peutEtreCharge, type Compte } from '@/lib/supabase/charge'
 import type { Partenaire } from '@/lib/supabase/partenaires'
 import {
   LIMITES_CLIENT, PERSONNE_VIDE, ajouterPersonne, changerPersonnePrincipale, criteresDepuisClient,
@@ -490,7 +490,7 @@ function BlocCharge({ client, moi, comptes, peutReattribuer, toutEnregistrer, on
   const [message, setMessage] = useState<{ ton: 'succes' | 'erreur'; texte: string } | null>(null)
   const charge = comptes.find((c) => c.id === client.chargeId) ?? null
   const sansCharge = sansChargeActif(client.chargeId, comptes)
-  const candidats = comptes.filter((c) => c.actif && c.id !== client.chargeId)
+  const candidats = comptes.filter((c) => peutEtreCharge(c) && c.id !== client.chargeId)
   const choisi = comptes.find((c) => c.id === choix) ?? null
   const perdraLaMain = !!moi && !!choisi && !moi.admin && choisi.id !== moi.id
 

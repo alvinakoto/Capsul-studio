@@ -8,7 +8,7 @@ import ChampsPersonne from './ChampsPersonne'
 import CriteresClient from './CriteresClient'
 import OrigineClient from './OrigineClient'
 import { Alerte, Champ, Puce, Section, Selecteur, decritPar, styleErreur } from './champs'
-import type { Compte } from '@/lib/supabase/charge'
+import { peutEtreCharge, type Compte } from '@/lib/supabase/charge'
 import type { Partenaire } from '@/lib/supabase/partenaires'
 import type { Ville } from '@/lib/data/villes'
 import {
@@ -89,7 +89,8 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
   const [personnes, setPersonnes] = useState<PersonneSaisie[]>([{ cle: 0, saisie: PERSONNE_VIDE }])
   const [derniereAjoutee, setDerniereAjoutee] = useState<number | null>(null)
   const [dateSignature, setDateSignature] = useState(() => aujourdhuiParis())
-  const [chargeId, setChargeId] = useState(moi.id)
+  // Moi par défaut si j'ai la fonction chargé ; sinon (gestion, déco) le client part à attribuer
+  const [chargeId, setChargeId] = useState(() => (peutEtreCharge(moi) ? moi.id : ''))
   const [origine, setOrigine] = useState<SaisieOrigine>(ORIGINE_VIDE)
   const [criteres, setCriteres] = useState<SaisieCriteres>(CRITERES_VIDES)
   const [criteresOuverts, setCriteresOuverts] = useState(false)
@@ -104,7 +105,7 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
   const saisies = personnes.map((p) => p.saisie)
   const nomSuggere = nomClientSuggere(saisies)
   const nomEffectif = (nom.trim() || nomSuggere).trim()
-  const comptesActifs = comptes.filter((c) => c.actif)
+  const charges = comptes.filter(peutEtreCharge)
 
   const erreurs = erreursNouveauClient({ nomEffectif, personnes, dateSignature, aujourdhui, origine, budget: criteres.budget })
 
@@ -284,7 +285,7 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
               </Champ>
               <Champ id="client-charge" label="Chargé" aide={aideCharge}>
                 <Selecteur id="client-charge" valeur={chargeId} onChange={setChargeId} aide={aideCharge}>
-                  {comptesActifs.map((c) => (
+                  {charges.map((c) => (
                     <option key={c.id} value={c.id}>{c.nom}{c.id === moi.id ? ' (moi)' : ''}</option>
                   ))}
                   <option value="">Sans chargé (à attribuer)</option>

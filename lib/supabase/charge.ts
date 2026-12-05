@@ -77,6 +77,16 @@ interface LigneCompte {
   fonctions: string[] | null
 }
 
+/**
+ * Compte proposé comme chargé d'un client : actif et avec la fonction « charge ».
+ * Les autres (gestion, déco) n'apparaissent pas dans les listes de chargés : le
+ * compte admin du back-office porte le même nom qu'un compte chargé, il serait
+ * proposé deux fois sous le même nom.
+ */
+export function peutEtreCharge(compte: Compte): boolean {
+  return compte.actif && compte.fonctions.includes('charge')
+}
+
 function ligneVersCompte(l: LigneCompte): Compte {
   return {
     id: l.id,

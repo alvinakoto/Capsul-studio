@@ -5,6 +5,7 @@
 //   3. Normalisation des téléphones au format E.164 exigé par la base, et affichage.
 //   4. Recherche tolérante de l'écran Clients (accents, casse, ordre des mots, téléphone).
 //   5. Traduction en français des erreurs de la base (erreurs nommées, 23505, 23514, RLS, réseau).
+//   6. Comptes proposés comme chargé d'un client (actifs, fonction « charge »).
 // Lit les fichiers de supabase/migrations par leur nom (*_v2_squelette.sql…) : aucun accès à la base.
 
 import { readFileSync, readdirSync } from 'fs'
@@ -21,6 +22,7 @@ import {
   EMAIL_VALIDE, messageErreurClient, nomClientSuggere, normaliserEmail, personneVersColonnes, PERSONNE_VIDE, type Client,
 } from '../lib/supabase/clients'
 import { EcritureRefusee } from '../lib/supabase/ecriture'
+import { peutEtreCharge, type Compte } from '../lib/supabase/charge'
 import { correspondCriteres, correspondRecherche, CRITERES_RECHERCHE_VIDES } from '../components/clients/recherche'
 
 let echecs = 0
@@ -211,6 +213,21 @@ const partenaires = table(squelette, 'public.partenaires')
     verifier(`Erreur traduite : ${libelle}`, attendu.test(message) ? 'ok' : message, 'ok')
   }
   verifier('Écriture refusée (0 ligne) : message du module', messageErreurClient(new EcritureRefusee('Refusée.')), 'Refusée.')
+}
+
+// ─── Comptes proposés comme chargé ────────────────────────────────────────────
+{
+  const compte = (nom: string, fonctions: string[], actif = true, role = 'charge'): Compte =>
+    ({ id: nom, nom, email: '', role, actif, fonctions, admin: role === 'admin' && actif })
+  const equipe = [
+    compte('Chargé', ['charge']),
+    compte('Back-office', ['gestion'], true, 'admin'),
+    compte('Direction et chargé', ['direction', 'charge'], true, 'admin'),
+    compte('Déco', ['deco']),
+    compte('Chargé désactivé', ['charge'], false),
+  ]
+  verifier('Chargés proposés : fonction « charge » et compte actif',
+    equipe.filter(peutEtreCharge).map((c) => c.nom), ['Chargé', 'Direction et chargé'])
 }
 
 if (echecs > 0) {
