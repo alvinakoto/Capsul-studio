@@ -681,3 +681,4 @@ Script d'essai hors du dépôt, comme ceux de la section 10 ; mêmes conditions 
 | Avec des données (clients, une opération, deux intervenants, cinq événements du fil) | passe sans réglage ; aucune ligne perdue ; le référent ne lit plus l'opération par l'API (0 ligne) |
 | Annulation, puis la migration appliquée de nouveau | passe ; les 11 fichiers de tests du banc ensuite : 530 tests, 0 échec |
 | `essai_sur_existant.sh` avec `v2_operations` (données comme en production) | 81 vérifications, 0 échec |
+| Branche de recette (Supabase, PostgreSQL 17.12), par `apply_migration` | passe sans faux refus ; plus aucun objet des opérations ; données intactes ; la migration réappliquée ensuite donne les mêmes empreintes que le banc (`docs/v2/sprint-2/README.md`, section 3) |

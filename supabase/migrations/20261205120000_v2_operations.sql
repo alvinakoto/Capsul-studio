@@ -452,7 +452,9 @@ select o.id, o.client_id, c.nom as client_nom, o.adresse, o.ville_id, coalesce(v
 comment on view public.operations_tableau is
   'Opérations avec le client, la ville, la prochaine échéance, les tâches ouvertes et en retard (hors standby) et la dernière activité.';
 
-revoke all on public.clients_liste, public.operations_tableau from public, anon;
+-- Lecture seule, quelle que soit l'image : la production (17.6) donne par défaut tous les droits sur une nouvelle
+-- vue à anon, authenticated et service_role, les images récentes (17.12) aucun.
+revoke all on public.clients_liste, public.operations_tableau from public, anon, authenticated, service_role;
 grant select on public.clients_liste, public.operations_tableau to authenticated, service_role;
 
 -- 5. Fusion de deux clients en double (admins) ---------------------------------------------------------------

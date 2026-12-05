@@ -6,7 +6,7 @@ Le sprint 2 donne vie aux opérations : la base (droits, règles, fil d'activit�
 
 | Étape | État |
 |---|---|
-| Migration `v2_operations` (base des opérations) | écrite, testée, annulation répétée ; sur la recette : à faire ; en production : sur feu vert d'Alvin |
+| Migration `v2_operations` (base des opérations) | écrite, testée, annulation répétée ; **sur la recette le 5 décembre** (section 3) ; en production : sur feu vert d'Alvin |
 | Écrans des opérations, derrière `SUIVI_ACTIF` | à faire |
 | Reprise à blanc n°1 (clients, personnes, villes recherchées) | bloquée : jeton de l'intégration Notion, à créer par le propriétaire de l'espace (`scripts/reprise-notion/README.md`) |
 
@@ -68,3 +68,12 @@ Comme au sprint 1 (`docs/v2/sprint-1/README.md`, section 6) :
 3. Renommer ensuite la migration et son annulation sous la version donnée par la production (`git mv`), dans le même commit.
 
 Après chaque application : comparer les empreintes du schéma au banc (`test/rls/empreintes.sql`) ; vérifier que les fiches, photos, villes et comptes n'ont pas changé.
+
+### Recette, 5 décembre 2026
+
+1. `v2_operations` appliquée (version `20261205080617`, empreinte du texte identique au fichier d'alors). Comparaison des empreintes avec le banc sur les 166 objets touchés (colonnes, contraintes, index, fonctions, triggers, policies, droits) : un seul écart, les droits des deux vues. La recette (PostgreSQL 17.12) donne par défaut à `authenticated` et `service_role`, sur une nouvelle vue, `TRUNCATE`, `REFERENCES`, `TRIGGER` et `MAINTAIN` (mais ni lecture ni écriture) ; la production (17.6) leur donne tous les droits. Sans danger ici (vues en `security_invoker`), mais la migration retire désormais tous les droits avant d'accorder la lecture seule : même résultat sur les deux versions.
+2. `annulation_operations` appliquée (version `20261205081941`, empreinte identique au fichier) : passe sans faux refus sur une vraie base Supabase ; plus aucune policy, fonction ni vue des opérations ; données intactes (6 clients, 11 fiches).
+3. Migration corrigée appliquée sous le nom `v2_operations_corrigee` (version `20261205085416`, empreinte identique au fichier) : empreintes identiques au banc sur les 166 objets.
+4. Essai fonctionnel en chargé, entièrement annulé ensuite (0 opération, 0 événement restants) : Quentin crée une opération sur son client (événement de création à son nom), la passe à Compromis avec la date (événements étape et modification) ; le client s'affiche « Sous projet » sans saisie ; Eloïse lit l'opération mais ne la modifie qu'après « Rejoindre » ; le changement de client est refusé à un non-admin (`changement_client_reserve`).
+
+En production, la migration sera appliquée une seule fois, sous son nom `v2_operations`, avec le texte corrigé.
