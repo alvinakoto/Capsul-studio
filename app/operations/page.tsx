@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { ChevronDownIcon, PlusIcon, SlidersHorizontalIcon } from 'lucide-react'
+import { ChevronDownIcon, ChevronRightIcon, PlusIcon, SlidersHorizontalIcon } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import CarteOperation from '@/components/operations/CarteOperation'
 import VueGantt from '@/components/operations/gantt/VueGantt'
@@ -82,6 +82,16 @@ function PageOperations() {
   const [statut, setStatut] = useState<'en_cours' | 'standby' | null>(null)
   const [etape, setEtape] = useState<Etape | null>(null)
   const [compteur, setCompteur] = useState<{ type: 'annee' | 'ville' | 'charge'; valeur: string } | null>(null)
+  // Colonnes repliées du tableau (≥ 1 280 px), gardées dans le navigateur
+  const [repliees, setRepliees] = useState<Etape[]>(() => {
+    if (typeof window === 'undefined') return []
+    try { return JSON.parse(window.localStorage.getItem('capsul.colonnes-repliees') ?? '[]') as Etape[] } catch { return [] }
+  })
+  const basculerColonne = (e: Etape) => setRepliees((r) => {
+    const n = r.includes(e) ? r.filter((x) => x !== e) : [...r, e]
+    try { window.localStorage.setItem('capsul.colonnes-repliees', JSON.stringify(n)) } catch { /* navigation privée */ }
+    return n
+  })
   // Sur téléphone, les filtres secondaires se replient derrière un bouton
   const [filtresOuverts, setFiltresOuverts] = useState(false)
 
@@ -281,16 +291,45 @@ function PageOperations() {
       {/* En cours : colonnes par étape (≥ 1 280 px) */}
       {donnees && onglet === 'en_cours' && parOnglet.en_cours.length > 0 && (
         <div className={gantt ? 'lg:hidden' : undefined}>
-          {/* Colonnes d'au moins 210 px : le tableau défile à l'horizontale quand l'écran est juste */}
+          {/* Colonnes d'au moins 210 px, repliables en bande étroite (clic sur l'en-tête, choix gardé dans le
+              navigateur) : le tableau défile à l'horizontale quand l'écran est juste */}
           <div className="mt-6 hidden xl:block overflow-x-auto pb-2">
-          <div className="grid grid-cols-[repeat(6,minmax(210px,1fr))] gap-3 items-start min-w-[1320px]">
+          <div className="flex gap-3 items-start">
             {ETAPES_EN_COURS.map((e) => {
               const colonne = visibles.filter((o) => o.etape === e)
+              const repliee = repliees.includes(e)
+              if (repliee) {
+                return (
+                  <section key={e} aria-label={`${LIBELLES_ETAPE[e]}, colonne repliée`} className="shrink-0 w-11 self-stretch rounded-[14px]" style={{ backgroundColor: 'var(--cs-stone)' }}>
+                    <button
+                      type="button"
+                      onClick={() => basculerColonne(e)}
+                      aria-expanded={false}
+                      title={`Déplier ${LIBELLES_ETAPE[e]}`}
+                      className="w-full h-full min-h-[160px] flex flex-col items-center gap-2 py-3 rounded-[14px] hover:bg-[rgba(14,34,64,.05)]"
+                      style={{ color: 'var(--cs-navy)' }}
+                    >
+                      <ChevronRightIcon size={14} strokeWidth={2.2} aria-hidden="true" />
+                      <span className="text-[11px] tabular-nums opacity-60">{colonne.length}</span>
+                      <span className="text-[12px] font-bold whitespace-nowrap [writing-mode:vertical-rl] rotate-180">{LIBELLES_ETAPE[e]}</span>
+                    </button>
+                  </section>
+                )
+              }
               return (
-                <section key={e} aria-labelledby={`colonne-${e}`} className="min-w-0 rounded-[14px] p-2" style={{ backgroundColor: 'var(--cs-stone)' }}>
-                  <h2 id={`colonne-${e}`} className="flex items-center justify-between px-1.5 pt-1 pb-2 text-[12px] font-bold" style={{ color: 'var(--cs-navy)' }}>
-                    {LIBELLES_ETAPE[e]}
-                    <span className="text-[11px] tabular-nums opacity-60">{colonne.length}</span>
+                <section key={e} aria-labelledby={`colonne-${e}`} className="flex-1 min-w-[210px] rounded-[14px] p-2" style={{ backgroundColor: 'var(--cs-stone)' }}>
+                  <h2 id={`colonne-${e}`} className="text-[12px] font-bold" style={{ color: 'var(--cs-navy)' }}>
+                    <button
+                      type="button"
+                      onClick={() => basculerColonne(e)}
+                      aria-expanded={true}
+                      title={`Replier ${LIBELLES_ETAPE[e]}`}
+                      className="w-full flex items-center gap-1.5 px-1.5 pt-1 pb-2 rounded-lg text-left group"
+                    >
+                      <ChevronDownIcon size={14} strokeWidth={2.2} aria-hidden="true" className="opacity-50 group-hover:opacity-100" />
+                      <span className="flex-1">{LIBELLES_ETAPE[e]}</span>
+                      <span className="text-[11px] tabular-nums opacity-60">{colonne.length}</span>
+                    </button>
                   </h2>
                   {colonne.length === 0 ? (
                     <p className="cs-hint px-1.5 pb-2">Aucune opération</p>
