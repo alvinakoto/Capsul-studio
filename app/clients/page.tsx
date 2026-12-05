@@ -290,6 +290,7 @@ export default function ClientsPage() {
         <div className="mt-5">
           <Tableau
             libelle="Clients"
+            memoire="clients"
             lignes={filtres}
             cle={(c) => c.id}
             lien={(c) => `/clients/${c.id}`}

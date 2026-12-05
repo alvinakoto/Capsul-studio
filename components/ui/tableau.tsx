@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from 'lucide-react'
@@ -21,17 +21,24 @@ export interface Colonne<T> {
   largeur?: string
 }
 
-export function Tableau<T>({ lignes, colonnes, cle, lien, libelle, triInitial }: {
+type Tri = { cle: string; sens: 'asc' | 'desc' }
+
+export function Tableau<T>({ lignes, colonnes, cle, lien, libelle, triInitial, memoire }: {
   lignes: T[]
   colonnes: Colonne<T>[]
   cle: (l: T) => string
   lien: (l: T) => string
   /** Nom du tableau, lu par les lecteurs d'écran. */
   libelle: string
-  triInitial?: { cle: string; sens: 'asc' | 'desc' }
+  triInitial?: Tri
+  /** Clé du tri gardé dans le navigateur : il survit aux filtres (qui retirent puis remontent le tableau),
+   * au rechargement et au retour sur la page. */
+  memoire: string
 }) {
   const router = useRouter()
-  const [tri, setTri] = useState(triInitial ?? null)
+  const brut = useSyncExternalStore(abonner, () => lire(`capsul.tri.${memoire}`), () => null)
+  const tri = trier(brut, colonnes) ?? triInitial ?? null
+  const setTri = (t: Tri) => ecrire(`capsul.tri.${memoire}`, JSON.stringify(t))
   const colonneTri = colonnes.find((c) => c.cle === tri?.cle && c.tri)
   const triees = colonneTri && tri
     ? [...lignes].sort((a, b) => {
@@ -105,6 +112,20 @@ const abonner = (f: () => void) => {
   return () => { abonnes.delete(f); window.removeEventListener('storage', f) }
 }
 
+const lire = (cle: string) => { try { return window.localStorage.getItem(cle) } catch { return null } }
+const ecrire = (cle: string, v: string) => {
+  try { window.localStorage.setItem(cle, v) } catch { /* navigation privée */ }
+  abonnes.forEach((f) => f())
+}
+/** Tri enregistré, s'il désigne encore une colonne triable de ce tableau. */
+function trier<T>(brut: string | null, colonnes: Colonne<T>[]): Tri | null {
+  if (!brut) return null
+  try {
+    const t = JSON.parse(brut) as Tri
+    return colonnes.some((c) => c.cle === t.cle && c.tri) && (t.sens === 'asc' || t.sens === 'desc') ? t : null
+  } catch { return null }
+}
+
 /** Valeur gardée dans localStorage ; `defaut` au rendu serveur et à l'hydratation. */
 export function usePreference<V extends string>(cle: string, defaut: V, permises: readonly V[]): [V, (v: V) => void] {
   const valeur = useSyncExternalStore(
@@ -114,10 +135,7 @@ export function usePreference<V extends string>(cle: string, defaut: V, permises
     },
     () => defaut,
   )
-  const changer = (v: V) => {
-    try { window.localStorage.setItem(cle, v) } catch { /* navigation privée */ }
-    abonnes.forEach((f) => f())
-  }
+  const changer = (v: V) => ecrire(cle, v)
   return [valeur, changer]
 }
 

@@ -224,7 +224,7 @@ export default function ProjetsPage() {
       {/* Tableau : tous les projets filtrés, sans pagination */}
       {!loading && filtered.length > 0 && tableau && (
         <div className="mt-5">
-          <Tableau libelle="Projets" lignes={filtered} cle={(p) => p.id} lien={(p) => `/projets/${p.id}`} triInitial={{ cle: 'cree', sens: 'desc' }} colonnes={COLONNES_FICHES} />
+          <Tableau libelle="Projets" memoire="fiches" lignes={filtered} cle={(p) => p.id} lien={(p) => `/projets/${p.id}`} triInitial={{ cle: 'cree', sens: 'desc' }} colonnes={COLONNES_FICHES} />
         </div>
       )}
 

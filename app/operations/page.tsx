@@ -395,6 +395,7 @@ function PageOperations() {
         <div className="mt-5">
           <Tableau
             libelle="Opérations"
+            memoire={`operations.${onglet}`}
             lignes={visibles}
             cle={(o) => o.id}
             lien={(o) => `/operations/${o.id}`}
