@@ -37,10 +37,70 @@ export async function fetchChargeContact(
   }
 }
 
-/** Vrai si l'utilisateur connecté est admin (lecture de sa propre ligne, autorisée par la RLS). */
+/**
+ * Admin au sens de la base (private.is_admin()) : rôle admin et compte actif.
+ * Un admin désactivé n'a plus aucun droit d'admin.
+ */
+export function compteAdmin(compte: { role?: string | null; actif?: boolean | null } | null | undefined): boolean {
+  return compte?.role === 'admin' && compte.actif === true
+}
+
+/** Vrai si l'utilisateur connecté est admin et actif (lecture de sa propre ligne, autorisée par la RLS). */
 export async function estAdministrateur(supabase: SupabaseClient): Promise<boolean> {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return false
-  const { data } = await supabase.from('users').select('role').eq('id', user.id).maybeSingle()
-  return (data as { role?: string } | null)?.role === 'admin'
+  const { data } = await supabase.from('users').select('role, actif').eq('id', user.id).maybeSingle()
+  return compteAdmin(data as { role?: string; actif?: boolean } | null)
+}
+
+// ─── Annuaire de l'équipe ─────────────────────────────────────────────────────
+// Lecture ouverte à tout membre actif (policy users_select, spécification v2,
+// section 7, point 6) ; un compte inactif ne lit que sa propre ligne.
+
+export interface Compte {
+  id: string
+  /** full_name tel que saisi (« Prénom NOM »), affiché tel quel partout. */
+  nom: string
+  email: string
+  role: string
+  actif: boolean
+  fonctions: string[]
+  admin: boolean
+}
+
+interface LigneCompte {
+  id: string
+  full_name: string | null
+  email: string | null
+  role: string | null
+  actif: boolean | null
+  fonctions: string[] | null
+}
+
+function ligneVersCompte(l: LigneCompte): Compte {
+  return {
+    id: l.id,
+    nom: l.full_name?.trim() || l.email?.split('@')[0] || 'Compte sans nom',
+    email: l.email ?? '',
+    role: l.role ?? 'charge',
+    actif: l.actif === true,
+    fonctions: l.fonctions ?? [],
+    admin: compteAdmin(l),
+  }
+}
+
+/** Tous les comptes lisibles, triés par nom (ordre alphabétique français). */
+export async function listerComptes(supabase: SupabaseClient): Promise<Compte[]> {
+  const { data, error } = await supabase.from('users').select('id, full_name, email, role, actif, fonctions')
+  if (error) throw error
+  return (data as LigneCompte[]).map(ligneVersCompte)
+    .sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }))
+}
+
+/** Compte connecté et annuaire. `moi` est null sans session, ou si sa ligne n'est pas lisible. */
+export async function chargerEquipe(supabase: SupabaseClient): Promise<{ moi: Compte | null; comptes: Compte[] }> {
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { moi: null, comptes: [] }
+  const comptes = await listerComptes(supabase)
+  return { moi: comptes.find((c) => c.id === user.id) ?? null, comptes }
 }

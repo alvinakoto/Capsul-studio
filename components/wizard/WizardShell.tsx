@@ -18,6 +18,7 @@ import { createProject, updateProject } from '@/lib/supabase/projects'
 import { uploadPhoto, getProjectPhotos, deletePhoto, type ExistingPhoto } from '@/lib/supabase/storage'
 import { villeInfosToForm, type Ville, type VilleInfosForm } from '@/lib/data/villes'
 import type { ImmeubleSaisie } from '@/lib/data/immeuble'
+import type { TypeBienFiche } from '@/lib/data/typesBien'
 import { listerVilles } from '@/lib/supabase/villes'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -32,7 +33,7 @@ export interface WizardState {
   surface_m2: number | ''
   dpe_actuel: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | ''
   dpe_apres_travaux: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | ''
-  type_bien: 'studio' | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6+' | 'maison' | 'immeuble' | ''
+  type_bien: TypeBienFiche | ''           // lib/data/typesBien.ts
   immeuble: ImmeubleSaisie | null      // lots d'un immeuble ; null = bien simple (ou immeuble saisi avant les lots)
   description_bien: string
 
