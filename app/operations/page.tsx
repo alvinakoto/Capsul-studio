@@ -119,7 +119,7 @@ function PageOperations() {
 
   const nomCompte = (id: string | null) => (id ? comptes.find((c) => c.id === id)?.nom ?? null : null)
   const chargeCompte = (o: LigneTableau) =>
-    donnees?.historiques.get(o.id) ?? nomCompte(o.chargeId) ?? 'Sans référent'
+    donnees?.historiques.get(o.id) ?? nomCompte(o.chargeId) ?? SANS_REFERENT
 
   const parOnglet = {
     en_cours: operations.filter((o) => o.statut === 'en_cours' || o.statut === 'standby'),
@@ -454,6 +454,8 @@ function Filtre({ actif, onClick, libelle, nombre }: { actif: boolean; onClick: 
   )
 }
 
+const SANS_REFERENT = 'Sans référent'
+
 function colonnesOperations(onglet: Onglet, chargeCompte: (o: LigneTableau) => string): Colonne<LigneTableau>[] {
   const colonnes: Colonne<LigneTableau>[] = [
     {
@@ -470,7 +472,7 @@ function colonnesOperations(onglet: Onglet, chargeCompte: (o: LigneTableau) => s
       cle: 'etape', libelle: 'Étape', tri: (o) => rangEtape(o.etape),
       rendu: (o) => <span className="inline-flex flex-wrap gap-1.5"><PastilleEtape etape={o.etape} /><PastilleStatutOperation statut={o.statut} /></span>,
     },
-    { cle: 'referent', libelle: 'Référent', tri: (o) => chargeCompte(o), rendu: (o) => chargeCompte(o) },
+    { cle: 'referent', libelle: 'Référent', tri: (o) => (chargeCompte(o) === SANS_REFERENT ? null : chargeCompte(o)), rendu: (o) => chargeCompte(o) },
   ]
   if (onglet === 'en_cours') {
     colonnes.push(
