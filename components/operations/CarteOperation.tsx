@@ -50,7 +50,7 @@ export default function CarteOperation({ operation: o, comptes, avecEtape = fals
       {(avecEtape || o.statut !== 'en_cours' || o.projetSupp) && (
         <div className="flex flex-wrap gap-1.5">
           {avecEtape && <PastilleEtape etape={o.etape} />}
-          <PastilleStatutOperation statut={o.statut} />
+          <PastilleStatutOperation statut={o.statut} etape={avecEtape ? o.etape : undefined} />
           {o.projetSupp && (
             <span className="cs-pill" style={{ backgroundColor: 'var(--cs-ivory)', color: 'var(--cs-ink)', border: '1px solid var(--cs-line)' }}>
               Projet supp.

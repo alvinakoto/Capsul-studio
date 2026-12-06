@@ -470,7 +470,7 @@ function colonnesOperations(onglet: Onglet, chargeCompte: (o: LigneTableau) => s
     { cle: 'client', libelle: 'Client', tri: (o) => o.clientNom, rendu: (o) => o.clientNom },
     {
       cle: 'etape', libelle: 'Étape', tri: (o) => rangEtape(o.etape),
-      rendu: (o) => <span className="inline-flex flex-wrap gap-1.5"><PastilleEtape etape={o.etape} /><PastilleStatutOperation statut={o.statut} /></span>,
+      rendu: (o) => <span className="inline-flex flex-wrap gap-1.5"><PastilleEtape etape={o.etape} /><PastilleStatutOperation statut={o.statut} etape={o.etape} /></span>,
     },
     { cle: 'referent', libelle: 'Référent', tri: (o) => (chargeCompte(o) === SANS_REFERENT ? null : chargeCompte(o)), rendu: (o) => chargeCompte(o) },
   ]

@@ -141,7 +141,7 @@ export default function FicheOperation({
         <h1 className="cs-h1 [overflow-wrap:anywhere]">{operation.adresse}</h1>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px]" style={{ color: 'var(--cs-mist)' }}>
           <PastilleEtape etape={operation.etape} />
-          <PastilleStatutOperation statut={operation.statut} />
+          <PastilleStatutOperation statut={operation.statut} etape={operation.etape} />
           {operation.projetSupp && <span className="cs-pill" style={{ backgroundColor: 'var(--cs-ivory)', color: 'var(--cs-ink)', border: '1px solid var(--cs-line)' }}>Projet supp.</span>}
           <Link href={`/clients/${client.id}`} className="font-semibold hover:underline" style={{ color: 'var(--cs-navy)' }}>{client.nom}</Link>
           {[ville, libelleTypeBien(operation.typeBien)].filter(Boolean).map((t) => <span key={t}>{t}</span>)}

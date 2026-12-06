@@ -22,8 +22,10 @@ export function PastilleEtape({ etape }: { etape: Etape }) {
 }
 
 /** Le statut, seulement quand il dit autre chose que « en cours ». */
-export function PastilleStatutOperation({ statut }: { statut: StatutOperation }) {
-  if (statut === 'en_cours') return null
+/** `etape` : l'étape affichée juste à côté. Une opération terminée est toujours à l'étape Terminée : sa pastille
+ * d'étape dit déjà tout, celle du statut serait un doublon. */
+export function PastilleStatutOperation({ statut, etape }: { statut: StatutOperation; etape?: Etape }) {
+  if (statut === 'en_cours' || (statut === 'terminee' && etape === 'terminee')) return null
   const couleurs = statut === 'abandonnee'
     ? { fond: 'var(--cs-neg-wash)', texte: 'var(--cs-neg)' }
     : statut === 'terminee'
