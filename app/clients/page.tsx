@@ -398,7 +398,7 @@ function colonnesClients(statutDe: (c: Client) => string, comptes: Compte[], vil
     { cle: 'nom', libelle: 'Client', tri: (c) => c.nom, rendu: (c) => <span className="[overflow-wrap:anywhere]">{c.nom}</span> },
     { cle: 'statut', libelle: 'Statut', tri: (c) => LIBELLES_STATUT_CLIENT[statutDe(c) as StatutClient] ?? statutDe(c), rendu: (c) => <PastilleStatut statut={statutDe(c)} />, largeur: 'w-[140px]' },
     {
-      cle: 'personne', libelle: 'Personne', tri: (c) => (c.personnes[0] ? nomPersonne(c.personnes[0]) : null),
+      cle: 'personne', libelle: 'Personne', tri: (c) => (c.personnes[0] ? nomPersonne(c.personnes[0]) || null : null),
       rendu: (c) => c.personnes[0] ? (
         <span>
           {nomPersonne(c.personnes[0]) || 'Sans nom'}
@@ -407,13 +407,13 @@ function colonnesClients(statutDe: (c: Client) => string, comptes: Compte[], vil
       ) : <span style={{ color: 'var(--cs-mist)' }}>Aucune</span>,
     },
     {
-      cle: 'charge', libelle: 'Chargé', tri: (c) => nomCharge(c),
+      cle: 'charge', libelle: 'Chargé', tri: (c) => nomCharge(c) || null,
       rendu: (c) => nomCharge(c)
         ? <span>{nomCharge(c)}{c.chargeId === moiId ? ' (vous)' : ''}</span>
         : <span className="font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>Sans chargé</span>,
     },
     { cle: 'budget', libelle: 'Budget', tri: (c) => c.budget, rendu: (c) => (c.budget !== null ? euros(c.budget) : '—'), droite: true },
-    { cle: 'exploitation', libelle: 'Exploitation', tri: (c) => c.exploitations.join(','), rendu: (c) => c.exploitations.map((e) => LIBELLES_EXPLOITATION[e]).join(', ') || '—' },
+    { cle: 'exploitation', libelle: 'Exploitation', tri: (c) => c.exploitations.map((e) => LIBELLES_EXPLOITATION[e]).join(', ') || null, rendu: (c) => c.exploitations.map((e) => LIBELLES_EXPLOITATION[e]).join(', ') || '—' },
     { cle: 'villes', libelle: 'Villes', tri: (c) => nomsVilles(c) || null, rendu: (c) => (c.villeIndifferente ? 'Peu importe' : nomsVilles(c) || '—') },
     { cle: 'signature', libelle: 'Signature', tri: (c) => c.dateSignature, rendu: (c) => (c.dateSignature ? dateLongue(c.dateSignature) : '—'), droite: true },
   ]
