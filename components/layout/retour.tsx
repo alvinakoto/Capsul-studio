@@ -5,25 +5,36 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { ChevronLeftIcon } from 'lucide-react'
 import { useSuiviActif } from './suivi'
+import { ecrireBrut, lireBrut } from '@/lib/hooks/etatGarde'
+import { notePageVue, suivreRetours } from '@/lib/hooks/defilementGarde'
 
 // Lien « retour » en haut à gauche des pages de détail (décembre 2026, retour d'Alvin : depuis le Gantt, une
 // fiche d'opération ramenait aux Opérations en colonnes ; depuis une fiche, le client ramenait à la liste des
 // clients). Il revient à l'écran d'où l'on vient (historique du navigateur : l'adresse garde ?vue=gantt), et
 // garde sa destination fixe quand on arrive directement sur la page, ou quand l'écran d'avant est un formulaire
 // déjà enregistré (modifier, nouveau) : on n'y revient jamais.
+// Le chemin parcouru est gardé pour l'onglet (sessionStorage, comme l'historique du navigateur) : après un
+// rechargement de la fiche, le lien ramène encore à l'écran d'avant.
 
-const pile: string[] = []
+const CLE_PILE = 'capsul.retour.pile'
+const pile: string[] = (() => {
+  const v = lireBrut('onglet', CLE_PILE)
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(-50) : []
+})()
 const abonnes = new Set<() => void>()
 const FORMULAIRE = /\/(modifier|nouveau|nouvelle)$/
 
 /** Tenue par AppLayout : les chemins visités dans l'onglet ; un retour arrière dépile au lieu d'empiler. */
 export function SuiviNavigation() {
   const chemin = usePathname()
+  useEffect(() => suivreRetours(), [])
   useEffect(() => {
+    notePageVue()
     if (pile[pile.length - 1] === chemin) return
     if (pile[pile.length - 2] === chemin) pile.pop()
     else pile.push(chemin)
     if (pile.length > 50) pile.shift()
+    ecrireBrut('onglet', CLE_PILE, pile)
     abonnes.forEach((f) => f())
   }, [chemin])
   return null

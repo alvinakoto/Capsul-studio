@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon, SlidersHorizontalIcon } from 'lucide-react'
@@ -9,6 +9,8 @@ import CarteOperation from '@/components/operations/CarteOperation'
 import VueGantt from '@/components/operations/gantt/VueGantt'
 import { PastilleEtape, PastilleStatutOperation } from '@/components/operations/PastilleEtape'
 import { Tableau, useEcranLarge, type Colonne } from '@/components/ui/tableau'
+import { booleen, listeDe, parmi, texte, useEtatGarde, type Valider } from '@/lib/hooks/etatGarde'
+import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
 import { dateLongue } from '@/lib/utils/dates'
 import { Alerte, Puce, Selecteur } from '@/components/clients/champs'
 import { createClient } from '@/lib/supabase/client'
@@ -29,10 +31,27 @@ import {
 // Vue Gantt (docs/v2/vue-gantt) : à partir de 1 024 px, sur l'onglet En cours,
 // choisie par la bascule Colonnes | Gantt et gardée dans l'adresse (?vue=gantt).
 // Les filtres de la page s'y appliquent.
+// Vue, onglet et filtres gardés sur l'appareil (lib/hooks/etatGarde.ts) : la page revient comme on l'a
+// laissée, après un rechargement, un retour depuis une opération ou un passage par le menu.
 
 type Onglet = 'en_cours' | 'terminees' | 'abandonnees'
 type Vue = 'colonnes' | 'liste' | 'gantt'
+type Compteur = { type: 'annee' | 'ville' | 'charge'; valeur: string }
 const ETAPES_EN_COURS = ETAPES.filter((e) => e !== 'terminee')
+const VUES: Vue[] = ['colonnes', 'liste', 'gantt']
+const validerVue = parmi(VUES)
+const validerOnglet = parmi<Onglet>(['en_cours', 'terminees', 'abandonnees'])
+const validerNature = parmi(NATURES_OPERATION)
+const validerStatut = parmi<'en_cours' | 'standby'>(['en_cours', 'standby'])
+const validerEtape = parmi(ETAPES_EN_COURS)
+const validerCompteur: Valider<Compteur> = (v) => {
+  const c = v as Partial<Compteur> | null
+  return c && (c.type === 'annee' || c.type === 'ville' || c.type === 'charge') && typeof c.valeur === 'string'
+    ? { type: c.type, valeur: c.valeur }
+    : undefined
+}
+const validerRepliees = listeDe(ETAPES_EN_COURS)
+const AUCUNE_ETAPE: Etape[] = []
 
 interface Donnees {
   operations: LigneTableau[]
@@ -55,8 +74,11 @@ export default function OperationsPage() {
 }
 
 function PageOperations() {
+  // Vue : celle de l'adresse (?vue=, lien partagé, retour arrière), sinon la dernière choisie sur cet appareil
   const v = useSearchParams().get('vue')
-  const vue: Vue = v === 'gantt' || v === 'liste' ? v : 'colonnes'
+  const vueAdresse = validerVue(v)
+  const [vueGardee, setVueGardee] = useEtatGarde<Vue>('capsul.pref.operations-vue', 'colonnes', { valider: validerVue })
+  const vue: Vue = vueAdresse ?? vueGardee
   const ecranLarge = useEcranLarge()
   // API d'historique native (prise en charge par Next, useSearchParams suit) : après un chargement direct de
   // « ?vue=gantt », router.replace remettait l'ancienne adresse (constaté en recette, Next 16.2)
@@ -64,30 +86,24 @@ function PageOperations() {
   const [rechargement, setRechargement] = useState(0)
   const changerVue = (v: Vue) => {
     if (v !== 'gantt' && vue === 'gantt') setRechargement((n) => n + 1)
+    setVueGardee(v)
     window.history.replaceState(null, '', `?vue=${v}`)
   }
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
-  const [onglet, setOnglet] = useState<Onglet>('en_cours')
-  const [miennes, setMiennes] = useState(false)
-  const [ville, setVille] = useState('')
-  const [charge, setCharge] = useState('')
-  const [nature, setNature] = useState<NatureOperation | null>(null)
-  const [statut, setStatut] = useState<'en_cours' | 'standby' | null>(null)
-  const [etape, setEtape] = useState<Etape | null>(null)
-  const [compteur, setCompteur] = useState<{ type: 'annee' | 'ville' | 'charge'; valeur: string } | null>(null)
-  // Colonnes repliées du tableau (≥ 1 280 px), gardées dans le navigateur
-  const [repliees, setRepliees] = useState<Etape[]>(() => {
-    if (typeof window === 'undefined') return []
-    try { return JSON.parse(window.localStorage.getItem('capsul.colonnes-repliees') ?? '[]') as Etape[] } catch { return [] }
-  })
-  const basculerColonne = (e: Etape) => setRepliees((r) => {
-    const n = r.includes(e) ? r.filter((x) => x !== e) : [...r, e]
-    try { window.localStorage.setItem('capsul.colonnes-repliees', JSON.stringify(n)) } catch { /* navigation privée */ }
-    return n
-  })
+  const [onglet, setOnglet] = useEtatGarde<Onglet>('capsul.filtre.operations.onglet', 'en_cours', { valider: validerOnglet })
+  const [miennes, setMiennes] = useEtatGarde('capsul.filtre.operations.miennes', false, { valider: booleen })
+  const [villeGardee, setVille] = useEtatGarde('capsul.filtre.operations.ville', '', { valider: texte })
+  const [chargeGarde, setCharge] = useEtatGarde('capsul.filtre.operations.referent', '', { valider: texte })
+  const [nature, setNature] = useEtatGarde<NatureOperation | null>('capsul.filtre.operations.nature', null, { valider: validerNature })
+  const [statut, setStatut] = useEtatGarde<'en_cours' | 'standby' | null>('capsul.filtre.operations.statut', null, { valider: validerStatut })
+  const [etape, setEtape] = useEtatGarde<Etape | null>('capsul.filtre.operations.etape', null, { valider: validerEtape })
+  const [compteurGarde, setCompteur] = useEtatGarde<Compteur | null>('capsul.filtre.operations.compteur', null, { valider: validerCompteur })
+  // Colonnes repliées du tableau (≥ 1 280 px)
+  const [repliees, setRepliees] = useEtatGarde<Etape[]>('capsul.colonnes-repliees', AUCUNE_ETAPE, { valider: validerRepliees })
+  const basculerColonne = (e: Etape) => setRepliees((r) => (r.includes(e) ? r.filter((x) => x !== e) : [...r, e]))
   // Sur téléphone, les filtres secondaires se replient derrière un bouton
-  const [filtresOuverts, setFiltresOuverts] = useState(false)
+  const [filtresOuverts, setFiltresOuverts] = useEtatGarde('capsul.pref.operations-filtres-ouverts', false, { valider: booleen })
 
   useEffect(() => {
     const supabase = createClient()
@@ -131,6 +147,16 @@ function PageOperations() {
   const villesPresentes = [...new Set(operations.map((o) => o.villeNom).filter((v): v is string => !!v))]
     .sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }))
   const referents = comptes.filter((c) => operations.some((o) => o.chargeId === c.id))
+  // Filtre gardé qui ne correspond plus à rien (ville sans opération, référent parti) : ignoré
+  const ville = villesPresentes.includes(villeGardee) ? villeGardee : ''
+  const charge = referents.some((c) => c.id === chargeGarde) ? chargeGarde : ''
+  const valeurCompteur = (type: Compteur['type'], o: LigneTableau) =>
+    type === 'annee' ? annee(o) : type === 'ville' ? o.villeNom ?? 'Sans ville' : chargeCompte(o)
+  const compteur = compteurGarde && parOnglet.terminees.some((o) => valeurCompteur(compteurGarde.type, o) === compteurGarde.valeur)
+    ? compteurGarde
+    : null
+  // Retour depuis une opération, rechargement : même position dans la page
+  useDefilementGarde('operations', !!donnees)
 
   /** Filtres communs, sans le statut ni le compteur des terminées (qui restent ainsi tous visibles). */
   const filtrerSansCompteur = (liste: LigneTableau[]) => liste.filter((o) =>
@@ -139,9 +165,7 @@ function PageOperations() {
   const filtrer = (liste: LigneTableau[]) => filtrerSansCompteur(liste).filter((o) =>
     (onglet !== 'en_cours' || !statut || o.statut === statut)
     && (onglet !== 'terminees' || !compteur
-      || (compteur.type === 'annee' && annee(o) === compteur.valeur)
-      || (compteur.type === 'ville' && (o.villeNom ?? 'Sans ville') === compteur.valeur)
-      || (compteur.type === 'charge' && chargeCompte(o) === compteur.valeur)))
+      || valeurCompteur(compteur.type, o) === compteur.valeur))
 
   const visibles = filtrer(parOnglet[onglet])
   // Opérations retenues par les filtres, passées au Gantt en une chaîne (valeur simple, stable d'un affichage à l'autre)
@@ -157,6 +181,13 @@ function PageOperations() {
     setMiennes(false); setVille(''); setCharge(''); setNature(null); setStatut(null); setEtape(null); setCompteur(null)
   }
   const changerOnglet = (o: Onglet) => { setOnglet(o); setEtape(null); setCompteur(null); setStatut(null) }
+  // Adresse qui demande une vue (lien, retour arrière) : elle devient la vue gardée ; le Gantt n'existe que
+  // sur l'onglet En cours, qu'il ramène
+  const suivreAdresse = useEffectEvent((v: Vue) => {
+    setVueGardee(v)
+    if (v === 'gantt' && onglet !== 'en_cours') changerOnglet('en_cours')
+  })
+  useEffect(() => { if (vueAdresse) suivreAdresse(vueAdresse) }, [vueAdresse])
 
   const nouvelle = (
     <Link href="/operations/nouvelle" className="cs-btn cs-btn-primary h-10 px-4">

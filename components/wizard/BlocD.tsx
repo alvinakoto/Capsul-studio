@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
 import { WizardState } from './WizardShell'
 import { prixProjetDepuisSaisie, alerteApportDepuisSaisie } from './calculsSaisie'
 import AlerteApport from '@/components/projects/AlerteApport'
@@ -61,11 +62,16 @@ function FieldInput({
 
 const DUREES = [10, 15, 20, 25]
 
+// Apport en € ou en % : le dernier choix est gardé sur l'appareil (lib/hooks/etatGarde.ts) ; sans prix de
+// projet, la saisie en % n'est pas possible.
+const validerModeApport = parmi<'eur' | 'pct'>(['eur', 'pct'])
+
 export default function BlocD({ state, setField }: Props) {
-  const [apportMode, setApportMode] = useState<'eur' | 'pct'>('eur')
+  const [modeApport, setApportMode] = useEtatGarde<'eur' | 'pct'>('capsul.pref.saisie-apport', 'eur', { valider: validerModeApport })
   const apportAvantComptant = useRef<number | ''>('')
 
   const { prixProjetTotal } = prixProjetDepuisSaisie(state)
+  const apportMode = modeApport === 'pct' && prixProjetTotal > 0 ? 'pct' : 'eur'
   const apportEuros = Number(state.apport) || 0
   const apportPct = prixProjetTotal > 0 ? Math.round((apportEuros / prixProjetTotal) * 1000) / 10 : 0
 

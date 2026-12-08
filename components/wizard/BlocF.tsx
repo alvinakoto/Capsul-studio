@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useEffect } from 'react'
 import { WizardState } from './WizardShell'
 import {
   suggererScenarios, suggererPourLot, detecterAlertes, detecterAlertesImmeuble,
@@ -13,6 +13,8 @@ interface Props {
   setField: <K extends keyof WizardState>(field: K, value: WizardState[K]) => void
   /** Case « Ville touristique » de la ville choisie (catalogue `villes`). */
   villeTouristique: boolean
+  /** Scénario retenu, tenu par le wizard : il survit au passage par une autre étape (le bloc est alors recréé). */
+  scenario?: TypeScenario | null
   onScenarioChange?: (type: TypeScenario) => void
 }
 
@@ -29,8 +31,9 @@ export default function BlocF(props: Props) {
     : <ScenarioBien {...props} />
 }
 
-function ScenarioBien({ state, villeTouristique, onScenarioChange }: Props) {
-  const [selectedScenario, setSelectedScenario] = useState<TypeScenario | null>(null)
+function ScenarioBien({ state, villeTouristique, scenario = null, onScenarioChange }: Props) {
+  // Choix gardé par le wizard : revenir à cette étape ne le remplace plus par la suggestion (décembre 2026)
+  const selectedScenario = scenario
 
   const suggestions = suggererScenarios(state, villeTouristique)
   const alertes = detecterAlertes(state)
@@ -39,16 +42,10 @@ function ScenarioBien({ state, villeTouristique, onScenarioChange }: Props) {
   // Auto-sélectionne la meilleure suggestion (et la propage tout de suite :
   // si le chargé ne touche à rien, c'est elle qui doit être enregistrée)
   useEffect(() => {
-    if (meilleureSuggestion && !selectedScenario) {
-      setSelectedScenario(meilleureSuggestion.type)
-      onScenarioChange?.(meilleureSuggestion.type)
-    }
+    if (meilleureSuggestion && !selectedScenario) onScenarioChange?.(meilleureSuggestion.type)
   }, [meilleureSuggestion?.type])
 
-  const handleSelect = (type: TypeScenario) => {
-    setSelectedScenario(type)
-    onScenarioChange?.(type)
-  }
+  const handleSelect = (type: TypeScenario) => onScenarioChange?.(type)
 
   const hasPrixAchat = Number(state.prix_achat) > 0
 

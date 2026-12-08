@@ -25,6 +25,7 @@ import {
   type ColonnesOperation, type Evenement, type FicheResume, type Operation, type OperationComplete,
 } from '@/lib/supabase/operations'
 import { LienRetour } from '@/components/layout/retour'
+import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
 
 // Fiche d'une opération (spécification v2, section 9, écran 3) : en-tête avec
 // l'étape, « Passer à : … », Standby et Abandonner ; boutons à un appui ;
@@ -51,6 +52,9 @@ interface Props {
 
 type FeuilleOuverte = 'etape' | 'financement' | 'abandon' | 'fin' | 'rattacher' | null
 
+// Onglet Infos | Fil (téléphone), gardé pour l'onglet du navigateur (lib/hooks/etatGarde.ts)
+const validerOngletMobile = parmi<'infos' | 'fil'>(['infos', 'fil'])
+
 export default function FicheOperation({
   initiale, client: clientInitial, moi, comptes, villes, partenaires, intervientSurLeClient, fichesClient, filInitial, bareme, creee,
 }: Props) {
@@ -63,7 +67,7 @@ export default function FicheOperation({
   const [erreur, setErreur] = useState<string | null>(null)
   const [feuille, setFeuille] = useState<FeuilleOuverte>(null)
   const [cible, setCible] = useState<Etape | null>(null)
-  const [ongletMobile, setOngletMobile] = useState<'infos' | 'fil'>('infos')
+  const [ongletMobile, setOngletMobile] = useEtatGarde<'infos' | 'fil'>('capsul.operation.onglet-mobile', 'infos', { portee: 'onglet', valider: validerOngletMobile })
   const [clientsRattachement, setClientsRattachement] = useState<{ id: string; nom: string }[] | null>(null)
   const { inscrire, toutEnregistrer } = useInscriptions()
 

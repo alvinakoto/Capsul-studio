@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
+import { effacerEtatsDuCompte, verifierCompte } from '@/lib/hooks/etatGarde'
 
 // Compte connecté, lu une seule fois par AppLayout et partagé avec la barre
 // latérale, la barre d'onglets et l'écran d'attente.
@@ -52,6 +53,8 @@ export function UtilisateurProvider({ children }: { children: React.ReactNode })
       const supabase = supabaseNavigateur()
       const { data: { user } } = await supabase.auth.getUser()
       if (!user || annule) return
+      // Filtres et brouillons gardés pour un autre compte sur ce navigateur : effacés
+      verifierCompte(user.id)
       // Un compte inactif lit encore sa propre ligne (policy users_select)
       const { data, error } = await supabase.from('users').select('full_name, role, actif').eq('id', user.id).maybeSingle()
       if (annule) return
@@ -69,6 +72,8 @@ export function UtilisateurProvider({ children }: { children: React.ReactNode })
   const valeur = useMemo<Utilisateur>(() => ({
     ...ligne,
     deconnecter: async () => {
+      // Filtres, brouillons (données de clients) et états de l'onglet ; les préférences d'affichage restent
+      effacerEtatsDuCompte()
       await supabaseNavigateur().auth.signOut()
       router.push('/login')
     },

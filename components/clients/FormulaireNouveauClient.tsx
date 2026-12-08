@@ -20,6 +20,8 @@ import {
 import { telephoneE164 } from '@/lib/utils/telephone'
 import { aujourdhuiParis, decalerJours } from '@/lib/utils/dates'
 import { LienRetour } from '@/components/layout/retour'
+import { effacerBrouillon, lireBrouillon, useBrouillon } from '@/lib/hooks/brouillon'
+import { BandeauBrouillon } from '@/components/ui/bandeau-brouillon'
 
 // Nouveau client (spécification v2, section 9, écran 6) : moins d'une minute en
 // sortant du rendez-vous de signature. Nom affiché, personnes, date de
@@ -31,6 +33,18 @@ const MAX_PERSONNES = 6
 const DELAI_DOUBLONS_MS = 500
 
 interface PersonneSaisie { cle: number; saisie: SaisiePersonne }
+
+/** Saisie gardée en brouillon (lib/hooks/brouillon.ts) : reprise après un rechargement ou une fermeture. */
+interface SaisieClient {
+  nom: string
+  personnes: PersonneSaisie[]
+  dateSignature: string
+  chargeId: string
+  origine: SaisieOrigine
+  criteres: SaisieCriteres
+  criteresOuverts: boolean
+}
+const CLE_BROUILLON = 'client.nouveau'
 
 const MOTIFS: Record<ClientSimilaire['motif'], string> = {
   email: 'même mail',
@@ -83,15 +97,44 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
   clients: { id: string; nom: string }[]
 }) {
   const router = useRouter()
-  const [nom, setNom] = useState('')
-  const [personnes, setPersonnes] = useState<PersonneSaisie[]>([{ cle: 0, saisie: PERSONNE_VIDE }])
+  // Saisie de départ, puis le brouillon d'une saisie interrompue s'il y en a un
+  const [depart] = useState<SaisieClient>(() => ({
+    nom: '',
+    personnes: [{ cle: 0, saisie: PERSONNE_VIDE }],
+    dateSignature: aujourdhuiParis(),
+    // Moi par défaut si j'ai la fonction chargé ; sinon (gestion, déco) le client part à attribuer
+    chargeId: peutEtreCharge(moi) ? moi.id : '',
+    origine: ORIGINE_VIDE,
+    criteres: CRITERES_VIDES,
+    criteresOuverts: false,
+  }))
+  const [brouillon, setBrouillon] = useState(() => lireBrouillon<Partial<SaisieClient>>(CLE_BROUILLON))
+  const [initiale] = useState<SaisieClient>(() => {
+    const b = brouillon?.valeurs
+    if (!b) return depart
+    const personnesBrouillon = Array.isArray(b.personnes)
+      ? b.personnes.filter((p) => p && typeof p.cle === 'number' && p.saisie && typeof p.saisie === 'object')
+          .map((p) => ({ cle: p.cle, saisie: { ...PERSONNE_VIDE, ...p.saisie } }))
+      : []
+    return {
+      nom: typeof b.nom === 'string' ? b.nom : depart.nom,
+      personnes: personnesBrouillon.length ? personnesBrouillon : depart.personnes,
+      dateSignature: typeof b.dateSignature === 'string' ? b.dateSignature : depart.dateSignature,
+      // Chargé du brouillon qui n'est plus proposé (compte désactivé) : celui de départ
+      chargeId: b.chargeId === '' || comptes.some((c) => c.id === b.chargeId && peutEtreCharge(c)) ? b.chargeId! : depart.chargeId,
+      origine: b.origine && typeof b.origine === 'object' ? { ...ORIGINE_VIDE, ...b.origine } : depart.origine,
+      criteres: b.criteres && typeof b.criteres === 'object' ? { ...CRITERES_VIDES, ...b.criteres } : depart.criteres,
+      criteresOuverts: b.criteresOuverts === true,
+    }
+  })
+  const [nom, setNom] = useState(initiale.nom)
+  const [personnes, setPersonnes] = useState<PersonneSaisie[]>(initiale.personnes)
   const [derniereAjoutee, setDerniereAjoutee] = useState<number | null>(null)
-  const [dateSignature, setDateSignature] = useState(() => aujourdhuiParis())
-  // Moi par défaut si j'ai la fonction chargé ; sinon (gestion, déco) le client part à attribuer
-  const [chargeId, setChargeId] = useState(() => (peutEtreCharge(moi) ? moi.id : ''))
-  const [origine, setOrigine] = useState<SaisieOrigine>(ORIGINE_VIDE)
-  const [criteres, setCriteres] = useState<SaisieCriteres>(CRITERES_VIDES)
-  const [criteresOuverts, setCriteresOuverts] = useState(false)
+  const [dateSignature, setDateSignature] = useState(initiale.dateSignature)
+  const [chargeId, setChargeId] = useState(initiale.chargeId)
+  const [origine, setOrigine] = useState<SaisieOrigine>(initiale.origine)
+  const [criteres, setCriteres] = useState<SaisieCriteres>(initiale.criteres)
+  const [criteresOuverts, setCriteresOuverts] = useState(initiale.criteresOuverts)
   const [partenaires, setPartenaires] = useState(partenairesInitiaux)
   const [tentative, setTentative] = useState(false)
   const [envoi, setEnvoi] = useState(false)
@@ -133,13 +176,26 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
     return () => { annule = true; clearTimeout(minuterie) }
   }, [requeteDoublons])
 
-  // Fermeture de l'onglet avec une saisie en cours
+  // ─── Brouillon ─────────────────────────────────────────────────────────────
+  const { garde, effacer } = useBrouillon<SaisieClient>(
+    CLE_BROUILLON,
+    { nom, personnes, dateSignature, chargeId, origine, criteres, criteresOuverts },
+    { modifie },
+  )
+  const repartir = () => {
+    effacerBrouillon(CLE_BROUILLON)
+    setNom(depart.nom); setPersonnes(depart.personnes); setDateSignature(depart.dateSignature); setChargeId(depart.chargeId)
+    setOrigine(depart.origine); setCriteres(depart.criteres); setCriteresOuverts(depart.criteresOuverts); setTentative(false)
+    setBrouillon(null)
+  }
+
+  // Fermeture de l'onglet avec une saisie en cours, si le navigateur n'a pas pu la garder en brouillon
   useEffect(() => {
-    if (!modifie || envoi) return
+    if (!modifie || envoi || garde) return
     const avertir = (e: BeforeUnloadEvent) => { e.preventDefault() }
     window.addEventListener('beforeunload', avertir)
     return () => window.removeEventListener('beforeunload', avertir)
-  }, [modifie, envoi])
+  }, [modifie, envoi, garde])
 
   // ─── Actions ────────────────────────────────────────────────────────────────
   const modifierPersonne = (cle: number, saisie: SaisiePersonne) =>
@@ -153,6 +209,7 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
 
   const annuler = () => {
     if (modifie && !window.confirm('Abandonner ce nouveau client ? La saisie sera perdue.')) return
+    effacer()
     if (window.history.length > 1) router.back()
     else router.push('/clients')
   }
@@ -177,6 +234,7 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
         criteres,
         personnes: saisies,
       })
+      effacer()
       // Remplace la page de création dans l'historique : « retour » ne rouvre pas un formulaire vide
       router.replace(`/clients/${id}?cree=1`)
     } catch (err) {
@@ -199,6 +257,11 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
         <p className="mt-1 mb-6 max-w-[64ch] text-[13px] leading-relaxed lg:mt-2" style={{ color: 'var(--cs-mist)' }}>
           Le jour de la signature du contrat d’accompagnement. Le reste (critères, notes, autres personnes) se complète ensuite sur la fiche du client.
         </p>
+        {brouillon && (
+          <div className="mb-5">
+            <BandeauBrouillon enregistreLe={brouillon.enregistreLe} onRepartir={repartir} />
+          </div>
+        )}
 
         <form id="nouveau-client" onSubmit={creer} noValidate className="space-y-5">
           {resume && (

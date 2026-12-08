@@ -74,6 +74,8 @@ export default function ModifierProjetPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
   const [initialData, setInitialData] = useState<Partial<WizardState> | null>(null)
+  // Version de la fiche ouverte : un brouillon de modification plus ancien est écarté (lib/hooks/brouillon.ts)
+  const [version, setVersion] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -94,6 +96,7 @@ export default function ModifierProjetPage() {
         }
         const catalogue = !project.ville_infos && project.ville_id ? await trouverVille(project.ville_id) : null
         setInitialData(projectToWizardState(project, catalogue?.infos ?? null))
+        setVersion(project.updated_at ?? null)
       } catch {
         router.push('/projets')
       } finally {
@@ -126,7 +129,7 @@ export default function ModifierProjetPage() {
           Les photos existantes sont conservées.
         </p>
       </div>
-      <WizardShell initialData={initialData} editProjectId={id} />
+      <WizardShell initialData={initialData} editProjectId={id} baseBrouillon={version} />
     </div>
   )
 }

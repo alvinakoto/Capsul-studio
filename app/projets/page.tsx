@@ -8,23 +8,29 @@ import { Skeleton } from '@/components/ui/skeleton'
 import ProjectCard from '@/components/projects/ProjectCard'
 import { STATUS_ORDER, statusConfig } from '@/components/projects/status'
 import { getProjects } from '@/lib/supabase/projects'
-import { BasculeVue, Tableau, useEcranLarge, usePreference, type Colonne } from '@/components/ui/tableau'
+import { BasculeVue, Tableau, useEcranLarge, type Colonne } from '@/components/ui/tableau'
+import { nombrePositif, parmi, texte, useEtatGarde } from '@/lib/hooks/etatGarde'
+import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
 import { syntheseProjet } from '@/lib/calculs/depuisProjet'
 import { libelleTypeProjet } from '@/lib/data/immeuble'
 import { euros } from '@/lib/utils/format'
 
 const PAGE_SIZE = 6
 
+// Filtres gardés sur l'appareil ; recherche et « Afficher plus » gardés pour l'onglet (lib/hooks/etatGarde.ts)
+const validerVue = parmi(['cartes', 'tableau'] as const)
+const validerStatut = parmi<string>(STATUS_ORDER)
+
 export default function ProjetsPage() {
   const [projects, setProjects]     = useState<any[]>([])
   const [loading, setLoading]       = useState(true)
-  const [search, setSearch]         = useState('')
-  const [filterStatus, setFilterStatus] = useState<string | null>(null)
-  const [filterType, setFilterType] = useState<string | null>(null)
-  const [showCount, setShowCount]   = useState(PAGE_SIZE)
+  const [search, setSearch]         = useEtatGarde('capsul.fiches.recherche', '', { portee: 'onglet', valider: texte })
+  const [filterStatus, setFilterStatus] = useEtatGarde<string | null>('capsul.filtre.fiches.statut', null, { valider: validerStatut })
+  const [typeGarde, setFilterType]  = useEtatGarde<string | null>('capsul.filtre.fiches.type', null, { valider: texte })
+  const [showCount, setShowCount]   = useEtatGarde('capsul.fiches.nombre', PAGE_SIZE, { portee: 'onglet', valider: nombrePositif })
   const router = useRouter()
-  // Cartes ou tableau (≥ 1 024 px), choix gardé dans le navigateur
-  const [vue, setVue] = usePreference('capsul.vue-fiches', 'cartes', ['cartes', 'tableau'] as const)
+  // Cartes ou tableau (≥ 1 024 px)
+  const [vue, setVue] = useEtatGarde('capsul.vue-fiches', 'cartes', { valider: validerVue })
   const ecranLarge = useEcranLarge()
   const tableau = vue === 'tableau' && ecranLarge
 
@@ -54,6 +60,11 @@ export default function ProjetsPage() {
     projects.forEach(p => { if (p.type_bien) set.add(p.type_bien) })
     return Array.from(set).sort()
   }, [projects])
+
+  // Type gardé qui ne correspond plus à aucune fiche : ignoré
+  const filterType = typeGarde && typeOptions.includes(typeGarde) ? typeGarde : null
+  // Retour depuis une fiche, rechargement : même position dans la liste
+  useDefilementGarde('fiches', !loading)
 
   // Filtrage client-side
   const filtered = useMemo(() => {

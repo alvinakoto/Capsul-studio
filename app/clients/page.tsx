@@ -21,7 +21,9 @@ import type { Ville } from '@/lib/data/villes'
 import { euros } from '@/lib/utils/format'
 import { afficherTelephone } from '@/lib/utils/telephone'
 import { dateLongue } from '@/lib/utils/dates'
-import { BasculeVue, Tableau, useEcranLarge, usePreference, type Colonne } from '@/components/ui/tableau'
+import { BasculeVue, Tableau, useEcranLarge, type Colonne } from '@/components/ui/tableau'
+import { booleen, parmi, texte, useEtatGarde, type Valider } from '@/lib/hooks/etatGarde'
+import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
 
 // Écran Clients (spécification v2, section 9, écran 4), derrière le drapeau
 // SUIVI_ACTIF : recherche tolérante, statuts, « Mes clients », « Sans chargé »,
@@ -29,6 +31,20 @@ import { BasculeVue, Tableau, useEcranLarge, usePreference, type Colonne } from 
 // 140 000 €, qui cherche ? ».
 
 type Portefeuille = 'tous' | 'miens' | 'sans_charge'
+
+// Filtres gardés sur l'appareil, recherche tapée gardée pour l'onglet (lib/hooks/etatGarde.ts)
+const validerVue = parmi(['cartes', 'tableau'] as const)
+const validerStatut = parmi(Object.keys(LIBELLES_STATUT_CLIENT) as (StatutClient | StatutClientDeduit)[])
+const validerPortefeuille = parmi<Portefeuille>(['tous', 'miens', 'sans_charge'])
+const validerCriteres: Valider<CriteresRecherche> = (v) => {
+  const c = v as Partial<CriteresRecherche> | null
+  if (!c || typeof c !== 'object') return undefined
+  return {
+    ville: typeof c.ville === 'string' ? c.ville : '',
+    budgetMin: typeof c.budgetMin === 'number' && Number.isFinite(c.budgetMin) && c.budgetMin >= 0 ? c.budgetMin : '',
+    exploitation: (EXPLOITATIONS_RECHERCHEES as readonly string[]).includes(c.exploitation as string) ? c.exploitation! : '',
+  }
+}
 
 interface Donnees {
   clients: Client[]
@@ -42,14 +58,14 @@ interface Donnees {
 export default function ClientsPage() {
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
-  const [recherche, setRecherche] = useState('')
-  const [statut, setStatut] = useState<StatutClient | StatutClientDeduit | null>(null)
-  const [portefeuille, setPortefeuille] = useState<Portefeuille>('tous')
-  const [aCompleter, setACompleter] = useState(false)
-  const [criteres, setCriteres] = useState<CriteresRecherche>(CRITERES_RECHERCHE_VIDES)
-  const [criteresOuverts, setCriteresOuverts] = useState(false)
-  // Cartes ou tableau (≥ 1 024 px), choix gardé dans le navigateur
-  const [vue, setVue] = usePreference('capsul.vue-clients', 'cartes', ['cartes', 'tableau'] as const)
+  const [recherche, setRecherche] = useEtatGarde('capsul.clients.recherche', '', { portee: 'onglet', valider: texte })
+  const [statut, setStatut] = useEtatGarde<StatutClient | StatutClientDeduit | null>('capsul.filtre.clients.statut', null, { valider: validerStatut })
+  const [portefeuille, setPortefeuille] = useEtatGarde<Portefeuille>('capsul.filtre.clients.portefeuille', 'tous', { valider: validerPortefeuille })
+  const [aCompleter, setACompleter] = useEtatGarde('capsul.filtre.clients.a-completer', false, { valider: booleen })
+  const [criteresGardes, setCriteres] = useEtatGarde('capsul.filtre.clients.criteres', CRITERES_RECHERCHE_VIDES, { valider: validerCriteres })
+  const [criteresOuverts, setCriteresOuverts] = useEtatGarde('capsul.pref.clients-criteres-ouverts', false, { valider: booleen })
+  // Cartes ou tableau (≥ 1 024 px)
+  const [vue, setVue] = useEtatGarde('capsul.vue-clients', 'cartes', { valider: validerVue })
   const ecranLarge = useEcranLarge()
   const tableau = vue === 'tableau' && ecranLarge
 
@@ -78,6 +94,14 @@ export default function ClientsPage() {
     }))
     return [...parCle.values()].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }))
   }, [clients, villes])
+
+  // Ville d'un critère gardé qui n'existe plus (ville supprimée, client hors catalogue retiré) : ignorée
+  const villeCritereConnue = !criteresGardes.ville
+    || villes.some((v) => v.id === criteresGardes.ville)
+    || (criteresGardes.ville.startsWith(PREFIXE_HORS_CATALOGUE) && horsCatalogue.includes(criteresGardes.ville.slice(PREFIXE_HORS_CATALOGUE.length)))
+  const criteres = villeCritereConnue ? criteresGardes : { ...criteresGardes, ville: '' }
+  // Retour depuis une fiche, rechargement : même position dans la liste
+  useDefilementGarde('clients', !!donnees)
 
   const estMien = (c: Client) => !!moi && c.chargeId === moi.id
   const estSansCharge = (c: Client) => sansChargeActif(c.chargeId, comptes)
@@ -414,7 +438,7 @@ function colonnesClients(statutDe: (c: Client) => string, comptes: Compte[], vil
     },
     { cle: 'budget', libelle: 'Budget', tri: (c) => c.budget, rendu: (c) => (c.budget !== null ? euros(c.budget) : '—'), droite: true },
     { cle: 'exploitation', libelle: 'Exploitation', tri: (c) => c.exploitations.map((e) => LIBELLES_EXPLOITATION[e]).join(', ') || null, rendu: (c) => c.exploitations.map((e) => LIBELLES_EXPLOITATION[e]).join(', ') || '—' },
-    { cle: 'villes', libelle: 'Villes', tri: (c) => nomsVilles(c) || null, rendu: (c) => (c.villeIndifferente ? 'Peu importe' : nomsVilles(c) || '—') },
+    { cle: 'villes', libelle: 'Villes', tri: (c) => (c.villeIndifferente ? 'Peu importe' : nomsVilles(c) || null), rendu: (c) => (c.villeIndifferente ? 'Peu importe' : nomsVilles(c) || '—') },
     { cle: 'signature', libelle: 'Signature', tri: (c) => c.dateSignature, rendu: (c) => (c.dateSignature ? dateLongue(c.dateSignature) : '—'), droite: true },
   ]
 }

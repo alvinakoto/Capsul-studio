@@ -7,12 +7,16 @@ import { Skeleton } from '@/components/ui/skeleton'
 import CarteVille from '@/components/villes/CarteVille'
 import { slugVille, type Ville } from '@/lib/data/villes'
 import { listerVilles } from '@/lib/supabase/villes'
+import { texte, useEtatGarde } from '@/lib/hooks/etatGarde'
+import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
 
 export default function VillesPage() {
   const [villes, setVilles] = useState<Ville[]>([])
   const [chargement, setChargement] = useState(true)
   const [erreur, setErreur] = useState<string | null>(null)
-  const [recherche, setRecherche] = useState('')
+  // Recherche gardée pour l'onglet, position retrouvée au retour d'une fiche (lib/hooks/etatGarde.ts)
+  const [recherche, setRecherche] = useEtatGarde('capsul.villes.recherche', '', { portee: 'onglet', valider: texte })
+  useDefilementGarde('villes', !chargement)
 
   useEffect(() => {
     listerVilles()

@@ -20,6 +20,7 @@ import { LigneGantt, operationGantt } from './LigneGantt'
 import { FeuilleEtape, FeuilleFinDossier } from '@/components/operations/FeuillesOperation'
 import { modifierClient } from '@/lib/supabase/clients'
 import PanneauGantt from './PanneauGantt'
+import { useEtatGarde, type Valider } from '@/lib/hooks/etatGarde'
 
 // Vue Gantt des opérations en cours (docs/v2/vue-gantt/README.md), sur
 // ordinateur seulement (la page ne la propose qu'à partir de 1 024 px).
@@ -39,19 +40,32 @@ const GAUCHE = 300
 const PART = 0.22
 const AUCUNE: Ligne[] = []
 
-function lireReglages(): Reglages {
-  if (typeof window === 'undefined') return REGLAGES_DEFAUT
-  try {
-    const r = JSON.parse(window.localStorage.getItem(CLE_STOCKAGE) ?? '{}') as Partial<Reglages>
-    return {
-      groupe: GROUPES.some(([g]) => g === r.groupe) ? r.groupe! : REGLAGES_DEFAUT.groupe,
-      echelle: ECHELLES.includes(r.echelle as Echelle) ? (r.echelle as Echelle) : REGLAGES_DEFAUT.echelle,
-      compact: r.compact === true,
-      reference: r.reference === true,
-    }
-  } catch {
-    return REGLAGES_DEFAUT
+// Réglages, groupes repliés et période choisie gardés (lib/hooks/etatGarde.ts) : réglages et groupes sur
+// l'appareil, période pour l'onglet. « Tout voir » est recalculé à l'ouverture (largeur et opérations du jour).
+const validerReglages: Valider<Reglages> = (v) => {
+  const r = (v && typeof v === 'object' ? v : {}) as Partial<Reglages>
+  return {
+    groupe: GROUPES.some(([g]) => g === r.groupe) ? r.groupe! : REGLAGES_DEFAUT.groupe,
+    echelle: r.echelle === 'ajuste' || ECHELLES.includes(r.echelle as Echelle) ? r.echelle! : REGLAGES_DEFAUT.echelle,
+    compact: r.compact === true,
+    reference: r.reference === true,
   }
+}
+type GroupesReplies = Partial<Record<Groupe, string[]>>
+const AUCUN_GROUPE_REPLIE: GroupesReplies = {}
+const validerGroupesReplies: Valider<GroupesReplies> = (v) => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
+  const r: GroupesReplies = {}
+  for (const [g] of GROUPES) {
+    const l = (v as Record<string, unknown>)[g]
+    if (Array.isArray(l)) r[g] = l.filter((x): x is string => typeof x === 'string')
+  }
+  return r
+}
+type Periode = { debut: Jour; fin: Jour }
+const validerPeriode: Valider<Periode> = (v) => {
+  const p = v as Partial<Periode> | null
+  return p && Number.isFinite(p.debut) && Number.isFinite(p.fin) ? { debut: p.debut!, fin: p.fin! } : undefined
 }
 
 const comparer = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1)
@@ -103,12 +117,14 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [aujourdhui, setAujourdhui] = useState(() => jourDe(aujourdhuiParis()))
-  const [reglages, setReglages] = useState<Reglages>(lireReglages)
+  const [reglages, setReglages] = useEtatGarde<Reglages>(CLE_STOCKAGE, REGLAGES_DEFAUT, { valider: validerReglages })
   const [ppjAjuste, setPpjAjuste] = useState(4)
   const [largeurVisible, setLargeurVisible] = useState(0)
-  const [fermes, setFermes] = useState<Set<string>>(() => new Set())
+  // Groupes repliés, par façon de regrouper (replier un référent ne replie rien quand on regroupe par ville)
+  const [groupesReplies, setGroupesReplies] = useEtatGarde<GroupesReplies>('capsul.pref.gantt-groupes-replies', AUCUN_GROUPE_REPLIE, { valider: validerGroupesReplies })
+  const fermes = useMemo(() => new Set(groupesReplies[reglages.groupe] ?? []), [groupesReplies, reglages.groupe])
   const [selection, setSelection] = useState<string | null>(null)
-  const [periode, setPeriode] = useState<{ debut: Jour; fin: Jour } | null>(null)
+  const [periode, setPeriode] = useEtatGarde<Periode | null>('capsul.gantt.periode', null, { portee: 'onglet', valider: validerPeriode })
   const [brouillon, setBrouillon] = useState<Brouillon | null>(null)
   const [glisse, setGlisse] = useState<Glisse | null>(null)
   const [confirmation, setConfirmation] = useState<{ ligne: Ligne; prise: Prise; decalage: Decalage; origine: 'gantt' | 'panneau' } | null>(null)
@@ -147,10 +163,6 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
       })
     return () => { annule = true }
   }, [moiId])
-
-  useEffect(() => {
-    try { window.localStorage.setItem(CLE_STOCKAGE, JSON.stringify(reglages)) } catch { /* navigation privée : réglages non gardés */ }
-  }, [reglages])
 
   // Un onglet resté ouvert la nuit passe au jour suivant
   useEffect(() => {
@@ -266,6 +278,14 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
     setDefilement((d) => ({ jour: a - 5, part: 0, lisse: false, n: (d?.n ?? 0) + 1 }))
   }
   const allerAujourdhui = () => setDefilement((d) => ({ jour: aujourdhui, part: PART, lisse: true, n: (d?.n ?? 0) + 1 }))
+  // « Tout voir » gardé : recalculé une fois à l'ouverture, quand la largeur et les opérations sont connues
+  const ajusteAOuverture = useRef(false)
+  const ajusterAOuverture = useEffectEvent(() => toutVoir())
+  useEffect(() => {
+    if (ajusteAOuverture.current || reglages.echelle !== 'ajuste' || !donnees || largeurVisible === 0 || visibles.length === 0) return
+    ajusteAOuverture.current = true
+    ajusterAOuverture()
+  }, [reglages.echelle, donnees, largeurVisible, visibles.length])
   // Appliqué une fois par demande : un changement d'échelle ensuite garde le jour au repère, sans y revenir
   const defiler = useEffectEvent((d: { jour: Jour; part: number; lisse: boolean }) => {
     const el = conteneur.current
@@ -520,7 +540,10 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
     const groupe = t.closest<HTMLElement>('[data-groupe]')
     if (groupe) {
       const k = groupe.dataset.groupe!
-      setFermes((f) => { const n = new Set(f); if (n.has(k)) n.delete(k); else n.add(k); return n })
+      setGroupesReplies((r) => {
+        const l = r[reglages.groupe] ?? []
+        return { ...r, [reglages.groupe]: l.includes(k) ? l.filter((x) => x !== k) : [...l, k] }
+      })
       return
     }
     const p = t.closest<HTMLElement>('[data-periode]')
@@ -602,7 +625,7 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
     <div className="mt-6 space-y-3">
       <BarreReglages
         reglages={reglages}
-        onGroupe={(groupe) => { setReglages((r) => ({ ...r, groupe })); setFermes(new Set()) }}
+        onGroupe={(groupe) => setReglages((r) => ({ ...r, groupe }))}
         onEchelle={changerEchelle}
         onToutVoir={toutVoir}
         onAujourdhui={allerAujourdhui}

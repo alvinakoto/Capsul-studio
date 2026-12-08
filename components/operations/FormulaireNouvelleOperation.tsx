@@ -18,6 +18,8 @@ import {
 import { LIBELLES_TYPE_BIEN, TYPES_BIEN_OPERATION } from '@/lib/data/typesBien'
 import type { Ville } from '@/lib/data/villes'
 import { LienRetour } from '@/components/layout/retour'
+import { effacerBrouillon, lireBrouillon, useBrouillon } from '@/lib/hooks/brouillon'
+import { BandeauBrouillon } from '@/components/ui/bandeau-brouillon'
 
 // Nouvelle opération (spécification v2, section 9, écran 7), depuis un client ou
 // une fiche. Depuis une fiche, le formulaire est prérempli une seule fois
@@ -37,6 +39,43 @@ export interface Prerempli {
   budgetTravaux: number | null
   budgetDecoration: number | null
   exploitations: ExploitationOperation[]
+}
+
+/** Saisie gardée en brouillon (lib/hooks/brouillon.ts) : reprise après un rechargement ou une fermeture. */
+interface SaisieOperation {
+  clientId: string
+  adresse: string
+  villeChoix: string
+  villeAutre: string
+  typeBien: string
+  nature: NatureOperation
+  exploitations: ExploitationOperation[]
+  etape: Etape
+  dates: Partial<Record<DateOperation, string>>
+  comptant: boolean
+  montants: Record<MontantOperation, number | ''>
+  projetSupp: boolean
+  chargeChoisi: string | null
+}
+
+/** Brouillon relu, ramené à ce que le formulaire propose encore (client, ville, référent disparus : écartés). */
+function saisieDepuisBrouillon(b: Partial<SaisieOperation>, depart: SaisieOperation, ids: { clients: string[]; villes: string[]; referents: string[]; clientFixe: boolean }): SaisieOperation {
+  const texteOu = (v: unknown, d: string) => (typeof v === 'string' ? v : d)
+  return {
+    clientId: ids.clientFixe ? depart.clientId : ids.clients.includes(b.clientId as string) ? b.clientId! : depart.clientId,
+    adresse: texteOu(b.adresse, depart.adresse),
+    villeChoix: b.villeChoix === AUTRE_VILLE || ids.villes.includes(b.villeChoix as string) || b.villeChoix === '' ? b.villeChoix! : depart.villeChoix,
+    villeAutre: texteOu(b.villeAutre, depart.villeAutre),
+    typeBien: texteOu(b.typeBien, depart.typeBien),
+    nature: NATURES_OPERATION.includes(b.nature as NatureOperation) ? b.nature! : depart.nature,
+    exploitations: Array.isArray(b.exploitations) ? b.exploitations.filter((e) => EXPLOITATIONS_OPERATION.includes(e)) : depart.exploitations,
+    etape: ETAPES.includes(b.etape as Etape) && b.etape !== 'terminee' ? b.etape! : depart.etape,
+    dates: b.dates && typeof b.dates === 'object' ? b.dates : depart.dates,
+    comptant: typeof b.comptant === 'boolean' ? b.comptant : depart.comptant,
+    montants: b.montants && typeof b.montants === 'object' ? { ...depart.montants, ...b.montants } : depart.montants,
+    projetSupp: typeof b.projetSupp === 'boolean' ? b.projetSupp : depart.projetSupp,
+    chargeChoisi: b.chargeChoisi && ids.referents.includes(b.chargeChoisi) ? b.chargeChoisi : null,
+  }
 }
 
 /** Dates connues à la création : celles des étapes jusqu'à l'étape de départ comprise. */
@@ -62,31 +101,68 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
   villes: Ville[]
 }) {
   const router = useRouter()
-  const [clientId, setClientId] = useState(clientFixe?.id ?? '')
-  const [adresse, setAdresse] = useState(prerempli?.adresse ?? '')
-  const [villeChoix, setVilleChoix] = useState(prerempli?.villeId ?? (prerempli?.villeAutre ? AUTRE_VILLE : ''))
-  const [villeAutre, setVilleAutre] = useState(prerempli?.villeAutre ?? '')
-  const [typeBien, setTypeBien] = useState(prerempli?.typeBien ?? '')
-  const [nature, setNature] = useState<NatureOperation>('locatif')
-  const [exploitations, setExploitations] = useState<ExploitationOperation[]>(prerempli?.exploitations ?? [])
-  const [etape, setEtape] = useState<Etape>('sous_offre')
-  const [dates, setDates] = useState<Partial<Record<DateOperation, string>>>({})
-  const [comptant, setComptant] = useState(false)
-  const [montants, setMontants] = useState<Record<MontantOperation, number | ''>>(() => ({
-    prix_affiche: prerempli?.prixAffiche ?? '', prix_achat: '', budget_travaux: prerempli?.budgetTravaux ?? '',
-    budget_decoration: prerempli?.budgetDecoration ?? '',
-  } as Record<MontantOperation, number | ''>))
-  const [projetSupp, setProjetSupp] = useState(operationsDuClient > 0)
+  const referents = comptes.filter(peutEtreCharge)
+  // Saisie de départ (préremplie depuis la fiche), puis le brouillon d'une saisie interrompue s'il y en a un
+  const [depart] = useState<SaisieOperation>(() => ({
+    clientId: clientFixe?.id ?? '',
+    adresse: prerempli?.adresse ?? '',
+    villeChoix: prerempli?.villeId ?? (prerempli?.villeAutre ? AUTRE_VILLE : ''),
+    villeAutre: prerempli?.villeAutre ?? '',
+    typeBien: prerempli?.typeBien ?? '',
+    nature: 'locatif',
+    exploitations: prerempli?.exploitations ?? [],
+    etape: 'sous_offre',
+    dates: {},
+    comptant: false,
+    montants: {
+      prix_affiche: prerempli?.prixAffiche ?? '', prix_achat: '', budget_travaux: prerempli?.budgetTravaux ?? '',
+      budget_decoration: prerempli?.budgetDecoration ?? '',
+    } as Record<MontantOperation, number | ''>,
+    projetSupp: operationsDuClient > 0,
+    chargeChoisi: null,
+  }))
+  const cleBrouillon = `operation.nouvelle${fiche ? `.fiche.${fiche.id}` : clientFixe ? `.client.${clientFixe.id}` : ''}`
+  const [brouillon, setBrouillon] = useState(() => lireBrouillon<Partial<SaisieOperation>>(cleBrouillon))
+  const [initiale] = useState<SaisieOperation>(() => (brouillon
+    ? saisieDepuisBrouillon(brouillon.valeurs, depart, {
+        clients: clients.map((c) => c.id), villes: villes.map((v) => v.id), referents: referents.map((c) => c.id), clientFixe: !!clientFixe,
+      })
+    : depart))
+  const [clientId, setClientId] = useState(initiale.clientId)
+  const [adresse, setAdresse] = useState(initiale.adresse)
+  const [villeChoix, setVilleChoix] = useState(initiale.villeChoix)
+  const [villeAutre, setVilleAutre] = useState(initiale.villeAutre)
+  const [typeBien, setTypeBien] = useState(initiale.typeBien)
+  const [nature, setNature] = useState<NatureOperation>(initiale.nature)
+  const [exploitations, setExploitations] = useState<ExploitationOperation[]>(initiale.exploitations)
+  const [etape, setEtape] = useState<Etape>(initiale.etape)
+  const [dates, setDates] = useState<Partial<Record<DateOperation, string>>>(initiale.dates)
+  const [comptant, setComptant] = useState(initiale.comptant)
+  const [montants, setMontants] = useState<Record<MontantOperation, number | ''>>(initiale.montants)
+  const [projetSupp, setProjetSupp] = useState(initiale.projetSupp)
   const [envoi, setEnvoi] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
   const [tentee, setTentee] = useState(false)
 
   const client = clientFixe ?? null
   const chargeDuClient = client?.chargeId ?? clients.find((c) => c.id === clientId)?.chargeId ?? null
-  const referents = comptes.filter(peutEtreCharge)
   const referentParDefaut = referents.find((c) => c.id === chargeDuClient)?.id ?? (moi && peutEtreCharge(moi) ? moi.id : '')
-  const [chargeChoisi, setChargeChoisi] = useState<string | null>(null)
+  const [chargeChoisi, setChargeChoisi] = useState<string | null>(initiale.chargeChoisi)
   const chargeId = chargeChoisi ?? referentParDefaut
+
+  // ─── Brouillon ─────────────────────────────────────────────────────────────
+  const saisie = useMemo<SaisieOperation>(() => ({
+    clientId, adresse, villeChoix, villeAutre, typeBien, nature, exploitations, etape, dates, comptant, montants, projetSupp, chargeChoisi,
+  }), [clientId, adresse, villeChoix, villeAutre, typeBien, nature, exploitations, etape, dates, comptant, montants, projetSupp, chargeChoisi])
+  const { effacer } = useBrouillon(cleBrouillon, saisie, { modifie: JSON.stringify(saisie) !== JSON.stringify(depart) })
+  const repartir = () => {
+    effacerBrouillon(cleBrouillon)
+    setClientId(depart.clientId); setAdresse(depart.adresse); setVilleChoix(depart.villeChoix); setVilleAutre(depart.villeAutre)
+    setTypeBien(depart.typeBien); setNature(depart.nature); setExploitations(depart.exploitations); setEtape(depart.etape)
+    setDates(depart.dates); setComptant(depart.comptant); setMontants(depart.montants); setProjetSupp(depart.projetSupp)
+    setChargeChoisi(depart.chargeChoisi); setTentee(false)
+    setBrouillon(null)
+  }
 
   const decos = comptes.filter((c) => c.actif && c.fonctions.includes('deco'))
   const decoParDefaut = (nature === 'locatif' || nature === 'rp') && decos.length === 1 && decos[0].id !== chargeId ? decos[0] : null
@@ -132,6 +208,7 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
         montants: Object.fromEntries(MONTANTS_SAISIS.filter((m) => montants[m] !== '').map((m) => [m, montants[m] as number])),
         financementMode: comptant ? 'comptant' : null,
       })
+      effacer()
       router.push(`/operations/${id}?creee=1`)
     } catch (err) {
       setErreur(messageErreurOperation(err))
@@ -148,6 +225,11 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
       <p className="cs-sub mt-1">
         {fiche ? `Préremplie depuis la fiche « ${fiche.nom} ».` : 'Le bien visé pour ce client. Le reste se complète ensuite, sur l’opération.'}
       </p>
+      {brouillon && (
+        <div className="mt-4">
+          <BandeauBrouillon enregistreLe={brouillon.enregistreLe} onRepartir={repartir} />
+        </div>
+      )}
 
       <div className="mt-6 space-y-5">
         <Section titre="Client et bien" id="nouvelle-bien">
