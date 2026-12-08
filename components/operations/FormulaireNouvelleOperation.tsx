@@ -1,7 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import Link from 'next/link'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Alerte, Champ, GroupePuces, Puce, SaisieMontant, Section, Selecteur } from '@/components/clients/champs'
 import { peutEtreCharge, type Compte } from '@/lib/supabase/charge'
@@ -122,7 +121,9 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
     chargeChoisi: null,
   }))
   const cleBrouillon = `operation.nouvelle${fiche ? `.fiche.${fiche.id}` : clientFixe ? `.client.${clientFixe.id}` : ''}`
-  const [brouillon, setBrouillon] = useState(() => lireBrouillon<Partial<SaisieOperation>>(cleBrouillon))
+  // Base du brouillon : le préremplissage du moment (fiche modifiée, client qui a eu une opération) l'écarte
+  const baseBrouillon = JSON.stringify(depart)
+  const [brouillon, setBrouillon] = useState(() => lireBrouillon<Partial<SaisieOperation>>(cleBrouillon, baseBrouillon))
   const [initiale] = useState<SaisieOperation>(() => (brouillon
     ? saisieDepuisBrouillon(brouillon.valeurs, depart, {
         clients: clients.map((c) => c.id), villes: villes.map((v) => v.id), referents: referents.map((c) => c.id), clientFixe: !!clientFixe,
@@ -150,11 +151,26 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
   const [chargeChoisi, setChargeChoisi] = useState<string | null>(initiale.chargeChoisi)
   const chargeId = chargeChoisi ?? referentParDefaut
 
+  const retour = client ? { href: `/clients/${client.id}`, libelle: client.nom } : fiche ? { href: `/projets/${fiche.id}`, libelle: fiche.nom } : { href: '/operations', libelle: 'Opérations' }
+
   // ─── Brouillon ─────────────────────────────────────────────────────────────
   const saisie = useMemo<SaisieOperation>(() => ({
     clientId, adresse, villeChoix, villeAutre, typeBien, nature, exploitations, etape, dates, comptant, montants, projetSupp, chargeChoisi,
   }), [clientId, adresse, villeChoix, villeAutre, typeBien, nature, exploitations, etape, dates, comptant, montants, projetSupp, chargeChoisi])
-  const { effacer } = useBrouillon(cleBrouillon, saisie, { modifie: JSON.stringify(saisie) !== JSON.stringify(depart) })
+  const modifie = JSON.stringify(saisie) !== baseBrouillon
+  const { garde, effacer } = useBrouillon(cleBrouillon, saisie, { modifie, base: baseBrouillon, reprise: brouillon })
+  // Fermeture de l'onglet si le navigateur n'a pas pu garder la saisie
+  useEffect(() => {
+    if (!modifie || envoi || garde) return
+    const avertir = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener('beforeunload', avertir)
+    return () => window.removeEventListener('beforeunload', avertir)
+  }, [modifie, envoi, garde])
+  const annuler = () => {
+    if (modifie && !window.confirm('Abandonner cette nouvelle opération ? La saisie sera perdue.')) return
+    effacer()
+    router.push(retour.href)
+  }
   const repartir = () => {
     effacerBrouillon(cleBrouillon)
     setClientId(depart.clientId); setAdresse(depart.adresse); setVilleChoix(depart.villeChoix); setVilleAutre(depart.villeAutre)
@@ -216,7 +232,6 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
     }
   }
 
-  const retour = client ? { href: `/clients/${client.id}`, libelle: client.nom } : fiche ? { href: `/projets/${fiche.id}`, libelle: fiche.nom } : { href: '/operations', libelle: 'Opérations' }
 
   return (
     <div className="max-w-[880px] mx-auto px-4 md:px-10 pt-8 pb-16">
@@ -345,7 +360,7 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
         {tentee && aCorriger && <Alerte ton="attention">Quelques champs sont à corriger avant de créer l’opération.</Alerte>}
 
         <div className="flex flex-wrap justify-end gap-2">
-          <Link href={retour.href} className="cs-btn cs-btn-lg px-5">Annuler</Link>
+          <button type="button" onClick={annuler} className="cs-btn cs-btn-lg px-5">Annuler</button>
           <button type="button" className="cs-btn cs-btn-gold cs-btn-lg px-5" onClick={creer} disabled={envoi}>
             {envoi ? 'Création…' : 'Créer l’opération'}
           </button>

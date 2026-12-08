@@ -181,12 +181,9 @@ function PageOperations() {
     setMiennes(false); setVille(''); setCharge(''); setNature(null); setStatut(null); setEtape(null); setCompteur(null)
   }
   const changerOnglet = (o: Onglet) => { setOnglet(o); setEtape(null); setCompteur(null); setStatut(null) }
-  // Adresse qui demande une vue (lien, retour arrière) : elle devient la vue gardée ; le Gantt n'existe que
-  // sur l'onglet En cours, qu'il ramène
-  const suivreAdresse = useEffectEvent((v: Vue) => {
-    setVueGardee(v)
-    if (v === 'gantt' && onglet !== 'en_cours') changerOnglet('en_cours')
-  })
+  // Adresse qui demande une vue (lien, retour arrière) : elle devient la vue gardée. L'onglet n'est jamais
+  // forcé (hors En cours, la vue Gantt affiche les cartes) : il garderait sinon ses filtres effacés
+  const suivreAdresse = useEffectEvent((v: Vue) => setVueGardee(v))
   useEffect(() => { if (vueAdresse) suivreAdresse(vueAdresse) }, [vueAdresse])
 
   const nouvelle = (

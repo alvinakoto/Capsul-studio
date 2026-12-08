@@ -26,7 +26,11 @@ export function notePageVue() { pagesVues += 1 }
 
 /** La page qui s'affiche vient-elle d'un retour dans l'historique, ou d'un rechargement ? */
 function arriveeParRetour(): boolean {
-  if (performance.now() - dernierRetour < 3000) return true
+  if (performance.now() - dernierRetour < 3000) {
+    // Consommé par la première page montée : une arrivée par le menu juste après repart du haut
+    dernierRetour = Number.NEGATIVE_INFINITY
+    return true
+  }
   // Seule la première page du document peut venir d'un rechargement (une page montée sous Suspense
   // s'affiche après que SuiviNavigation l'a comptée : jusqu'à 1)
   if (pagesVues > 1 || window.location.pathname !== cheminInitial) return false

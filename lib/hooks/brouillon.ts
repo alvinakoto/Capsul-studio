@@ -46,7 +46,14 @@ export function lireBrouillon<T>(cle: string, base: string | null = null): Broui
 export function useBrouillon<T>(
   cle: string,
   valeurs: T,
-  { modifie, base = null, photos = 0 }: { modifie: boolean; base?: string | null; photos?: number },
+  { modifie, base = null, photos = 0, reprise = null }: {
+    modifie: boolean
+    base?: string | null
+    photos?: number
+    /** Brouillon repris à l'ouverture (null après « Repartir de zéro ») : tant que la saisie n'a pas bougé,
+     * il n'est pas réécrit (sa date et son nombre de photos restent les siens). */
+    reprise?: Brouillon<unknown> | null
+  },
 ): { garde: boolean; effacer: () => void } {
   const [garde, setGarde] = useState(true)
   const json = JSON.stringify(valeurs)
@@ -63,13 +70,14 @@ export function useBrouillon<T>(
         ecrireBrut('appareil', PREFIXE + cle, undefined)
         return
       }
-      const stocke: Stocke<T> = { v: JSON.parse(json) as T, t: Date.now(), base, photos }
+      if (reprise && JSON.stringify(reprise.valeurs) === json && photos === 0) return
+      const stocke: Stocke<T> = { v: JSON.parse(json) as T, t: Date.now(), base, photos: Math.max(photos, reprise?.photos ?? 0) }
       setGarde(ecrireBrut('appareil', PREFIXE + cle, stocke))
     }
     enAttente.current = ecrire
     const minuterie = setTimeout(ecrire, DELAI_MS)
     return () => clearTimeout(minuterie)
-  }, [cle, json, modifie, base, photos])
+  }, [cle, json, modifie, base, photos, reprise])
 
   useEffect(() => {
     const vider = () => enAttente.current?.()

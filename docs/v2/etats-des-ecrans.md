@@ -50,6 +50,7 @@ Clés : `capsul.pref.*` et les anciennes `capsul.vue-*`, `capsul.tri.*`, `capsul
 - **Brouillon de modification d'un projet** : écarté si la fiche a changé depuis (le simulateur enregistre aussi la fiche), pour ne jamais écraser une version plus récente.
 - **Non gardés** : l'ajout d'une personne sur la fiche client (petit formulaire explicite), la fiche d'une ville (avertissement avant de quitter, pas de brouillon), « Voir plus » du fil d'activité.
 - **Simulateur d'immeuble** : lots dépliés gardés par fiche, non vérifiés dans le navigateur (aucun immeuble sur la recette).
+- Deux onglets « Nouveau projet » (ou « Nouveau client ») ouverts en même temps partagent le même brouillon : enregistrer dans l'un efface celui de l'autre.
 - Filtres et préférences restent sur l'appareil : ils ne suivent pas d'un ordinateur à un téléphone.
 
 ## 5. Tests

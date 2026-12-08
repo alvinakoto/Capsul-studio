@@ -180,7 +180,7 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
   const { garde, effacer } = useBrouillon<SaisieClient>(
     CLE_BROUILLON,
     { nom, personnes, dateSignature, chargeId, origine, criteres, criteresOuverts },
-    { modifie },
+    { modifie, reprise: brouillon },
   )
   const repartir = () => {
     effacerBrouillon(CLE_BROUILLON)

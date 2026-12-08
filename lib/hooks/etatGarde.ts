@@ -52,7 +52,9 @@ export function lireBrut(portee: Portee, cle: string): unknown {
   if (!s) return undefined
   try {
     const brut = s.getItem(cle)
-    return brut === null ? undefined : JSON.parse(brut)
+    if (brut === null) return undefined
+    // Anciennes préférences (capsul.vue-*) écrites en texte brut, sans JSON
+    try { return JSON.parse(brut) } catch { return brut }
   } catch {
     return undefined
   }

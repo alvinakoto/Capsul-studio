@@ -18,6 +18,10 @@ import { notePageVue, suivreRetours } from '@/lib/hooks/defilementGarde'
 
 const CLE_PILE = 'capsul.retour.pile'
 const pile: string[] = (() => {
+  // Repris seulement après un rechargement ou un retour : une adresse tapée ou un favori repart d'une pile vide
+  if (typeof window === 'undefined') return []
+  const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+  if (nav?.type !== 'reload' && nav?.type !== 'back_forward') return []
   const v = lireBrut('onglet', CLE_PILE)
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(-50) : []
 })()

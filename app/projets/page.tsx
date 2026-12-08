@@ -160,8 +160,8 @@ export default function ProjetsPage() {
 
             <div className="flex flex-wrap gap-0.5 p-1 rounded-[11px] bg-white" style={{ border: '1px solid var(--cs-line)' }} role="group" aria-label="Filtrer par statut">
               <FilterButton active={!filterStatus} onClick={() => { setFilterStatus(null); setShowCount(PAGE_SIZE) }} label="Tous" count={projects.length} />
-              {STATUS_ORDER.filter(s => countByStatus[s]).map(s => (
-                <FilterButton key={s} active={filterStatus === s} onClick={() => handleStatus(s)} label={statusConfig(s).label} count={countByStatus[s]} />
+              {STATUS_ORDER.filter(s => countByStatus[s] || filterStatus === s).map(s => (
+                <FilterButton key={s} active={filterStatus === s} onClick={() => handleStatus(s)} label={statusConfig(s).label} count={countByStatus[s] ?? 0} />
               ))}
             </div>
           </div>

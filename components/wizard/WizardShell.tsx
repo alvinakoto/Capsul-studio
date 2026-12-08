@@ -169,7 +169,7 @@ const BLOCS = [
 // ─── Composant ────────────────────────────────────────────────────────────────
 
 /** Brouillon du wizard (lib/hooks/brouillon.ts) : la saisie, l'étape et le scénario choisi. */
-interface ValeursWizard { state: WizardState; bloc: string; scenario: TypeScenario | null }
+interface ValeursWizard { state: WizardState; bloc: string; scenario: TypeScenario | null; explicite?: boolean }
 
 export default function WizardShell({
   projectId,
@@ -271,22 +271,29 @@ export default function WizardShell({
   }, [activeBloc])
   const [saving, setSaving] = useState(false)
   const [wizardScenario, setWizardScenario] = useState<TypeScenario | null>(() => brouillon?.valeurs.scenario ?? null)
+  const [scenarioExplicite, setScenarioExplicite] = useState(() => brouillon?.valeurs.explicite === true)
+  const choisirScenario = (type: TypeScenario, explicite: boolean) => { setWizardScenario(type); setScenarioExplicite(explicite) }
   const router = useRouter()
 
   // ─── Brouillon ─────────────────────────────────────────────────────────────
   const photosAjoutees = (coverPhoto ? 1 : 0) + (mainPhoto ? 1 : 0) + (localisationPhoto ? 1 : 0) + secondaryPhotos.length
   const modifie = JSON.stringify(state) !== JSON.stringify(depart)
-  const valeursBrouillon = useMemo<ValeursWizard>(() => ({ state, bloc: activeBloc, scenario: wizardScenario }), [state, activeBloc, wizardScenario])
+  const valeursBrouillon = useMemo<ValeursWizard>(() => ({ state, bloc: activeBloc, scenario: wizardScenario, explicite: scenarioExplicite }), [state, activeBloc, wizardScenario, scenarioExplicite])
   const { garde, effacer } = useBrouillon(cleBrouillon, valeursBrouillon, {
     modifie,
     base: editProjectId ? baseBrouillon : null,
     photos: photosAjoutees,
+    reprise: brouillon,
   })
   const repartir = () => {
     effacerBrouillon(cleBrouillon)
     dispatch({ type: 'REMPLACER', state: depart })
     setActiveBloc('A')
     setWizardScenario(null)
+    setScenarioExplicite(false)
+    // Photos ajoutées depuis l'ouverture : retirées aussi
+    for (const p of [coverPhoto, mainPhoto, localisationPhoto, ...secondaryPhotos]) if (p) URL.revokeObjectURL(p.preview)
+    setCoverPhoto(null); setMainPhoto(null); setLocalisationPhoto(null); setSecondaryPhotos([])
     setBrouillon(null)
   }
   // Avant de quitter la page : les photos ajoutées ne sont pas gardées, ni la saisie si le navigateur refuse
@@ -529,7 +536,8 @@ export default function WizardShell({
               setField={setField}
               villeTouristique={villeTouristique}
               scenario={wizardScenario}
-              onScenarioChange={setWizardScenario}
+              scenarioExplicite={scenarioExplicite}
+              onScenarioChange={choisirScenario}
             />
           </TabsContent>
         </Tabs>
