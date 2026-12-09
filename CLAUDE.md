@@ -191,6 +191,7 @@ Capsul Studio est l'app web interne qui remplace le workflow Excel + Canva pour 
 - Une action révélée seulement au survol (`opacity-0 group-hover:opacity-100`) est invisible au doigt : c'était le cas des croix de suppression des photos du wizard. Toujours prévoir `pointer-coarse:opacity-100`.
 - `IntersectionObserver` ne signale un élément que s'il croise l'écran : un saut de défilement (lien d'ancre, `scrollIntoView`, défilement rapide) le fait passer d'au-dessus à en dessous sans rien déclencher. Pour savoir où se trouve un élément, recalculer sa position au défilement et au redimensionnement (`ResultatFlottant`).
 - Lint `react-hooks/refs` : une fonction utilisée à l'affichage (condition, prop) ne doit lire aucune `ref.current`, même si elle ne sert qu'au clic. Faire cette lecture dans un effet déclenché par l'état (défilement du wizard au changement d'étape, `WizardShell.tsx`).
+- Vercel (9 décembre 2026) : `next/font/google` téléchargeait Montserrat chez Google à chaque construction ; Google injoignable, la construction échouait (« Can't resolve '@vercel/turbopack-next/internal/font/google/font' ») sans lien avec le commit. Police passée en `next/font/local`. Une construction en échec sur un commit sans code : lire le journal de construction, puis relancer la même construction avant de chercher dans le code.
 
 ## Capsul Studio v2 : décisions de cadrage (décembre 2026)
 
@@ -228,7 +229,7 @@ Capsul Studio est l'app web interne qui remplace le workflow Excel + Canva pour 
 - `--color-capsul-ivory: #F7F5F1` — fond de page
 - `--color-capsul-stone: #EDE9E1` — fond de cartes secondaires, séparateurs
 - `--color-capsul-mist: #6E6E73` — texte muted, labels
-- Police : **Montserrat** (importé via `next/font/google`, poids 400–800) — cohérent avec le PDF
+- Police : **Montserrat**, servie depuis le dépôt par `next/font/local` (`app/fonts/`, jeu latin en WOFF2, poids 400–800, fabrication dans son README) — cohérent avec le PDF
 
 ### Layout global
 - `components/layout/AppLayout.tsx` — wrapper client qui lit `usePathname()` et affiche la navigation uniquement hors pages d'auth
