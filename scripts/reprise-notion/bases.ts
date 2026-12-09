@@ -82,6 +82,11 @@ export interface Colonne {
   ecartee?: string
   /** Règle ou point à trancher. */
   remarque?: string
+  /**
+   * Motif, quand une colonne écartée peut manquer dans Notion sans bloquer l'import. Sinon, une colonne de
+   * l'inventaire absente de la lecture est une anomalie bloquante (colonne_absente).
+   */
+  absenteAdmise?: string
 }
 
 const CLIENT_COMMUN = {
@@ -97,7 +102,10 @@ const CLIENT_COMMUN = {
   'Attribution': { type: 'people', destination: 'clients.charge_id', remarque: 'vide ou ancien collaborateur : aucun chargé (liste « à attribuer »), le nom reste dans import_notion' },
   'Nom': { type: 'formula', ecartee: 'formule tirée de « Prénom et nom »' },
   'Prénom': { type: 'formula', ecartee: 'formule tirée de « Prénom et nom »' },
-  'Projets': { type: 'relation', ecartee: 'relation vers l\'ancienne base « Projets » de 2024, écartée par la spécification' },
+  'Projets': {
+    type: 'relation', ecartee: 'relation vers l\'ancienne base « Projets » de 2024, écartée par la spécification',
+    absenteAdmise: 'absente de la lecture du 9 décembre 2026 alors que les 5 bases et « Projets » étaient partagées : base de 2024 supprimée ou relation retirée dans Notion',
+  },
 } satisfies Record<string, Colonne>
 
 export const COLONNES: Record<CodeBase, Record<string, Colonne>> = {
@@ -154,6 +162,9 @@ export const COLONNES: Record<CodeBase, Record<string, Colonne>> = {
     'Villes': { type: 'multi_select', ecartee: 'copie, Clients Recherche fait foi' },
     'Nom': { type: 'formula', ecartee: 'formule tirée de « Prénom et nom »' },
     'Prénom': { type: 'formula', ecartee: 'formule tirée de « Prénom et nom »' },
-    'Projets': { type: 'relation', ecartee: 'relation vers l\'ancienne base « Projets » de 2024, écartée par la spécification' },
+    'Projets': {
+    type: 'relation', ecartee: 'relation vers l\'ancienne base « Projets » de 2024, écartée par la spécification',
+    absenteAdmise: 'absente de la lecture du 9 décembre 2026 alors que les 5 bases et « Projets » étaient partagées : base de 2024 supprimée ou relation retirée dans Notion',
+  },
   },
 }

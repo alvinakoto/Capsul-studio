@@ -200,6 +200,11 @@ function testsInventaire() {
     { colonne: 'Prix d\'achat', ecart: 'type_change', attendu: 'number', trouve: 'rich_text' },
     { colonne: 'Résumé', ecart: 'absente', attendu: 'rich_text' },
   ])
+  const sansProjets = (code: 'clients_capsul' | 'campagne_partenaires_2025') => comparerSchema(
+    { id: 's', object: 'data_source', properties: Object.fromEntries(Object.entries(COLONNES[code]).filter(([n]) => n !== 'Projets').map(([n, c]) => [n, { type: c.type }])) },
+    COLONNES[code],
+  )
+  verifier('Schéma : « Projets » (absenteAdmise) peut manquer sans écart', [sansProjets('clients_capsul'), sansProjets('campagne_partenaires_2025')], [[], []])
 
   const page = (proprietes: Record<string, unknown>, i: number): PageLue => ({
     base: 'clients_recherche', page_id: `00000000-0000-4000-8000-00000000000${i}`, titre: null, proprietes, fichiers: [],

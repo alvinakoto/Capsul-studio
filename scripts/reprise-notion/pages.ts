@@ -182,7 +182,7 @@ export interface EcartSchema {
   trouve?: string
 }
 
-/** Colonnes ajoutées, retirées ou changées de type dans Notion depuis l'inventaire (bases.ts). */
+/** Colonnes ajoutées, retirées ou changées de type dans Notion depuis l'inventaire (bases.ts). Une colonne marquée absenteAdmise peut manquer. */
 export function comparerSchema(schema: ObjetNotion, attendues: Record<string, Colonne>): EcartSchema[] {
   const proprietes = (schema.properties ?? {}) as Record<string, { type: string }>
   const ecarts: EcartSchema[] = []
@@ -192,7 +192,7 @@ export function comparerSchema(schema: ObjetNotion, attendues: Record<string, Co
     else if (attendue.type !== p.type) ecarts.push({ colonne, ecart: 'type_change', attendu: attendue.type, trouve: p.type })
   }
   for (const [colonne, attendue] of Object.entries(attendues)) {
-    if (!(colonne in proprietes)) ecarts.push({ colonne, ecart: 'absente', attendu: attendue.type })
+    if (!(colonne in proprietes) && !attendue.absenteAdmise) ecarts.push({ colonne, ecart: 'absente', attendu: attendue.type })
   }
   return ecarts.sort((a, b) => a.colonne.localeCompare(b.colonne, 'fr'))
 }
