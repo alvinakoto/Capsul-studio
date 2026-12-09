@@ -27,7 +27,7 @@ Lecture du 2026-12-09, par l'API officielle (scripts/reprise-notion/lire.ts), pu
 | Devis validés | files | 119 / 151 (79 %) | documents (devis) | 234 fichiers (234 hébergés par Notion, 0 liens externes) |
 | Etape | status | 151 / 151 (100 %) | operations.etape (avec État, par la table Étape × État de la section 10) | Sous offre : 3, Offre validée : 2, Standby : 0, Compromis : 13, Acte authentique : 4, Travaux : 5, Décoration : 7, Terminé : 117 |
 | État | status | 151 / 151 (100 %) | operations.statut, motif_abandon (option « En ccours » (sic) = en cours ; Archivé : abandonnee, motif archive_notion) | En ccours : 34, Terminé : 117, Archivé : 0 |
-| Étiquettes | multi_select | 149 / 151 (99 %) | operations.nature, projet_supp (Projet Marchand : marchand, sinon locatif ; Projet supp. : projet_supp ; Projet Immo : non prévu par la spécification, à trancher) | Projet supp. : 20, Projet Immo : 128, Projet Marchand : 1 |
+| Étiquettes | multi_select | 149 / 151 (99 %) | operations.nature, projet_supp (Projet Marchand : marchand ; Projet Immo (clé en main type Capsul, décision d'Alvin du 9 décembre 2026) ou sans étiquette : locatif ; Projet supp. : projet_supp) | Projet supp. : 20, Projet Immo : 128, Projet Marchand : 1 |
 | Fiche projet | files | 33 / 151 (22 %) | documents (fiche_projet) (une fiche Studio de même adresse et de même ville est proposée comme fiche liée, non liée par défaut) | 34 fichiers (34 hébergés par Notion, 0 liens externes) |
 | Honoraires CAPSUL achat | number | 140 / 151 (93 %) | operations.honoraires_achat_factures (vide : null ; 0 : 0 (la différence compte pour les projets supp.)) | somme 1 276 840 €, de 0 € à 21 390 €, 3 à zéro |
 | Montant négocié | number | 128 / 151 (85 %) | operations.prix_achat (prix_affiche moins la valeur absolue de la remise ; remise d'au moins la moitié du prix : vide et anomalie) | somme 1 260 803 €, de 0 € à 47 000 €, 11 à zéro |
@@ -46,7 +46,7 @@ Lecture du 2026-12-09, par l'API officielle (scripts/reprise-notion/lire.ts), pu
 | Attribution | people | 24 / 69 (35 %) | clients.charge_id (vide ou ancien collaborateur : aucun chargé (liste « à attribuer »), le nom reste dans import_notion) | 5 personnes différentes |
 | Budget | number | 69 / 69 (100 %) | clients.budget (propriété nombre : aucun texte à interpréter) | somme 12 659 900 €, de 65 000 € à 600 000 € |
 | Date d'entrée | date | 67 / 69 (97 %) | clients.date_signature_contrat | du 2025-01-15 au 2026-12-08 |
-| E-mail | email | 52 / 69 (75 %) | contacts.email (personne principale) (en minuscules ; invalide : anomalie bloquante) | 7 mail(s) invalide(s) : anomalie bloquante |
+| E-mail | email | 52 / 69 (75 %) | contacts.email (personne principale, ou une adresse par personne) (en minuscules ; plusieurs adresses (espace, « / », « ; », « , » ou « et ») : réparties entre les personnes, par le prénom lu dans l'adresse puis dans l'ordre, à vérifier (décision d'Alvin du 9 décembre 2026, regles.ts) ; invalide : anomalie bloquante) | 7 champ(s) à plusieurs adresses, découpées |
 | État client | status | 69 / 69 (100 %) | clients.statut (Sous offre et Sous projet : libre (déduits des opérations) ; contrôle : une opération en cours ou en standby existe) | Standby : 7, Libre : 10, Sous proposition : 0, Sous offre : 4, Sous projet : 30, OFF : 11, Terminé : 7 |
 | Exploitation | multi_select | 41 / 69 (59 %) | clients.exploitations_recherchees (LLD, LCD, RP ; seulement RP : nature à vérifier) | LLD : 30, LCD : 18, RP : 1 |
 | Fiche de renseignements | files | 27 / 69 (39 %) | documents (confidentiel, sans opération) | 29 fichiers (29 hébergés par Notion, 0 liens externes) |
@@ -67,7 +67,7 @@ Lecture du 2026-12-09, par l'API officielle (scripts/reprise-notion/lire.ts), pu
 | Attribution | people | 83 / 107 (78 %) | clients.charge_id (vide ou ancien collaborateur : aucun chargé (liste « à attribuer »), le nom reste dans import_notion) | 6 personnes différentes |
 | Budget | number | 107 / 107 (100 %) | clients.budget (propriété nombre : aucun texte à interpréter) | somme 24 010 000 €, de 60 000 € à 1 000 000 € |
 | Date d'entrée | date | 92 / 107 (86 %) | clients.date_signature_contrat | du 2022-06-01 au 2025-02-09 |
-| E-mail | email | 73 / 107 (68 %) | contacts.email (personne principale) (en minuscules ; invalide : anomalie bloquante) | 7 mail(s) invalide(s) : anomalie bloquante |
+| E-mail | email | 73 / 107 (68 %) | contacts.email (personne principale, ou une adresse par personne) (en minuscules ; plusieurs adresses (espace, « / », « ; », « , » ou « et ») : réparties entre les personnes, par le prénom lu dans l'adresse puis dans l'ordre, à vérifier (décision d'Alvin du 9 décembre 2026, regles.ts) ; invalide : anomalie bloquante) | 7 champ(s) à plusieurs adresses, découpées |
 | État client | status | 107 / 107 (100 %) | écartée : remplacé par une règle : Terminé si toutes les opérations du client sont terminées, sinon Libre | Standby : 14, Libre : 12, Sous proposition : 3, Sous offre : 0, Sous projet : 39, Terminé : 39 |
 | Informations | rich_text | 41 / 107 (38 %) | clients.notes | jusqu'à 270 caractères |
 | Nom | formula | 105 / 107 (98 %) | écartée : formule tirée de « Prénom et nom » |  |
@@ -97,8 +97,8 @@ Lecture du 2026-12-09, par l'API officielle (scripts/reprise-notion/lire.ts), pu
 |---|---|---|---|---|
 | Assurance prêt | status | 87 / 87 (100 %) | clients.import_notion.campagne_partenaires_2025.assurance_emprunteur | Pas commencé : 9, Contacté par msg : 19, A répondu : 2, Contacté par mail : 26, Hors jeu : 28, Terminé : 3 |
 | Date d'entrée | date | 48 / 87 (55 %) | écartée : copie, Clients Recherche fait foi | du 2023-02-13 au 2025-02-09 |
-| E-mail | email | 85 / 87 (98 %) | rapprochement du client (mail identique) | 6 mail(s) invalide(s) : anomalie bloquante |
-| État | status | 87 / 87 (100 %) | à trancher : statut général de la campagne, non prévu par la spécification : à garder avec les deux autres ou écarter, à trancher | Pas commencé : 62, Contacté par email : 24, Pas intéressé : 0, A répondu : 1 |
+| E-mail | email | 85 / 87 (98 %) | rapprochement du client (mail identique) (plusieurs adresses : chacune sert au rapprochement (regles.ts)) | 5 champ(s) à plusieurs adresses, découpées ; 1 mail(s) invalide(s) : anomalie bloquante |
+| État | status | 87 / 87 (100 %) | clients.import_notion.campagne_partenaires_2025.statut (statut général de la campagne, gardé avec les deux autres (décision d'Alvin du 9 décembre 2026)) | Pas commencé : 62, Contacté par email : 24, Pas intéressé : 0, A répondu : 1 |
 | État client | status | 87 / 87 (100 %) | écartée : copie de l'état client, Clients Recherche fait foi | Standby : 0, Libre : 0, Sous proposition : 0, Sous offre : 0, Sous projet : 18, Terminé : 69 |
 | Fiscalité | status | 87 / 87 (100 %) | clients.import_notion.campagne_partenaires_2025.expert_comptable | Pas commencé : 47, Contacté par msg : 21, Contacté par mail : 1, Hors-jeu : 8, Terminé : 10 |
 | Nom | formula | 86 / 87 (99 %) | écartée : formule tirée de « Prénom et nom » |  |

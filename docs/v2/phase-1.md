@@ -1483,20 +1483,22 @@ Sources : [tarifs Supabase](https://supabase.com/pricing), [facturation des bran
   - Honoraires Capsul sur l'achat → `honoraires_achat_factures` (vide → null, 0 → 0 : la différence compte pour les projets supp.).
 - Type → `type_bien` (Lot de deux appartements → `lot`, Local → `local`).
 - **Ville** → `ville_id` par nom normalisé et par les variantes de `villesDiagnostic.ts`. Albi → `ville_autre`, sans l'ajouter au catalogue, qui alimente le wizard, la page Ville et le diagnostic. Autre → à compléter depuis l'adresse (à vérifier).
-- **Étiquettes** : Projet Marchand → `marchand`, sinon `locatif` ; Projet supp. → `projet_supp`. Un client dont l'exploitation est seulement RP déclenche « nature à vérifier ». Un projet supp. sur la première opération d'un client est signalé.
+- **Étiquettes** : Projet Marchand → `marchand`, sinon `locatif` : « Projet Immo » est le clé en main type Capsul (décision d'Alvin, 9 décembre 2026) ; Projet supp. → `projet_supp`. Un client dont l'exploitation est seulement RP déclenche « nature à vérifier ». Un projet supp. sur la première opération d'un client est signalé.
 - **Pièces et fiche** : Devis validés → documents `devis` ; Fiche projet → documents `fiche_projet`. Une fiche Studio de même adresse et de même ville est proposée comme fiche liée, non liée par défaut. Si la décision est de la lier, le script rattache d'abord la fiche au client de l'opération, dans la même transaction.
 - Résumé : on contrôle qu'il est vide ; sinon il va dans `import_notion`.
 - Un événement `import_notion` par opération, daté de sa création dans Notion, avec sa clé de reprise.
 
 ### « Clients Recherche Capsul » (68) → clients, contacts, client_villes, documents
 - **Prénom et nom** → `clients.nom` tel quel, puis découpage en personnes sur « et », « / », « & », « , » et « + » (« Steve/Damien/Nathaniel » = 3 personnes).
-  - La première personne reçoit le mail et le téléphone, et devient principale.
+  - La première personne reçoit le téléphone et devient principale. Elle reçoit aussi le mail quand le champ n'en contient qu'un.
   - Un morceau qui ne se découpe pas donne une seule personne (à vérifier).
   - Une société détectée (SCI, SARL, SAS) → `type_client = 'societe'` (à vérifier).
 - **État client** : Libre, Sous proposition, Standby, OFF et Terminé → codes correspondants. Sous offre et Sous projet → `libre`, puisque l'affichage les déduit des opérations. Un contrôle vérifie qu'une opération en cours ou en standby existe bien, sinon le cas est listé.
 - **Attribution** → `charge_id`. Vide ou ancien collaborateur → aucun chargé (liste « à attribuer »), le nom restant dans `import_notion`.
 - Date d'entrée → `date_signature_contrat` ; Budget → `budget` (« 150k », « 150 000 € » ; illisible → en tête des notes, à vérifier).
 - **E-mail** → minuscules (invalide : anomalie bloquante) ; Téléphone → E.164 (impossible à normaliser : dans les notes, à vérifier).
+  - **Plusieurs adresses dans le champ** (décision d'Alvin, 9 décembre 2026 ; 19 champs à la lecture du même jour, dont 5 dans la campagne partenaires) : séparées par une espace, « / », « ; », « , » ou « et », un tiret isolé étant ignoré. Un mot qui n'est pas une adresse rend le champ invalide, car ce peut être une adresse coupée par une espace.
+  - Chaque adresse va à la personne dont le prénom (le premier mot du nom qui n'appartient qu'à elle) se lit avant le @. Les adresses restantes vont dans l'ordre aux personnes restantes ; une adresse en trop passe dans les notes. Chaque champ découpé est à vérifier. Règles : `scripts/reprise-notion/regles.ts`.
 - Exploitation (LLD, LCD, RP) → `exploitations_recherchees`. Villes → `client_villes` ; « Peu importe » → `ville_indifferente` ; hors catalogue → `villes_hors_catalogue`.
 - Informations → `notes`. Fiche de renseignements → document confidentiel, sans opération.
 - `origine` → `inconnue`, à compléter la semaine de la bascule. La relation vers l'ancienne base et l'espace client sont écartés.
@@ -1509,7 +1511,7 @@ Sources : [tarifs Supabase](https://supabase.com/pricing), [facturation des bran
   - Présent dans les deux bases : « Clients Recherche » fait foi, l'ancienne base complète les champs vides, et un mail différent passe en note.
   - Les clients sans opération ne sont pas repris par défaut (section 13). Ils sont listés, avec leur motif.
 - **Clients signés entre février et septembre 2025**, absents des deux bases clients : créés depuis le texte de l'opération, avec `a_completer` et le texte d'origine dans `import_notion`. Le rapport les liste avec leur opération d'origine. La puce « À compléter » de l'écran Clients et le résumé admin les gardent visibles après la bascule.
-- **Campagne partenaires d'octobre 2025** (environ 87 lignes) : pas de table en Phase 1. Les statuts sont rangés sur le client rapproché, dans `import_notion.campagne_partenaires_2025` (clés `assurance_emprunteur` et `expert_comptable`), et la base est archivée en CSV pour la Phase 3.
+- **Campagne partenaires d'octobre 2025** (environ 87 lignes) : pas de table en Phase 1. Les statuts sont rangés sur le client rapproché, dans `import_notion.campagne_partenaires_2025` (clés `assurance_emprunteur`, `expert_comptable` et `statut`, ce dernier pour le statut général « État », gardé par décision d'Alvin du 9 décembre 2026), et la base est archivée en CSV pour la Phase 3. Un champ mail à plusieurs adresses est rapproché par chacune.
 - **« Interactions client » (5)** : événements `import_notion` datés, avec leur texte, sur le client rapproché.
 - **Écartés** : l'ancienne base « Projets » de 2024, l'espace client, le modèle de checklist (il devient l'amorçage des modèles de tâches).
 
@@ -1542,7 +1544,7 @@ Pour chaque base, le rapport liste toutes ses colonnes, avec leur destination ou
   - toute opération qui a une fiche liée pointe vers une fiche du même client ;
   - fichiers des pages reprises = fichiers importés (nombre, taille, sha256), chacun présent dans `storage.objects`. Les fichiers des pages écartées sont listés à part ;
   - zéro tâche, zéro notification, zéro mail, et aucun autre événement que `import_notion`, créés par l'import.
-- **À vérifier, non bloquants** : cas « à vérifier » de la table Étape × État, dates incohérentes (acte avant compromis), villes Autre, noms non découpés, personnes sans mail, nature à vérifier, même mail sur deux clients, statut Sous projet sans opération active, défauts appliqués faute de décision.
+- **À vérifier, non bloquants** : cas « à vérifier » de la table Étape × État, dates incohérentes (acte avant compromis), villes Autre, noms non découpés, personnes sans mail, mails répartis entre plusieurs personnes, nature à vérifier, même mail sur deux clients, statut Sous projet sans opération active, défauts appliqués faute de décision.
 
 **Recette métier (Lucas).** Lucas compare côte à côte 10 opérations en cours, 5 terminées et 5 clients. Il retrouve le tableau des terminées par année, par ville et par chargé. Il relit la liste des défauts appliqués et des clients « à compléter ».
 

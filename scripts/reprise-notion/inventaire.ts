@@ -11,12 +11,12 @@
 // nombre) ; seules les options des sélections (villes, étapes, types...) sont citées.
 import { existsSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { EMAIL_VALIDE } from '../../lib/supabase/clients'
 import { telephoneE164 } from '../../lib/utils/telephone'
 import { BASES, COLONNES, type CodeBase, type Colonne } from './bases'
 import { derniereLecture, lireJson, lireJsonl, RACINE } from './commun'
 import type { ObjetNotion } from './notion'
 import { comparerSchema, texte, type PageLue } from './pages'
+import { adressesDuChamp } from './regles'
 
 type Valeur = Record<string, unknown> & { type: string }
 
@@ -33,6 +33,8 @@ export interface Statistique {
   fichiers?: { total: number; heberges: number; externes: number }
   longueurMax?: number
   emailsInvalides?: number
+  /** Champs mail à plusieurs adresses, découpées (section 10, décision du 9 décembre 2026). */
+  emailsMultiples?: number
   telephonesNonNormalisables?: number
   relations?: number
 }
@@ -70,6 +72,7 @@ export function statistique(colonne: string, type: string, pages: PageLue[], sch
   const fichiers = { total: 0, heberges: 0, externes: 0 }
   let longueurMax = 0
   let emailsInvalides = 0
+  let emailsMultiples = 0
   let telephones = 0
   let relations = 0
 
@@ -124,8 +127,12 @@ export function statistique(colonne: string, type: string, pages: PageLue[], sch
         break
       }
       case 'email': {
-        const e = typeof v.email === 'string' ? v.email.trim().toLowerCase() : ''
-        if (e) { remplie = true; if (!EMAIL_VALIDE.test(e)) emailsInvalides++ }
+        const { adresses, invalides } = adressesDuChamp(typeof v.email === 'string' ? v.email : '')
+        if (adresses.length || invalides.length) {
+          remplie = true
+          if (invalides.length) emailsInvalides++
+          else if (adresses.length > 1) emailsMultiples++
+        }
         break
       }
       case 'phone_number': {
@@ -168,7 +175,7 @@ export function statistique(colonne: string, type: string, pages: PageLue[], sch
   }
   if (fichiers.total) stat.fichiers = fichiers
   if (longueurMax) stat.longueurMax = longueurMax
-  if (type === 'email') stat.emailsInvalides = emailsInvalides
+  if (type === 'email') { stat.emailsInvalides = emailsInvalides; stat.emailsMultiples = emailsMultiples }
   if (type === 'phone_number') stat.telephonesNonNormalisables = telephones
   if (relations) stat.relations = relations
   return stat
@@ -215,6 +222,7 @@ function details(s: Statistique, prive: boolean): string {
   if (s.dates) morceaux.push(`du ${s.dates.min} au ${s.dates.max}${s.dates.avecHeure ? `, ${s.dates.avecHeure} avec heure` : ''}${s.dates.plages ? `, ${s.dates.plages} plages` : ''}`)
   if (s.fichiers) morceaux.push(`${s.fichiers.total} fichiers (${s.fichiers.heberges} hébergés par Notion, ${s.fichiers.externes} liens externes)`)
   if (s.longueurMax) morceaux.push(`jusqu'à ${s.longueurMax} caractères`)
+  if (s.emailsMultiples) morceaux.push(`${s.emailsMultiples} champ(s) à plusieurs adresses, découpées`)
   if (s.emailsInvalides) morceaux.push(`${s.emailsInvalides} mail(s) invalide(s) : anomalie bloquante`)
   if (s.telephonesNonNormalisables) morceaux.push(`${s.telephonesNonNormalisables} téléphone(s) impossible(s) à normaliser : dans les notes`)
   if (s.relations) morceaux.push(`${s.relations} liens`)

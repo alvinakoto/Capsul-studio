@@ -6,7 +6,8 @@
 //   1. Client de l'API : en-têtes, pagination, nouvel essai sur 429 et 503, erreur nommée, propriété paginée.
 //   2. Page : propriétés relues si tronquées, fichiers listés sans lien signé, texte des blocs et sous-pages,
 //      empreinte stable quand seuls les liens signés ou les avatars changent.
-//   3. Schéma comparé à l'inventaire attendu ; statistiques et versions de l'inventaire.
+//   3. Schéma comparé à l'inventaire attendu ; statistiques et versions de l'inventaire ; règles partagées
+//      (personnes d'un nom, adresses d'un champ mail, répartition des adresses entre les personnes).
 //   4. Enregistrement (si REPRISE_PG_TEST) : nouvelles, inchangées, modifiées, absentes, anomalies, transaction.
 import postgres from 'postgres'
 import { COLONNES } from '../scripts/reprise-notion/bases'
@@ -14,6 +15,7 @@ import { enregistrerLecture } from '../scripts/reprise-notion/base-postgres'
 import { inventorier, enMarkdown, statistique } from '../scripts/reprise-notion/inventaire'
 import { clientNotion, ErreurNotion, VERSION_NOTION, type ClientNotion, type ObjetNotion } from '../scripts/reprise-notion/notion'
 import { comparerSchema, lirePage, type PageLue } from '../scripts/reprise-notion/pages'
+import { adressesDuChamp, personnesDuNom, repartirAdresses } from '../scripts/reprise-notion/regles'
 
 let echecs = 0
 let verifications = 0
@@ -221,6 +223,9 @@ function testsInventaire() {
   verifier('Montants : somme, bornes et zéros', statistique('Budget', 'number', pages).nombre, { somme: 150000, min: 0, max: 150000, zeros: 1 })
   verifier('Dates : plage, heures et périodes', statistique('Date d\'entrée', 'date', pages).dates, { min: '2025-02-03', max: '2025-09-10', avecHeure: 1, plages: 1 })
   verifier('Mails invalides comptés', statistique('E-mail', 'email', pages).emailsInvalides, 1)
+  const mails = [page({ 'E-mail': { type: 'email', email: 'a@x.fr b@y.fr' } }, 4), page({ 'E-mail': { type: 'email', email: 'mme a@x.fr' } }, 5), page({ 'E-mail': { type: 'email', email: 'a@x.fr - b@y.fr' } }, 6)]
+  const statMails = statistique('E-mail', 'email', mails)
+  verifier('Mails à plusieurs adresses comptés à part, mot isolé invalide', [statMails.emailsMultiples, statMails.emailsInvalides, statMails.remplies], [2, 1, 3])
   verifier('Téléphones impossibles à normaliser comptés', statistique('Téléphone', 'phone_number', pages).telephonesNonNormalisables, 1)
 
   const inventaire = inventorier(pages, { clients_recherche: schemaClients })
@@ -229,6 +234,33 @@ function testsInventaire() {
   verifier('Version versionnable : aucun nom de personne Notion', [publique.includes('Eloïse TEST'), publique.includes('Ancien COLLABORATEUR'), publique.includes('2 personnes différentes')], [false, false, true])
   verifier('Version locale : personnes nommées', privee.includes('Eloïse TEST : 1'), true)
   verifier('Destination et écart de chaque colonne', [publique.includes('clients.statut'), publique.includes('écartée : relation vers l\'ancienne base')], [true, true])
+}
+
+// ─── Règles de reprise ──────────────────────────────────────────────────────────────────────────────────────
+
+function testsRegles() {
+  verifier('Personnes : découpage sur « et », « / », « & », « , » et « + »', [personnesDuNom('Steve/Damien/Nathaniel'), personnesDuNom('Hugo ET Katelyne'), personnesDuNom('Jean-Etienne Martin'), personnesDuNom('A & B + C, D')],
+    [['Steve', 'Damien', 'Nathaniel'], ['Hugo', 'Katelyne'], ['Jean-Etienne Martin'], ['A', 'B', 'C', 'D']])
+  verifier('Mails : séparateurs, tiret isolé ignoré, doublon retiré', [adressesDuChamp('A@x.fr b@y.fr'), adressesDuChamp('a@x.fr / b@y.fr'), adressesDuChamp('a@x.fr - b-c@y.fr'), adressesDuChamp('a@x.fr, a@x.fr ; c@z.fr et d@w.fr')], [
+    { adresses: ['a@x.fr', 'b@y.fr'], invalides: [] }, { adresses: ['a@x.fr', 'b@y.fr'], invalides: [] },
+    { adresses: ['a@x.fr', 'b-c@y.fr'], invalides: [] }, { adresses: ['a@x.fr', 'c@z.fr', 'd@w.fr'], invalides: [] },
+  ])
+  verifier('Mails : « et » dans une adresse gardé, mot isolé invalide, champ vide', [adressesDuChamp('pierre.et.marie@x.fr'), adressesDuChamp('mme a@x.fr'), adressesDuChamp(null)],
+    [{ adresses: ['pierre.et.marie@x.fr'], invalides: [] }, { adresses: ['a@x.fr'], invalides: ['mme'] }, { adresses: [], invalides: [] }])
+  verifier('Répartition : par le prénom, ordre corrigé', repartirAdresses(['Hugo', 'Katelyne'], ['katelyne.b@x.fr', 'hugo@y.fr']),
+    { parPersonne: ['hugo@y.fr', 'katelyne.b@x.fr'], enTrop: [], parPrenom: 2 })
+  verifier('Répartition : prénom après un nom de famille commun', repartirAdresses(['Dupont Jean', 'Dupont Marie'], ['marie.dupont@x.fr', 'jean.dupont@y.fr']),
+    { parPersonne: ['jean.dupont@y.fr', 'marie.dupont@x.fr'], enTrop: [], parPrenom: 2 })
+  verifier('Répartition : un prénom reconnu, l\'autre adresse par élimination', repartirAdresses(['Jean', 'Marie Dupont'], ['dupont.marie@x.fr', 'jd@y.fr']),
+    { parPersonne: ['jd@y.fr', 'dupont.marie@x.fr'], enTrop: [], parPrenom: 1 })
+  verifier('Répartition : plus de personnes que d\'adresses', repartirAdresses(['Jean', 'Marie', 'Paul'], ['paul@x.fr', 'contact@y.fr']),
+    { parPersonne: ['contact@y.fr', null, 'paul@x.fr'], enTrop: [], parPrenom: 1 })
+  verifier('Répartition : adresse en trop, pour les notes', repartirAdresses(['Jean'], ['a@x.fr', 'b@y.fr']),
+    { parPersonne: ['a@x.fr'], enTrop: ['b@y.fr'], parPrenom: 0 })
+  verifier('Répartition : prénom lu dans deux adresses, ignoré', repartirAdresses(['Jean', 'Marie'], ['jean@x.fr', 'jean.m@y.fr']),
+    { parPersonne: ['jean@x.fr', 'jean.m@y.fr'], enTrop: [], parPrenom: 0 })
+  verifier('Répartition : une seule adresse va à la personne principale', repartirAdresses(['Jean', 'Marie'], ['marie@x.fr']),
+    { parPersonne: ['marie@x.fr', null], enTrop: [], parPrenom: 0 })
 }
 
 // ─── Enregistrement dans le banc ────────────────────────────────────────────────────────────────────────────
@@ -281,6 +313,7 @@ async function principal() {
   await testsClient()
   await testsPages()
   testsInventaire()
+  testsRegles()
   const url = process.env.REPRISE_PG_TEST
   if (url) await testsBase(url)
   else console.log('REPRISE_PG_TEST absente : enregistrement en base non essayé (voir l\'en-tête).')
