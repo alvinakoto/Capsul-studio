@@ -97,7 +97,7 @@ Lecture du 2026-12-09, par l'API officielle (scripts/reprise-notion/lire.ts), pu
 |---|---|---|---|---|
 | Assurance prêt | status | 87 / 87 (100 %) | clients.import_notion.campagne_partenaires_2025.assurance_emprunteur | Pas commencé : 9, Contacté par msg : 19, A répondu : 2, Contacté par mail : 26, Hors jeu : 28, Terminé : 3 |
 | Date d'entrée | date | 48 / 87 (55 %) | écartée : copie, Clients Recherche fait foi | du 2023-02-13 au 2025-02-09 |
-| E-mail | email | 85 / 87 (98 %) | rapprochement du client (mail identique) (plusieurs adresses : chacune sert au rapprochement (regles.ts)) | 5 champ(s) à plusieurs adresses, découpées ; 1 mail(s) invalide(s) : anomalie bloquante |
+| E-mail | email | 85 / 87 (98 %) | rapprochement du client (mail identique) (plusieurs adresses : chacune sert au rapprochement (regles.ts)) | 5 champ(s) à plusieurs adresses, découpées |
 | État | status | 87 / 87 (100 %) | clients.import_notion.campagne_partenaires_2025.statut (statut général de la campagne, gardé avec les deux autres (décision d'Alvin du 9 décembre 2026)) | Pas commencé : 62, Contacté par email : 24, Pas intéressé : 0, A répondu : 1 |
 | État client | status | 87 / 87 (100 %) | écartée : copie de l'état client, Clients Recherche fait foi | Standby : 0, Libre : 0, Sous proposition : 0, Sous offre : 0, Sous projet : 18, Terminé : 69 |
 | Fiscalité | status | 87 / 87 (100 %) | clients.import_notion.campagne_partenaires_2025.expert_comptable | Pas commencé : 47, Contacté par msg : 21, Contacté par mail : 1, Hors-jeu : 8, Terminé : 10 |
