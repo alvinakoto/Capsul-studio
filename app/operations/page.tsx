@@ -8,7 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import CarteOperation from '@/components/operations/CarteOperation'
 import VueGantt from '@/components/operations/gantt/VueGantt'
 import { PastilleEtape, PastilleStatutOperation } from '@/components/operations/PastilleEtape'
-import { Tableau, useEcranLarge, type Colonne } from '@/components/ui/tableau'
+import { Tableau, useEcran, useEcranLarge, type Colonne } from '@/components/ui/tableau'
 import { booleen, listeDe, parmi, texte, useEtatGarde, type Valider } from '@/lib/hooks/etatGarde'
 import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
 import { dateLongue } from '@/lib/utils/dates'
@@ -80,6 +80,8 @@ function PageOperations() {
   const [vueGardee, setVueGardee] = useEtatGarde<Vue>('capsul.pref.operations-vue', 'colonnes', { valider: validerVue })
   const vue: Vue = vueAdresse ?? vueGardee
   const ecranLarge = useEcranLarge()
+  // ≥ 1 280 px : colonnes par étape (le filtre d'étape, posé sur un écran plus petit, n'y a pas de sens)
+  const ecranColonnes = useEcran('(min-width: 80rem)')
   // API d'historique native (prise en charge par Next, useSearchParams suit) : après un chargement direct de
   // « ?vue=gantt », router.replace remettait l'ancienne adresse (constaté en recette, Next 16.2)
   // Retour aux colonnes : les cartes se rechargent (les dates ont pu changer dans le Gantt)
@@ -173,8 +175,10 @@ function PageOperations() {
   const gantt = vue === 'gantt' && onglet === 'en_cours' && ecranLarge
   // Liste : le tableau, sur les trois onglets (≥ 1 024 px)
   const liste = vue === 'liste' && ecranLarge
-  const visiblesEtape = etape ? visibles.filter((o) => o.etape === etape) : visibles
-  const filtresActifs = miennes || !!ville || !!charge || !!nature || !!statut || !!etape || !!compteur
+  // Filtre d'étape : seulement avec les puces d'étapes (En cours, sous 1 280 px) ; gardé pour y revenir
+  const etapeFiltre = onglet === 'en_cours' && !ecranColonnes ? etape : null
+  const visiblesEtape = etapeFiltre ? visibles.filter((o) => o.etape === etapeFiltre) : visibles
+  const filtresActifs = miennes || !!ville || !!charge || !!nature || !!statut || !!etapeFiltre || !!compteur
   const nbFiltresSecondaires = [ville, charge, nature, statut].filter(Boolean).length
 
   const effacerFiltres = () => {

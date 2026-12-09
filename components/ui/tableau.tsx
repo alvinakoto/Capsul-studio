@@ -111,13 +111,18 @@ export function Tableau<T>({ lignes, colonnes, cle, lien, libelle, triInitial, m
 const ECRAN_LARGE = '(min-width: 64rem)'
 /** Écran d'au moins 1 024 px : seul cas où le tableau (et le Gantt) est proposé, et monté. */
 export function useEcranLarge(): boolean {
+  return useEcran(ECRAN_LARGE)
+}
+
+/** Vrai quand la requête média répond (faux au rendu serveur). */
+export function useEcran(requete: string): boolean {
   return useSyncExternalStore(
     (rappel) => {
-      const m = window.matchMedia(ECRAN_LARGE)
+      const m = window.matchMedia(requete)
       m.addEventListener('change', rappel)
       return () => m.removeEventListener('change', rappel)
     },
-    () => window.matchMedia(ECRAN_LARGE).matches,
+    () => window.matchMedia(requete).matches,
     () => false,
   )
 }
