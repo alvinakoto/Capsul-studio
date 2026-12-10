@@ -18,7 +18,7 @@ import { clientNotion, ErreurNotion, VERSION_NOTION, type ClientNotion, type Obj
 import { comparerSchema, lirePage, type PageLue } from '../scripts/reprise-notion/pages'
 import { adressesDuChamp, cleDeNom, comparerNoms, ecartDeLettres, personnesDuNom, repartirAdresses, similariteTrigrammes } from '../scripts/reprise-notion/regles'
 import { lireDecisions, rapprocher, type PageSource } from '../scripts/reprise-notion/rapprochement'
-import { decisionsARemplir, enMarkdown as rapportRapprochement } from '../scripts/reprise-notion/rapprocher'
+import { bilan, decisionsARemplir, enMarkdown as rapportRapprochement } from '../scripts/reprise-notion/rapprocher'
 
 let echecs = 0
 let verifications = 0
@@ -340,6 +340,9 @@ function testsRapprochement() {
   const csv = decisionsARemplir(r).trim().split('\n')
   verifier('Décisions à remplir : un cas douteux par ligne, puis les doublons, décision vide', [csv.length, csv[1].split(';').slice(0, 4), csv[3].split(';').slice(0, 4)],
     [4, ['suivi_projets', 'op-3', '', 'cr-aurelien'], ['clients_recherche', 'cr-dupont2', '', 'cr-dupont1']])
+  verifier('Décisions à remplir : un doublon déjà réuni par décision n\'y figure plus', [
+    decisionsARemplir(rd).includes('cr-dupont2'), bilan(rd).doublons,
+  ], [false, 0])
 }
 
 // ─── Enregistrement dans le banc ────────────────────────────────────────────────────────────────────────────

@@ -53,7 +53,7 @@ export function bilan(r: Rapprochement) {
     probables: r.douteux.filter((d) => d.candidats.some((c) => c.niveau === 'probable')).length,
     aValider: r.douteux.filter((d) => !d.candidats.some((c) => c.niveau === 'probable') && d.candidats.some((c) => c.niveau === 'a_valider')).length,
     ambigus: r.douteux.filter((d) => d.candidats.every((c) => c.niveau === 'mail' || c.niveau === 'cle')).length,
-    doublons: r.doublons.length,
+    doublons: r.doublons.filter((g) => !g.fusionnes).length,
     ecartees: Object.fromEntries(Object.keys(ECARTEE).map((m) => [m, r.ecartees.filter((e) => e.motif === m).length])) as Record<PageEcartee['motif'], number>,
     bloquantes: r.anomalies.filter((a) => a.gravite === 'bloquante').length,
     bloque: r.controles.some((c) => c.ecart !== 0) || r.anomalies.some((a) => a.gravite === 'bloquante'),
@@ -84,7 +84,7 @@ export function enMarkdown(r: Rapprochement, { prive, lecture, decisions }: { pr
   l.push(`| Opérations rattachées à un client « à compléter » | ${b.operationsACompleter} |`)
   l.push(`| Lignes de la campagne partenaires rattachées | ${b.campagneRattachee} |`)
   l.push(`| Cas douteux, décision attendue (probables / à valider / ambigus) | ${r.douteux.length} (${b.probables} / ${b.aValider} / ${b.ambigus}) |`)
-  l.push(`| Doublons dans une même base | ${b.doublons} |`)
+  l.push(`| Doublons dans une même base, à trancher | ${b.doublons} |`)
   for (const [m, n] of Object.entries(b.ecartees)) if (n) l.push(`| Pages écartées : ${ECARTEE[m as PageEcartee['motif']]} | ${n} |`)
   l.push(`| Anomalies bloquantes | ${b.bloquantes} |`)
   l.push('')
@@ -172,7 +172,7 @@ export function decisionsARemplir(r: Rapprochement): string {
     const portee = d.autres?.length ? ` (vaut pour les ${d.autres.length + 1} opérations de ce nom)` : ''
     lignes.push([d.base, d.page_id, '', cible, '', `${d.nom}${portee} → ${d.candidats.map(candidat).join(' ; ')} ; défaut : ${d.defaut}`].map(champ).join(';'))
   }
-  for (const g of r.doublons) {
+  for (const g of r.doublons.filter((x) => !x.fusionnes)) {
     for (const p of g.pages.slice(1)) {
       lignes.push([g.base, p.page_id, '', g.pages[0].page_id, '', `doublon (${g.motif === 'mail' ? 'même mail' : 'même nom'}) : ${p.nom} = ${g.pages[0].nom} ; défaut : clients distincts`].map(champ).join(';'))
     }
@@ -206,7 +206,7 @@ function principal() {
   if (fichierPublic) writeFileSync(fichierPublic, enMarkdown(r, { prive: false, lecture, decisions: fichierDecisions ? 'decisions.csv' : null }), 'utf8')
 
   console.log(`Clients à créer : ${b.clients} (Clients Recherche ${b.clientsRecherche}, ancienne base ${b.ancienneBase}, à compléter ${b.aCompleter})`)
-  console.log(`Cas douteux : ${r.douteux.length} ; doublons dans une même base : ${b.doublons} ; pages écartées : ${r.ecartees.length} ; anomalies bloquantes : ${b.bloquantes}`)
+  console.log(`Cas douteux : ${r.douteux.length} ; doublons à trancher : ${b.doublons} ; pages écartées : ${r.ecartees.length} ; anomalies bloquantes : ${b.bloquantes}`)
   if (fichierDecisions) console.log(`Décisions : ${r.decisions.appliquees} appliquée(s), ${r.decisions.sansEffet.length} sans effet`)
   for (const c of r.controles) if (c.ecart !== 0) console.log(`Contrôle bloquant : ${NOM_BASE[c.base]}, ${c.pages} pages, ${c.rattachees} rattachées, ${c.ecartees} écartées, écart ${c.ecart}`)
   console.log(`Rapport : ${relative(RACINE, join(dossier, 'rapprochement.md'))}, rapprochement.json et decisions-a-remplir.csv`)
