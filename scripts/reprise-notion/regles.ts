@@ -84,3 +84,114 @@ export function repartirAdresses(personnes: string[], adresses: string[]): Repar
   })
   return { parPersonne, enTrop, parPrenom: parLePrenom.size }
 }
+
+// ─── Rapprochement des noms (section 10, « Rapprochement des clients ») ────────────────────────────────────────
+
+export interface CleDeNom {
+  /** Clé comparable : personnes triées, mots triés dans chaque personne, personnes séparées par « | ». */
+  cle: string
+  /** Mots de chaque personne, triés. */
+  personnes: string[][]
+  /** Initiales seules (« T. »), mises à part : elles ne comptent pas dans la clé. */
+  initiales: string[]
+}
+
+/**
+ * Clé de nom : minuscules, accents et ponctuation retirés, découpage en personnes, initiales seules mises à part,
+ * mots triés dans chaque personne, personnes triées. « Katelyne et Hugo » et « Hugo et Katelyne », « Cyprien Bigo »
+ * et « Bigo Cyprien » ont la même clé. L'apostrophe soude (« D'Almeida » : « dalmeida »), le tiret sépare.
+ */
+export function cleDeNom(nom: string): CleDeNom {
+  const personnes: string[][] = []
+  const initiales: string[] = []
+  for (const personne of personnesDuNom(nom)) {
+    const mots: string[] = []
+    for (const brut of sansAccents(personne).replace(/['’]/g, '').split(/[^a-z0-9.]+/)) {
+      if (!brut) continue
+      if (/^[a-z]\.?$/.test(brut)) { initiales.push(brut[0]); continue }
+      const mot = brut.replace(/\./g, '')
+      if (mot) mots.push(mot)
+    }
+    if (mots.length) personnes.push(mots.sort())
+  }
+  personnes.sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : a.join(' ') > b.join(' ') ? 1 : 0))
+  return { cle: personnes.map((p) => p.join(' ')).join(' | '), personnes, initiales }
+}
+
+/** Similarité de trigrammes, calculée comme pg_trgm (mots complétés de deux espaces devant, un derrière). */
+export function similariteTrigrammes(a: string, b: string): number {
+  const trigrammes = (t: string) => {
+    const s = new Set<string>()
+    for (const mot of sansAccents(t).split(/[^a-z0-9]+/).filter(Boolean)) {
+      const w = `  ${mot} `
+      for (let i = 0; i + 3 <= w.length; i++) s.add(w.slice(i, i + 3))
+    }
+    return s
+  }
+  const x = trigrammes(a)
+  const y = trigrammes(b)
+  if (!x.size || !y.size) return 0
+  let communs = 0
+  for (const t of x) if (y.has(t)) communs++
+  return communs / (x.size + y.size - communs)
+}
+
+/** Nombre de lettres à changer, ajouter ou retirer pour passer d'un mot à l'autre (distance de Levenshtein). */
+export function ecartDeLettres(a: string, b: string): number {
+  let precedente = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const ligne = [i]
+    for (let j = 1; j <= b.length; j++) {
+      ligne[j] = Math.min(precedente[j] + 1, ligne[j - 1] + 1, precedente[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    }
+    precedente = ligne
+  }
+  return precedente[b.length]
+}
+
+export interface Proximite {
+  /** cle : fusion automatique ; probable et a_valider : jamais automatique, décision humaine. */
+  niveau: 'cle' | 'probable' | 'a_valider'
+  motif: 'cle_identique' | 'cle_incluse' | 'groupe_partiel' | 'prenom_proche' | 'trigrammes'
+  /** Similarité de trigrammes, pour le motif « trigrammes ». */
+  score?: number
+}
+
+/** Seuil de similarité de trigrammes du niveau « à valider » (section 10). */
+export const SEUIL_TRIGRAMMES = 0.6
+
+/**
+ * Niveau de rapprochement de deux noms (section 10), ou null s'ils n'ont rien de commun :
+ * - cle : même clé (fusion automatique, comme un mail identique) ;
+ * - probable : tous les mots de l'un se retrouvent dans l'autre (« Édouard / Estelle » dans « Edouard Bergoz /
+ *   Estelle »), ou une personne en commun dans deux groupes différents ;
+ * - a_valider : un seul mot diffère, d'au plus deux lettres (« Aurélien et Amélie » / « Aurélien et Emilie »), ou
+ *   une similarité de trigrammes d'au moins 0,6. Ce peut être une autre personne.
+ */
+export function comparerNoms(a: CleDeNom, b: CleDeNom): Proximite | null {
+  if (!a.cle || !b.cle) return null
+  if (a.cle === b.cle) return { niveau: 'cle', motif: 'cle_identique' }
+  const motsA = new Set(a.personnes.flat())
+  const motsB = new Set(b.personnes.flat())
+  if ([...motsA].every((m) => motsB.has(m)) || [...motsB].every((m) => motsA.has(m))) return { niveau: 'probable', motif: 'cle_incluse' }
+  // Avant « une personne en commun » : « Aurélien et Amélie » / « Aurélien et Emilie » partagent Aurélien, mais la
+  // spécification le classe « à valider » (un prénom à deux lettres près)
+  const restesA = a.personnes.flat()
+  const restesB = b.personnes.flat()
+  for (const m of [...restesA]) {
+    const i = restesB.indexOf(m)
+    if (i >= 0) { restesB.splice(i, 1); restesA.splice(restesA.indexOf(m), 1) }
+  }
+  if (restesA.length === 1 && restesB.length === 1 && Math.min(restesA[0].length, restesB[0].length) >= 3
+    && ecartDeLettres(restesA[0], restesB[0]) <= 2) return { niveau: 'a_valider', motif: 'prenom_proche' }
+  const personnesB = new Set(b.personnes.map((p) => p.join(' ')))
+  if (a.personnes.some((p) => personnesB.has(p.join(' ')))) return { niveau: 'probable', motif: 'groupe_partiel' }
+  const score = similariteTrigrammes(a.cle, b.cle)
+  if (score >= SEUIL_TRIGRAMMES) return { niveau: 'a_valider', motif: 'trigrammes', score: Math.round(score * 100) / 100 }
+  return null
+}
+
+/** Société détectée dans un nom (SCI, SARL, SAS) : type_client « societe », à vérifier (section 10). */
+export function societeDetectee(nom: string): boolean {
+  return /\b(sci|sarl|sas)\b/.test(sansAccents(nom))
+}

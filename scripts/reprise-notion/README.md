@@ -14,6 +14,9 @@ Ils se lancent en local, depuis la racine du dépôt, avec `npx tsx`. Ils ne mod
 | `lire.ts` | Lit les bases, écrit un instantané local, puis l'enregistre dans `reprise.notion_brut` si `DATABASE_URL` est posée. |
 | `base-postgres.ts` | Enregistrement en une transaction, rejouable ; pages disparues et colonnes changées en anomalies. |
 | `inventaire.ts` | Inventaire des colonnes de chaque base, en Markdown et en CSV. |
+| `regles.ts` | Règles partagées par l'inventaire, le rapprochement et l'import : personnes d'un nom, adresses d'un champ mail et leur répartition entre les personnes, clé de nom, niveaux de rapprochement (même nom, probable, à valider), société détectée. Importer, ne jamais recopier. |
+| `rapprochement.ts` | Rapprochement des clients (section 10) : regroupe en dossiers les pages qui désignent un même client, applique les décisions et les choix par défaut, contrôle chaque page. Sans accès à la base. |
+| `rapprocher.ts` | Lance le rapprochement sur une lecture et écrit le rapport, le résultat pour l'import et les décisions à remplir. |
 | `donnees/` | Instantanés des lectures. **Ignoré par git** : noms, mails et téléphones de clients. |
 
 ## Une fois : l'intégration Notion
@@ -53,6 +56,40 @@ Chaque lecture crée `donnees/lectures/<horodatage>/` :
 - `inventaire.md` et `inventaire.csv`, après `inventaire.ts`.
 
 `--public` écrit en plus une version de l'inventaire sans aucune donnée de personne (ni valeur de client, ni nom de personne Notion), qui peut être versionnée.
+
+## Rapprocher les clients (reprise à blanc n°1)
+
+```bash
+npx tsx scripts/reprise-notion/rapprocher.ts                                  # dernière lecture, choix par défaut
+npx tsx scripts/reprise-notion/rapprocher.ts --decisions ~/chemin/decisions.csv
+npx tsx scripts/reprise-notion/rapprocher.ts --public docs/v2/sprint-2/rapprochement.md
+```
+
+Aucune écriture en base. Écrit dans le dossier de la lecture :
+- `rapprochement.md` : bilan, contrôle, cas douteux, doublons, clients « à compléter », pages écartées et clients à créer ;
+- `rapprochement.json` : les dossiers, que suivra l'import ;
+- `decisions-a-remplir.csv` : une ligne par cas douteux et par doublon, décision vide.
+
+`--public` écrit en plus un résumé chiffré, sans aucun nom, qui peut être versionné. Le code de sortie vaut 1 si un contrôle bloque : une page ni rattachée ni écartée (par exemple une opération dont la colonne Client est vide), ou un mail invalide.
+
+**Les règles** (spécification, section 10) :
+- chaque page de Clients Recherche ouvre un dossier ;
+- une fiche de Clients Capsul le rejoint sur un mail ou une clé de nom identique, sinon ouvre le sien, gardé seulement si une opération y mène ;
+- une opération rejoint le dossier de même clé de nom, sinon un client « à compléter » est créé depuis son texte (un par nom), même quand un rapprochement probable ou à valider existe ;
+- une ligne de la campagne partenaires rejoint un dossier gardé sur un mail ou une clé identique ;
+- les interactions client viennent au passage n°2.
+
+**decisions.csv** (rempli par Lucas et Alvin ; il contient des noms de clients, il se range dans SharePoint, jamais dans le dépôt). On part de `decisions-a-remplir.csv` et l'on remplit la colonne `decision` :
+
+| decision | Effet |
+|---|---|
+| `fusionner_avec` | la page rejoint le client de la page `cible` (cas douteux, doublon). Sur une opération, elle vaut pour toutes les opérations du même nom. |
+| `distincts` | refuse une fusion automatique entre la page et la page `cible` (même nom mais autre personne). |
+| `garder` | garde une fiche de l'ancienne base qui n'a aucune opération. |
+| `ignorer` | écarte la page, avec ce motif dans le rapport. |
+| `valeur` | réservée aux montants des opérations (passage n°2). |
+
+Une ligne sans décision garde le défaut. Une décision mal écrite arrête la lecture du fichier.
 
 ## Ce que garantit la lecture
 

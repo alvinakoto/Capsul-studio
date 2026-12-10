@@ -7,7 +7,8 @@
 //   2. Page : propriétés relues si tronquées, fichiers listés sans lien signé, texte des blocs et sous-pages,
 //      empreinte stable quand seuls les liens signés ou les avatars changent.
 //   3. Schéma comparé à l'inventaire attendu ; statistiques et versions de l'inventaire ; règles partagées
-//      (personnes d'un nom, adresses d'un champ mail, répartition des adresses entre les personnes).
+//      (personnes d'un nom, adresses d'un champ mail, répartition des adresses entre les personnes) ;
+//      rapprochement des clients (clé de nom, niveaux, dossiers, décisions, contrôle, rapports).
 //   4. Enregistrement (si REPRISE_PG_TEST) : nouvelles, inchangées, modifiées, absentes, anomalies, transaction.
 import postgres from 'postgres'
 import { COLONNES } from '../scripts/reprise-notion/bases'
@@ -15,7 +16,9 @@ import { enregistrerLecture } from '../scripts/reprise-notion/base-postgres'
 import { inventorier, enMarkdown, statistique } from '../scripts/reprise-notion/inventaire'
 import { clientNotion, ErreurNotion, VERSION_NOTION, type ClientNotion, type ObjetNotion } from '../scripts/reprise-notion/notion'
 import { comparerSchema, lirePage, type PageLue } from '../scripts/reprise-notion/pages'
-import { adressesDuChamp, personnesDuNom, repartirAdresses } from '../scripts/reprise-notion/regles'
+import { adressesDuChamp, cleDeNom, comparerNoms, ecartDeLettres, personnesDuNom, repartirAdresses, similariteTrigrammes } from '../scripts/reprise-notion/regles'
+import { lireDecisions, rapprocher, type PageSource } from '../scripts/reprise-notion/rapprochement'
+import { decisionsARemplir, enMarkdown as rapportRapprochement } from '../scripts/reprise-notion/rapprocher'
 
 let echecs = 0
 let verifications = 0
@@ -263,6 +266,82 @@ function testsRegles() {
     { parPersonne: ['marie@x.fr', null], enTrop: [], parPrenom: 0 })
 }
 
+// ─── Rapprochement des clients (reprise à blanc n°1) ───────────────────────────────────────────────────────
+
+function testsRapprochement() {
+  verifier('Clé de nom : ordre des personnes et des mots, accents, casse, initiales et tiret', [
+    cleDeNom('Katelyne et Hugo').cle === cleDeNom('Hugo et Katelyne').cle, cleDeNom('Cyprien Bigo').cle === cleDeNom('Bigo Cyprien').cle,
+    cleDeNom('Kévin de Sousa').cle === cleDeNom('Kevin De Sousa').cle, cleDeNom('Henri TIA').cle === cleDeNom('Henri Tia').cle,
+    cleDeNom('Jean-Pierre T. Martin'), cleDeNom("Ana D'Almeida").cle, cleDeNom('').cle,
+  ], [true, true, true, true, { cle: 'jean martin pierre', personnes: [['jean', 'martin', 'pierre']], initiales: ['t'] }, 'ana dalmeida', ''])
+  verifier('Similarité de trigrammes comme pg_trgm, écart de lettres', [similariteTrigrammes('chat', 'chat'), similariteTrigrammes('abc', 'xyz'), Math.round(similariteTrigrammes('martin', 'martine') * 100) / 100, ecartDeLettres('amelie', 'emilie'), ecartDeLettres('', 'abc')],
+    [1, 0, 0.67, 2, 3])
+  const n = (a: string, b: string) => comparerNoms(cleDeNom(a), cleDeNom(b))
+  verifier('Niveaux de rapprochement (section 10)', [
+    n('Katelyne et Hugo', 'Hugo et Katelyne')?.niveau, n('Édouard / Estelle', 'Edouard Bergoz / Estelle'), n('Paul Roux / Léa Martin', 'Léa Martin et Marc Petit'),
+    n('Aurélien et Amélie', 'Aurélien et Emilie'), n('Jean Dupont', 'Marie Curie'), n('', 'Jean'),
+  ], ['cle', { niveau: 'probable', motif: 'cle_incluse' }, { niveau: 'probable', motif: 'groupe_partiel' }, { niveau: 'a_valider', motif: 'prenom_proche' }, null, null])
+
+  const client = (base: PageSource['base'], id: string, nom: string, email: string | null = null): PageSource =>
+    ({ base, page_id: id, proprietes: { 'Prénom et nom': { type: 'title', title: [{ plain_text: nom }] }, 'E-mail': { type: 'email', email } } })
+  const operation = (id: string, nom: string): PageSource => ({ base: 'suivi_projets', page_id: id, proprietes: { 'Client': { type: 'rich_text', rich_text: nom ? [{ plain_text: nom }] : [] } } })
+  const pages: PageSource[] = [
+    client('clients_recherche', 'cr-hugo', 'Hugo et Katelyne', 'h@x.fr'), client('clients_recherche', 'cr-dupont1', 'Jean Dupont'),
+    client('clients_recherche', 'cr-dupont2', 'Dupont Jean'), client('clients_recherche', 'cr-curie', 'Marie Curie', 'm@x.fr'),
+    client('clients_recherche', 'cr-aurelien', 'Aurélien et Emilie'),
+    client('clients_capsul', 'cc-hugo', 'Katelyne et Hugo'), client('clients_capsul', 'cc-curie', 'M. Curie', 'm@x.fr'),
+    client('clients_capsul', 'cc-martin', 'Pierre Martin'), client('clients_capsul', 'cc-durand', 'Paul Durand'),
+    operation('op-1', 'Katelyne et Hugo'), operation('op-2', 'Martin Pierre'), operation('op-3', 'Aurélien et Amélie'),
+    operation('op-4', 'Jean Dupont'), operation('op-5', ''), operation('op-6', 'Nouveau Client'), operation('op-7', 'Client Nouveau'),
+    operation('op-8', 'Amélie et Aurélien'),
+    client('campagne_partenaires_2025', 'ca-hugo', 'Hugo K', 'h@x.fr'), client('campagne_partenaires_2025', 'ca-durand', 'Paul Durand'),
+    client('campagne_partenaires_2025', 'ca-inconnu', 'Personne Inconnue'),
+  ]
+  const r = rapprocher(pages)
+  const dossierDe = (page: string) => r.dossiers.find((d) => d.pages.some((p) => p.page_id === page))?.id ?? null
+  verifier('Rapprochement par défaut : fusions sur un mail ou un nom identique, clients « à compléter » groupés par nom', [
+    dossierDe('cc-hugo'), dossierDe('cc-curie'), dossierDe('op-1'), dossierDe('op-2'), dossierDe('op-3'), dossierDe('op-6') === dossierDe('op-7'),
+    r.dossiers.filter((d) => d.aCompleter).map((d) => d.nom), dossierDe('ca-hugo'),
+  ], ['cr-hugo', 'cr-curie', 'cr-hugo', 'cc-martin', 'operation:op-3', true, ['Aurélien et Amélie', 'Nouveau Client'], 'cr-hugo'])
+  verifier('Ancienne base sans opération écartée, campagne non rattachée avec son motif', r.ecartees.map((e) => [e.page_id, e.motif]),
+    [['cc-durand', 'ancienne_base_sans_operation'], ['ca-durand', 'campagne_client_non_repris'], ['ca-inconnu', 'campagne_non_rapprochee']])
+  verifier('Cas douteux, un par nom : nom identique pour deux clients, prénom à deux lettres près ; doublon de Clients Recherche', [
+    r.douteux.map((d) => [d.page_id, d.candidats.map((c) => `${c.dossier}:${c.niveau}`).join(','), d.autres ?? []]), r.doublons.map((d) => [d.base, d.motif, d.pages.length]),
+    dossierDe('op-8'),
+  ], [[['op-3', 'cr-aurelien:a_valider', ['op-8']], ['op-4', 'cr-dupont1:cle,cr-dupont2:cle', []]], [['clients_recherche', 'cle', 2]], 'operation:op-3'])
+  verifier('Contrôle : opération sans client bloquante, toutes les autres pages comptées', [
+    r.anomalies.map((a) => [a.page_id, a.gravite, a.code]), r.controles.map((c) => [c.base, c.pages, c.rattachees, c.ecartees, c.ecart]),
+  ], [[['op-5', 'bloquante', 'operation_sans_client']], [['clients_recherche', 5, 5, 0, 0], ['clients_capsul', 4, 3, 1, 0], ['suivi_projets', 8, 7, 0, 1], ['campagne_partenaires_2025', 3, 1, 2, 0]]])
+
+  const decisions = lireDecisions(
+    '﻿base;page_id;decision;cible;valeur;commentaire\n'
+    + 'suivi_projets;op-3;fusionner_avec;cr-aurelien;;"prénom mal saisi ; même couple"\n'
+    + 'clients_recherche;cr-dupont2;fusionner_avec;cr-dupont1;;\n'
+    + 'clients_capsul;cc-durand;garder;;;\n'
+    + 'clients_capsul;cc-hugo;distincts;cr-hugo;;\n'
+    + 'suivi_projets;op-6;;;;sans décision : défaut\n'
+    + 'suivi_projets;op-inconnue;ignorer;;;\n')
+  const rd = rapprocher(pages, decisions)
+  const dossierDecide = (page: string) => rd.dossiers.find((d) => d.pages.some((p) => p.page_id === page))?.id ?? null
+  verifier('Décisions : fusion d\'une opération et d\'un doublon, fiche gardée sans opération, fusion automatique refusée', [
+    decisions.length, dossierDecide('op-3'), dossierDecide('op-8'), dossierDecide('cr-dupont2'), rd.doublons[0].fusionnes, dossierDecide('cc-durand'), dossierDecide('cc-hugo'),
+    dossierDecide('ca-durand'), rd.decisions.appliquees, rd.decisions.sansEffet.map((d) => d.page_id),
+  ], [5, 'cr-aurelien', 'cr-aurelien', 'cr-dupont1', true, 'cc-durand', null, 'cc-durand', 4, ['op-inconnue']])
+  let refus = ''
+  try { lireDecisions('base;page_id;decision\nclients_capsul;x;fusioner\n') } catch (e) { refus = (e as Error).message }
+  verifier('Décisions : une décision mal écrite arrête la lecture', refus, 'decisions.csv, ligne 2 : décision « fusioner » inconnue (garder, fusionner_avec, distincts, ignorer, valeur)')
+
+  const publique = rapportRapprochement(r, { prive: false, lecture: '2026-12-10', decisions: null })
+  const privee = rapportRapprochement(r, { prive: true, lecture: '2026-12-10', decisions: null })
+  verifier('Rapport : la version versionnable ne contient aucun nom, la version complète les liste', [
+    ['Hugo', 'Dupont', 'Curie', 'Martin', 'Durand', 'Aurélien', 'Nouveau', 'Inconnue'].some((nom) => publique.includes(nom)), publique.includes('| **Clients à créer** | **8** |'),
+    privee.includes('Aurélien et Amélie'), privee.includes('Contrôle : chaque page rattachée ou écartée'),
+  ], [false, true, true, true])
+  const csv = decisionsARemplir(r).trim().split('\n')
+  verifier('Décisions à remplir : un cas douteux par ligne, puis les doublons, décision vide', [csv.length, csv[1].split(';').slice(0, 4), csv[3].split(';').slice(0, 4)],
+    [4, ['suivi_projets', 'op-3', '', 'cr-aurelien'], ['clients_recherche', 'cr-dupont2', '', 'cr-dupont1']])
+}
+
 // ─── Enregistrement dans le banc ────────────────────────────────────────────────────────────────────────────
 
 async function testsBase(url: string) {
@@ -314,6 +393,7 @@ async function principal() {
   await testsPages()
   testsInventaire()
   testsRegles()
+  testsRapprochement()
   const url = process.env.REPRISE_PG_TEST
   if (url) await testsBase(url)
   else console.log('REPRISE_PG_TEST absente : enregistrement en base non essayé (voir l\'en-tête).')
