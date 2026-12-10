@@ -16,9 +16,16 @@ import { enregistrerLecture } from '../scripts/reprise-notion/base-postgres'
 import { inventorier, enMarkdown, statistique } from '../scripts/reprise-notion/inventaire'
 import { clientNotion, ErreurNotion, VERSION_NOTION, type ClientNotion, type ObjetNotion } from '../scripts/reprise-notion/notion'
 import { comparerSchema, lirePage, type PageLue } from '../scripts/reprise-notion/pages'
-import { adressesDuChamp, cleDeNom, comparerNoms, ecartDeLettres, personnesDuNom, repartirAdresses, similariteTrigrammes } from '../scripts/reprise-notion/regles'
-import { lireDecisions, rapprocher, type PageSource } from '../scripts/reprise-notion/rapprochement'
+import {
+  adressesDuChamp, cleDeNom, comparerNoms, ecartDeLettres, personnesDuNom, premierChargeActif, prenomEtNom, repartirAdresses,
+  similariteTrigrammes, statutClient, statutOperation, villeDuCatalogue, type CompteStudio,
+} from '../scripts/reprise-notion/regles'
+import { lireDecisions, rapprocher, type Decision, type PageSource } from '../scripts/reprise-notion/rapprochement'
 import { bilan, decisionsARemplir, enMarkdown as rapportRapprochement } from '../scripts/reprise-notion/rapprocher'
+import { canonique, sha256 } from '../scripts/reprise-notion/commun'
+import { planifierClients } from '../scripts/reprise-notion/import-clients'
+import { importerClients, rapportImport, retirerImport } from '../scripts/reprise-notion/importer'
+import { lireMembres, resoudreMembres, type Membres } from '../scripts/reprise-notion/membres'
 
 let echecs = 0
 let verifications = 0
@@ -345,6 +352,136 @@ function testsRapprochement() {
   ], [false, 0])
 }
 
+// ─── Import des clients ─────────────────────────────────────────────────────────────────────────────────────
+
+// Personnes Notion et comptes du scénario (identifiants fictifs)
+const NOTION = { florian: 'a0000000-0000-4000-8000-000000000001', lucas: 'a0000000-0000-4000-8000-000000000002', jules: 'a0000000-0000-4000-8000-000000000003', enzo: 'a0000000-0000-4000-8000-000000000004', ancien: 'a0000000-0000-4000-8000-000000000005' }
+const COMPTES = { florian: 'b0000000-0000-4000-8000-000000000001', lucas: 'b0000000-0000-4000-8000-000000000002', jules: 'b0000000-0000-4000-8000-000000000003' }
+const MEMBRES_SCENARIO: Membres = {
+  [NOTION.florian]: { nom: 'Florian', comptes: { banc: 'florian.test@capsul-france.com' } },
+  [NOTION.lucas]: { nom: 'Lucas', comptes: { banc: 'lucas.test@capsul-france.com' } },
+  [NOTION.jules]: { nom: 'Jules', comptes: { banc: 'jules.test@capsul-france.com' } },
+  [NOTION.enzo]: { nom: 'Enzo', comptes: { banc: 'aucun' } },
+  [NOTION.ancien]: { nom: null, ancien: true },
+}
+const COMPTES_SCENARIO: CompteStudio[] = [
+  { id: COMPTES.florian, email: 'florian.test@capsul-france.com', actif: true, fonctions: ['charge'] },
+  { id: COMPTES.lucas, email: 'lucas.test@capsul-france.com', actif: true, fonctions: ['direction', 'charge'] },
+  { id: COMPTES.jules, email: 'jules.test@capsul-france.com', actif: true, fonctions: ['charge'] },
+]
+/** Pages de l'import : identifiants en 1000…NN (CR 0N, CC 1N, opérations 2N, campagne 3N). */
+const PAGE = (n: number) => `10000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
+
+function scenarioImport(modifier: (n: number, p: Record<string, unknown>) => void = () => {}): PageLue[] {
+  const titre = (t: string) => ({ type: 'title', title: [{ plain_text: t }] })
+  const personnes = (...ids: string[]) => ({ type: 'people', people: ids.map((id) => ({ object: 'user', id })) })
+  const statut = (nom: string | null) => ({ type: 'status', status: nom ? { name: nom } : null })
+  const fiche = (nom: string, autres: Record<string, unknown> = {}) => ({
+    'Prénom et nom': titre(nom), 'E-mail': { type: 'email', email: null }, 'Téléphone': { type: 'phone_number', phone_number: null },
+    'Attribution': personnes(), 'Date d\'entrée': { type: 'date', date: null }, 'Budget': { type: 'number', number: 100000 },
+    'Informations': { type: 'rich_text', rich_text: [] }, 'Villes': { type: 'multi_select', multi_select: [] }, ...autres,
+  })
+  const op = (client: string, etat: string, etape: string, ...ids: string[]) => ({
+    'Client': { type: 'rich_text', rich_text: [{ plain_text: client }] }, 'État': statut(etat), 'Etape': statut(etape), 'Personne assignées': personnes(...ids),
+  })
+  const multi = (...noms: string[]) => ({ type: 'multi_select', multi_select: noms.map((name) => ({ name })) })
+  const brut: [number, PageLue['base'], string, Record<string, unknown>][] = [
+    [1, 'clients_recherche', '2025-02-01', fiche('Jean et Marie Dupont', {
+      'E-mail': { type: 'email', email: 'marie.dupont@x.fr jean@x.fr' }, 'Téléphone': { type: 'phone_number', phone_number: '06 12 34 56 78' },
+      'État client': statut('Sous projet'), 'Attribution': personnes(NOTION.florian), 'Date d\'entrée': { type: 'date', date: { start: '2025-03-01' } },
+      'Budget': { type: 'number', number: 150000 }, 'Exploitation': multi('LCD', 'LLD'), 'Villes': multi('Reims', 'Châlons', 'Niort', 'Peu importe'),
+      'Informations': { type: 'rich_text', rich_text: [{ plain_text: 'Cherche un T2' }] },
+    })],
+    [2, 'clients_recherche', '2025-02-02', fiche('SCI Les Tilleuls', { 'E-mail': { type: 'email', email: 'contact@tilleuls.fr' }, 'État client': statut('OFF'), 'Exploitation': multi('RP') })],
+    [3, 'clients_recherche', '2025-02-03', fiche('Paul Martin', { 'Téléphone': { type: 'phone_number', phone_number: '12' }, 'État client': statut('Terminé'), 'Attribution': personnes(NOTION.enzo), 'Exploitation': multi() })],
+    [11, 'clients_capsul', '2024-05-01', fiche('Jean et Marie Dupont', {
+      'E-mail': { type: 'email', email: 'jean.autre@x.fr' }, 'Attribution': personnes(NOTION.ancien), 'Informations': { type: 'rich_text', rich_text: [{ plain_text: 'Ancien texte' }] },
+      'Villes': { type: 'select', select: { name: 'Troyes' } },
+    })],
+    [12, 'clients_capsul', '2024-05-02', fiche('Luc Bernard', { 'Attribution': personnes(NOTION.lucas), 'Villes': { type: 'select', select: { name: 'Troyes' } }, 'Date d\'entrée': { type: 'date', date: { start: '2024-06-01' } } })],
+    [13, 'clients_capsul', '2024-05-03', fiche('Sans Operation')],
+    [21, 'suivi_projets', '2025-04-01', op('Jean et Marie Dupont', 'En ccours', 'Compromis', NOTION.florian)],
+    [22, 'suivi_projets', '2024-07-01', op('Luc Bernard', 'Terminé', 'Terminé', NOTION.lucas)],
+    [23, 'suivi_projets', '2025-01-15', op('Nouveau Client', 'Terminé', 'Terminé', NOTION.lucas, NOTION.jules)],
+    [31, 'campagne_partenaires_2025', '2025-10-01', { 'Prénom et nom': titre('J. Dupont'), 'E-mail': { type: 'email', email: 'jean@x.fr' },
+      'Assurance prêt': statut('Intéressé'), 'Fiscalité': statut('Non'), 'État': statut('Contacté') }],
+  ]
+  return brut.map(([n, base, date, proprietes]) => {
+    modifier(n, proprietes)
+    return {
+      base, page_id: PAGE(n), titre: null, proprietes, fichiers: [], contenu: null, cree_le: `${date}T09:00:00.000Z`,
+      modifie_le: '2026-12-01T00:00:00.000Z', dans_corbeille: false, url: null, empreinte: sha256(canonique(proprietes)),
+    }
+  })
+}
+
+function testsImport() {
+  verifier('Prénom et nom d\'une personne, sans rien inventer', [
+    prenomEtNom('Kevin De Sousa'), prenomEtNom('ULMANN Quentin'), prenomEtNom('Henri TIA'), prenomEtNom('Marie'), prenomEtNom('JEAN DUPONT'), prenomEtNom('  '),
+  ], [{ prenom: 'Kevin', nom: 'De Sousa' }, { prenom: 'Quentin', nom: 'ULMANN' }, { prenom: 'Henri', nom: 'TIA' }, { prenom: 'Marie', nom: null }, { prenom: 'JEAN', nom: 'DUPONT' }, { prenom: null, nom: null }])
+  verifier('Statut d\'une opération (table Étape × État) et d\'un client', [
+    statutOperation('Terminé', 'Compromis'), statutOperation('Archivé', 'Terminé'), statutOperation('En ccours', 'Terminé'), statutOperation(null, 'Standby'), statutOperation('En ccours', 'Travaux'),
+    statutClient('Sous projet'), statutClient('OFF'), statutClient('Sous proposition'), statutClient(null), statutClient('Prospect'),
+  ], ['terminee', 'abandonnee', 'terminee', 'standby', 'en_cours',
+    { statut: 'libre', parLesOperations: true }, { statut: 'off', parLesOperations: false }, { statut: 'sous_proposition', parLesOperations: false }, { statut: 'libre', parLesOperations: false }, null])
+  const catalogue = [{ id: 'v-reims', slug: 'reims', nom: 'Reims' }, { id: 'v-chalons', slug: 'chalons-en-champagne', nom: 'Châlons-en-Champagne' }, { id: 'v-douai', slug: 'douai', nom: 'DOUAI' }]
+  verifier('Ville du catalogue : nom, slug, variantes du diagnostic', [
+    villeDuCatalogue('reims', catalogue)?.id, villeDuCatalogue('Châlons', catalogue)?.id, villeDuCatalogue('Douai', catalogue)?.id, villeDuCatalogue('Niort', catalogue), villeDuCatalogue('', catalogue),
+  ], ['v-reims', 'v-chalons', 'v-douai', null, null])
+  const [florian, lucas, jules] = COMPTES_SCENARIO
+  verifier('Premier chargé actif : ordre de la colonne, direction en dernier pour un référent', [
+    premierChargeActif([null, lucas, jules])?.id, premierChargeActif([lucas, jules], { directionEnDernier: true })?.id, premierChargeActif([lucas], { directionEnDernier: true })?.id,
+    premierChargeActif([{ ...florian, actif: false }, null]), premierChargeActif([{ ...florian, fonctions: ['deco'] }]),
+  ], [COMPTES.lucas, COMPTES.jules, COMPTES.lucas, null, null])
+
+  const { personnes, problemes } = resoudreMembres(MEMBRES_SCENARIO, 'banc', COMPTES_SCENARIO)
+  const autres = resoudreMembres({ ...MEMBRES_SCENARIO, [NOTION.florian]: { nom: 'Florian', comptes: { banc: 'inconnu@capsul-france.com' } } }, 'production', COMPTES_SCENARIO)
+  verifier('membres.json : comptes de la base visée, ancien collaborateur, compte non renseigné ou introuvable', [
+    personnes.get(NOTION.lucas)?.compte?.id, personnes.get(NOTION.enzo)?.compte ?? null, personnes.get(NOTION.ancien)?.ancien, problemes,
+    autres.problemes.map((p) => p.code),
+  ], [COMPTES.lucas, null, true, [], ['compte_non_renseigne', 'compte_non_renseigne', 'compte_non_renseigne', 'compte_non_renseigne']])
+  let refus = ''
+  try { lireMembres('{"pas-un-identifiant": {"nom": "X", "comptes": {}}}') } catch (e) { refus = (e as Error).message }
+  verifier('membres.json : un identifiant mal écrit arrête la lecture', refus.startsWith('membres.json : « pas-un-identifiant »'), true)
+
+  const pages = scenarioImport()
+  const r = rapprocher(pages)
+  const villes = [{ id: 'v-reims', slug: 'reims', nom: 'Reims' }, { id: 'v-chalons', slug: 'chalons-en-champagne', nom: 'Châlons-en-Champagne' }, { id: 'v-troyes', slug: 'troyes', nom: 'Troyes' }]
+  const plan = planifierClients(r, pages, personnes, villes, { chargeDesClientsACompleter: 'operation_recente' })
+  const de = (n: number) => plan.clients.find((c) => c.pages.some((p) => p.page_id === PAGE(n)))!
+  const dupont = de(1)
+  verifier('Plan : un client par dossier, pages reliées, ancienne base sans opération écartée', [
+    plan.clients.length, dupont.pages.map((p) => [p.page_id.slice(-2), p.role]), plan.clients.some((c) => c.pages.some((p) => p.page_id === PAGE(13))),
+  ], [5, [['01', 'principale'], ['11', 'complement'], ['21', 'operation'], ['31', 'campagne']], false])
+  verifier('Plan : personnes, mails répartis par le prénom, téléphone à la principale, adresse de l\'ancienne base en note', [
+    dupont.contacts, dupont.client.notes,
+  ], [[{ prenom: 'Jean', nom: null, email: 'jean@x.fr', telephone: '+33612345678', est_principal: true }, { prenom: 'Marie', nom: 'Dupont', email: 'marie.dupont@x.fr', telephone: null, est_principal: false }],
+    'Cherche un T2\n\nNotion (ancienne base Clients Capsul) : Ancien texte\n\nAutre adresse dans Notion (ancienne base Clients Capsul) : jean.autre@x.fr'])
+  verifier('Plan : statut, chargé, date, budget, exploitations, villes et campagne de Clients Recherche', [
+    dupont.client.statut, dupont.client.charge_id, dupont.client.date_signature_contrat, dupont.client.budget, dupont.client.exploitations_recherchees,
+    dupont.villes, dupont.client.villes_hors_catalogue, dupont.client.ville_indifferente, dupont.client.notion_id, dupont.client.created_at,
+    dupont.client.import_notion.campagne_partenaires_2025, dupont.client.origine, dupont.client.a_completer,
+  ], ['libre', COMPTES.florian, '2025-03-01', 150000, ['lld', 'lcd'], ['v-chalons', 'v-reims'], ['Niort'], true, PAGE(1), '2025-02-01T09:00:00.000Z',
+    { assurance_emprunteur: 'Intéressé', expert_comptable: 'Non', statut: 'Contacté' }, 'inconnue', false])
+  verifier('Plan : société, Enzo et ancien collaborateur sans chargé, téléphone illisible en note', [
+    [de(2).client.type_client, de(2).contacts, de(2).client.statut, de(2).sansCharge],
+    [de(3).client.statut, de(3).sansCharge, de(3).client.notes],
+  ], [['societe', [{ prenom: null, nom: 'SCI Les Tilleuls', email: 'contact@tilleuls.fr', telephone: null, est_principal: true }], 'off', 'attribution_vide'],
+    ['termine', 'pas_de_charge_actif', 'Téléphone non reconnu dans Notion : 12']])
+  verifier('Plan : ancienne base (statut par les opérations) et client « à compléter » (chargé de son opération, direction en dernier)', [
+    [de(12).client.statut, de(12).client.charge_id, de(12).villes, de(12).client.date_signature_contrat],
+    [de(23).client.a_completer, de(23).client.statut, de(23).client.charge_id, de(23).client.notion_id, de(23).client.date_signature_contrat, de(23).contacts.length, de(23).principale.page_id === PAGE(23)],
+  ], [['termine', COMPTES.lucas, ['v-troyes'], '2024-06-01'], [true, 'termine', COMPTES.jules, null, null, 1, true]])
+  const sansCharge = planifierClients(r, pages, personnes, villes, { chargeDesClientsACompleter: 'aucun' })
+  verifier('Plan : option « aucun » pour les clients à compléter', [sansCharge.clients.find((c) => c.client.a_completer)?.sansCharge], ['client_a_completer'])
+  verifier('Plan : anomalies à vérifier et pour information', plan.anomalies.map((a) => `${a.gravite}:${a.code}`).sort(), [
+    'a_verifier:exploitation_rp_seule', 'a_verifier:mail_different', 'a_verifier:mails_repartis', 'a_verifier:nom_de_famille_absent',
+    'a_verifier:societe_detectee', 'a_verifier:telephone_illisible', 'info:ville_hors_catalogue',
+  ])
+  const inconnue = planifierClients(r, pages, new Map([...personnes].filter(([id]) => id !== NOTION.florian)), villes, { chargeDesClientsACompleter: 'aucun' })
+  verifier('Plan : une personne Notion absente de membres.json est bloquante', inconnue.anomalies.filter((a) => a.gravite === 'bloquante').map((a) => a.code), ['personne_notion_inconnue'])
+}
+
 // ─── Enregistrement dans le banc ────────────────────────────────────────────────────────────────────────────
 
 async function testsBase(url: string) {
@@ -391,14 +528,107 @@ async function testsBase(url: string) {
   }
 }
 
+async function testsImportBase(url: string) {
+  const sql = postgres(url, { max: 1, onnotice: () => {} })
+  try {
+    await sql`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
+    await sql`delete from public.activites`
+    await sql`delete from public.client_villes`
+    await sql`delete from public.contacts`
+    await sql`delete from public.clients`
+    // Comptes créés comme par une inscription (on_auth_user_created), puis activés comme depuis le dashboard
+    for (const [nom, id] of Object.entries(COMPTES)) {
+      await sql`insert into auth.users (id, email, raw_user_meta_data, aud, role)
+                values (${id}, ${`${nom}.test@capsul-france.com`}, ${sql.json({ full_name: `${nom} TEST` })}, 'authenticated', 'authenticated')
+                on conflict (id) do nothing`
+    }
+    await sql`update public.users set actif = true, fonctions = '{charge}' where id = any(${[COMPTES.florian, COMPTES.jules]}::uuid[])`
+    await sql`update public.users set actif = true, fonctions = '{direction,charge}' where id = ${COMPTES.lucas}::uuid`
+    for (const [slug, nom] of [['reims', 'Reims'], ['chalons-en-champagne', 'Châlons-en-Champagne'], ['troyes', 'Troyes']]) {
+      await sql`insert into public.villes (nom, slug) values (${nom}, ${slug}) on conflict (slug) do nothing`
+    }
+    // Un client créé dans Studio, que l'import ne doit jamais toucher
+    await sql`insert into public.clients (nom, origine, date_signature_contrat) values ('Client Studio', 'site', '2026-01-01')`
+
+    const toutes: PageLue['base'][] = ['suivi_projets', 'clients_recherche', 'clients_capsul', 'interactions', 'campagne_partenaires_2025']
+    let pages = scenarioImport()
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-10T10:00:00Z'), ecarts: {} })
+    const importer = (appliquer: boolean, p = pages, decisions: Decision[] = []) => importerClients(url, {
+      pages: p, rapprochement: rapprocher(p, decisions), membres: MEMBRES_SCENARIO, cible: 'banc', options: { chargeDesClientsACompleter: 'operation_recente' }, appliquer,
+    })
+    const compter = async () => (await sql<{ clients: number; contacts: number; villes: number; corresp: number; activites: number; anomalies: number }[]>`
+      select (select count(*) from public.clients)::int as clients, (select count(*) from public.contacts)::int as contacts,
+             (select count(*) from public.client_villes)::int as villes, (select count(*) from reprise.correspondances)::int as corresp,
+             (select count(*) from public.activites)::int as activites, (select count(*) from reprise.anomalies)::int as anomalies`)[0]
+    const vide = await compter()
+
+    const simulation = await importer(false)
+    verifier('Import, simulation : tout est prévu, contrôles au vert, rien n\'est écrit', [
+      simulation.applique, simulation.arrete, simulation.clients, simulation.contacts.crees, simulation.controles.every((c) => c.ok), await compter(),
+    ], [false, false, { crees: 5, modifies: 0, inchanges: 0, conflits: 0 }, 6, true, vide])
+
+    const premier = await importer(true)
+    const apres = await compter()
+    verifier('Import : 5 clients, 6 personnes, 3 villes, une correspondance par page et par personne, aucun événement', [
+      premier.applique, premier.clients.crees, premier.contacts.crees, premier.villes.ajoutees, premier.correspondances, apres.clients, apres.contacts, apres.villes,
+      apres.activites - vide.activites, premier.controles.filter((c) => !c.ok),
+    ], [true, 5, 6, 3, 15, 6, 6, 3, 0, []])
+    const dupont = (await sql`select statut, charge_id::text, budget::text, origine, notion_id, created_at, created_by, a_completer,
+                                     import_notion->'campagne_partenaires_2025'->>'statut' as campagne
+                                from public.clients where notion_id = ${PAGE(1)}`)[0]
+    verifier('Import : colonnes d\'un client repris (date de Notion, sans auteur, origine inconnue)', [
+      dupont.statut, dupont.charge_id, dupont.budget, dupont.origine, (dupont.created_at as Date).toISOString(), dupont.created_by, dupont.a_completer, dupont.campagne,
+    ], ['libre', COMPTES.florian, '150000.00', 'inconnue', '2025-02-01T09:00:00.000Z', null, false, 'Contacté'])
+
+    const second = await importer(true)
+    verifier('Import rejoué sur les mêmes données : aucun changement', [second.clients, second.contacts, second.villes, second.correspondances, await compter()],
+      [{ crees: 0, modifies: 0, inchanges: 5, conflits: 0 }, { crees: 0, modifies: 0, inchanges: 6, conflits: 0 }, { ajoutees: 0, retirees: 0 }, 0, apres])
+
+    // Un client modifié dans Studio n'est jamais écrasé ; une page modifiée dans Notion met son client à jour
+    await sql`update public.clients set notes = 'Modifié dans Studio' where notion_id = ${PAGE(2)}`
+    pages = scenarioImport((n, p) => { if (n === 3) (p as Record<string, unknown>)['Budget'] = { type: 'number', number: 200000 } })
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-11T10:00:00Z'), ecarts: {} })
+    const troisieme = await importer(true)
+    const lignes = await sql`select notion_id, notes, budget::text from public.clients where notion_id = any(${[PAGE(2), PAGE(3)]})`
+    verifier('Import : conflit laissé tel quel (à vérifier), page modifiée dans Notion reprise', [
+      troisieme.clients, troisieme.anomalies.filter((a) => a.code === 'conflit').length,
+      lignes.map((l) => [l.notion_id.slice(-2), l.notes, l.budget]).sort(),
+    ], [{ crees: 0, modifies: 1, inchanges: 3, conflits: 1 }, 1, [['02', 'Modifié dans Studio', '100000.00'], ['03', 'Téléphone non reconnu dans Notion : 12', '200000.00']]])
+
+    const dejaLue = pages.map((p) => (p.page_id === PAGE(12) ? { ...p, empreinte: 'f'.repeat(64) } : p))
+    const autreLecture = await importer(true, dejaLue)
+    verifier('Import refusé si la lecture n\'est pas celle que la base garde (rien n\'est écrit)', [autreLecture.arrete, autreLecture.applique, autreLecture.anomalies.filter((a) => a.gravite === 'bloquante').map((a) => a.code), await compter()],
+      [true, false, ['lecture_differente'], { ...apres, anomalies: (await compter()).anomalies }])
+    const ignorer: Decision[] = [{ base: 'clients_capsul', page_id: PAGE(12), decision: 'ignorer', cible: null, valeur: null }]
+    const apresImport = await importer(true, pages, ignorer)
+    verifier('Import refusé si une page déjà importée change de dossier (retirer l\'import puis le relancer)', [apresImport.arrete, apresImport.anomalies.filter((a) => a.gravite === 'bloquante').map((a) => a.code)],
+      [true, ['page_importee_hors_dossier']])
+    const rapport = rapportImport(troisieme, { cible: 'banc', lecture: '2026-12-11', decisions: null })
+    verifier('Rapport d\'import : bilan, contrôles et clients sans chargé', [rapport.includes('| Clients | 0 | 1 | 3 | 1 |'), rapport.includes('Clients importés | 5 | 5 | ok'), rapport.includes('Sans chargé (liste « à attribuer ») : 2')],
+      [true, true, true])
+
+    const essai = await retirerImport(url, { appliquer: false })
+    const retrait = await retirerImport(url, { appliquer: true })
+    const reste = await sql`select nom from public.clients`
+    verifier('Retrait de l\'import : seulement les clients repris, simulation d\'abord', [essai, (await compter()).corresp, retrait, reste.map((l) => l.nom)],
+      [{ clients: 5, contacts: 6, villes: 3, correspondances: 15, applique: false }, 0, { clients: 5, contacts: 6, villes: 3, correspondances: 15, applique: true }, ['Client Studio']])
+  } finally {
+    await sql.end({ timeout: 5 })
+  }
+}
+
 async function principal() {
   await testsClient()
   await testsPages()
   testsInventaire()
   testsRegles()
   testsRapprochement()
+  testsImport()
   const url = process.env.REPRISE_PG_TEST
-  if (url) await testsBase(url)
+  if (url) {
+    await testsBase(url)
+    await testsImportBase(url)
+  }
   else console.log('REPRISE_PG_TEST absente : enregistrement en base non essayé (voir l\'en-tête).')
   if (echecs > 0) {
     console.error(`\n${echecs} échec(s) sur ${verifications} vérifications`)

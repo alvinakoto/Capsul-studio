@@ -1,6 +1,6 @@
 # Reprise Notion : scripts
 
-Scripts de la reprise des données Notion dans Capsul Studio (spécification `docs/v2/phase-1.md`, section 10). Au sprint 1 : **lecture par l'API officielle** et **inventaire des colonnes**. Le rapprochement, l'import, les fichiers et les contrôles viendront aux sprints 2 à 5, dans ce même dossier.
+Scripts de la reprise des données Notion dans Capsul Studio (spécification `docs/v2/phase-1.md`, section 10). Au sprint 1 : **lecture par l'API officielle** et **inventaire des colonnes**. Au sprint 2 : **rapprochement** et **import des clients** (reprise à blanc n°1). Les opérations, les fichiers et la bascule viendront aux sprints suivants, dans ce même dossier.
 
 Ils se lancent en local, depuis la racine du dépôt, avec `npx tsx`. Ils ne modifient jamais Notion.
 
@@ -17,6 +17,10 @@ Ils se lancent en local, depuis la racine du dépôt, avec `npx tsx`. Ils ne mod
 | `regles.ts` | Règles partagées par l'inventaire, le rapprochement et l'import : personnes d'un nom, adresses d'un champ mail et leur répartition entre les personnes, clé de nom, niveaux de rapprochement (même nom, probable, à valider), société détectée. Importer, ne jamais recopier. |
 | `rapprochement.ts` | Rapprochement des clients (section 10) : regroupe en dossiers les pages qui désignent un même client, applique les décisions et les choix par défaut, contrôle chaque page. Sans accès à la base. |
 | `rapprocher.ts` | Lance le rapprochement sur une lecture et écrit le rapport, le résultat pour l'import et les décisions à remplir. |
+| `membres.ts` | Lit `membres.json` : chaque personne Notion reliée au compte Studio de la base visée, ou marquée ancien collaborateur. |
+| `import-clients.ts` | Des dossiers du rapprochement aux lignes de `clients`, `contacts` et `client_villes` (section 10), sans base. |
+| `importer.ts` | Écrit ces lignes en une transaction, en mode reprise : simulation par défaut, contrôles chiffrés, rejouable, conflits jamais écrasés. Rapport dans le dossier de la lecture. |
+| `retirer-import.ts` | Retire l'import des clients d'une base de recette (jamais de la production), pour recommencer une reprise à blanc. |
 | `donnees/` | Instantanés des lectures. **Ignoré par git** : noms, mails et téléphones de clients. |
 
 ## Une fois : l'intégration Notion
@@ -90,6 +94,33 @@ Aucune écriture en base. Écrit dans le dossier de la lecture :
 | `valeur` | réservée aux montants des opérations (passage n°2). |
 
 Une ligne sans décision garde le défaut. Une décision mal écrite arrête la lecture du fichier.
+
+## Importer les clients (reprise à blanc n°1)
+
+Depuis le poste qui joint la base (une session cloud ne joint aucune base Postgres) : la lecture doit être enregistrée dans `reprise.notion_brut` (`lire.ts` avec `DATABASE_URL`), puis
+
+```bash
+npx tsx scripts/reprise-notion/importer.ts <dossier de la lecture> --cible recette              # simulation
+npx tsx scripts/reprise-notion/importer.ts <dossier de la lecture> --cible recette --appliquer  # pour de vrai
+npx tsx scripts/reprise-notion/retirer-import.ts --cible recette [--appliquer]                  # recommencer
+```
+
+Il prend `decisions.csv` dans le dossier de la lecture (ou `--decisions`) et `donnees/membres.json` (ou `--membres`). `--cible` doit correspondre à `DATABASE_URL` ; la production est refusée tant que la bascule n'est pas préparée.
+
+**Ce qu'il écrit** : un client par dossier du rapprochement, ses personnes et ses villes recherchées, et pour chaque page Notion sa correspondance (`reprise.correspondances` : la page vers son client, la page principale vers chaque personne, par rang). Ni opération (passage n°2), ni fichier (répétition générale), ni événement, tâche, notification ou mail : le mode reprise les coupe, et un contrôle le vérifie.
+
+**Les règles** (spécification, section 10), en plus de celles du rapprochement :
+- la page principale fait foi (Clients Recherche, sinon l'ancienne base, sinon le texte de l'opération pour un client « à compléter ») ; les autres pages du dossier complètent les champs vides, une valeur différente passe dans les notes ;
+- personnes découpées dans le nom ; dans chacune, les mots en majuscules sont le nom de famille, sinon le premier mot est le prénom. Un mot seul reste un prénom sans nom de famille (à vérifier) : rien n'est inventé. La première personne est la principale, avec le téléphone (format international, sinon dans les notes) ;
+- statut : celui de Clients Recherche (Sous offre et Sous projet donnent Libre) ; pour l'ancienne base et les clients « à compléter », Terminé si toutes leurs opérations le sont, sinon Libre ;
+- chargé : premier chargé actif de « Attribution » (celle de l'ancienne base si elle est vide). Pour un client « à compléter » : le premier chargé actif de son opération la plus récente, la direction en dernier (`--charge-a-completer aucun` pour n'en mettre aucun). Sinon, aucun chargé : liste « à attribuer » ;
+- villes : catalogue de la base visée (nom, slug ou variantes de `villesDiagnostic.ts`), « Peu importe » donne ville indifférente, le reste va hors catalogue ; origine « inconnue », date d'entrée en date de signature, date de création de la page Notion.
+
+**membres.json** (dans `donnees/`, ignoré par git, et dans SharePoint : il porte des adresses de l'équipe). Chaque personne Notion vue dans les colonnes de personnes : son compte par base, `"aucun"` pour une base où elle n'en a pas, ou `"ancien": true`. Une personne absente du fichier, un compte non renseigné pour la base visée ou introuvable arrêtent l'import (voir l'en-tête de `membres.ts`).
+
+**Rejouable** : un second passage sur les mêmes données annonce 0 changement. Une page modifiée dans Notion met son client à jour. Un client ou une personne modifiés dans Studio depuis l'import précédent ne sont jamais écrasés (anomalie `conflit`, à vérifier). Un changement de dossier après un import (fusion ou page écartée décidée depuis) arrête l'import : retirer l'import, puis le relancer.
+
+**Contrôles**, qui annulent tout en cas d'écart : pages de chaque base reliées à un client, nombre de clients, une personne principale par client, aucun événement, tâche, notification ni mail créés. Le rapport (`import-clients.md`, noms compris) liste aussi les clients sans chargé et les clients « à compléter ».
 
 ## Ce que garantit la lecture
 

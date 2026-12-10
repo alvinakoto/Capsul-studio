@@ -1,5 +1,6 @@
 // Règles de reprise partagées par l'inventaire et, aux sprints suivants, par l'import (spécification v2,
 // section 10). Importer, ne jamais recopier : une règle recopiée diverge dès qu'elle change ailleurs.
+import { trouverDiagnostic } from '../../lib/data/villesDiagnostic'
 import { EMAIL_VALIDE } from '../../lib/supabase/clients'
 
 const sansAccents = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -194,4 +195,105 @@ export function comparerNoms(a: CleDeNom, b: CleDeNom): Proximite | null {
 /** Société détectée dans un nom (SCI, SARL, SAS) : type_client « societe », à vérifier (section 10). */
 export function societeDetectee(nom: string): boolean {
   return /\b(sci|sarl|sas)\b/.test(sansAccents(nom))
+}
+
+// ─── Import des clients (section 10, « Clients Recherche Capsul » et « Autres bases ») ─────────────────────────
+
+/** Mot écrit en majuscules (« ULMANN », « DE ») : au moins deux lettres, aucune minuscule. */
+const enMajuscules = (mot: string) => {
+  const lettres = mot.replace(/[^\p{L}]/gu, '')
+  return lettres.length >= 2 && lettres === lettres.toUpperCase() && lettres !== lettres.toLowerCase()
+}
+
+/**
+ * Une personne découpée dans un nom → prénom et nom de famille, sans rien inventer. Les mots en majuscules sont
+ * le nom de famille (« ULMANN Quentin ») ; sinon le premier mot est le prénom et le reste le nom (« Kevin De
+ * Sousa »). Un mot seul est un prénom sans nom de famille (« Marie » dans « Tristan David et Marie »).
+ */
+export function prenomEtNom(personne: string): { prenom: string | null; nom: string | null } {
+  const mots = personne.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+  if (!mots.length) return { prenom: null, nom: null }
+  if (mots.length === 1) return { prenom: mots[0], nom: null }
+  const majuscules = mots.filter(enMajuscules)
+  if (majuscules.length && majuscules.length < mots.length) {
+    return { prenom: mots.filter((m) => !enMajuscules(m)).join(' '), nom: majuscules.join(' ') }
+  }
+  return { prenom: mots[0], nom: mots.slice(1).join(' ') }
+}
+
+export type StatutOperation = 'en_cours' | 'standby' | 'terminee' | 'abandonnee'
+
+/**
+ * Statut Studio d'une opération Notion, par la table Étape × État de la section 10 : État Terminé ou Étape
+ * Terminé (avec un État en cours ou vide) donnent terminee, Archivé donne abandonnee, Standby donne standby.
+ * L'option « En ccours » (sic) de Notion est un état en cours.
+ */
+export function statutOperation(etat: string | null | undefined, etape: string | null | undefined): StatutOperation {
+  const e = sansAccents(etat ?? '').trim()
+  if (e === 'termine') return 'terminee'
+  if (e === 'archive') return 'abandonnee'
+  const t = sansAccents(etape ?? '').trim()
+  if (t === 'termine') return 'terminee'
+  if (t === 'standby') return 'standby'
+  return 'en_cours'
+}
+
+export type StatutClient = 'libre' | 'sous_proposition' | 'standby' | 'off' | 'termine'
+
+/** État client de Notion → statut Studio. Sous offre et Sous projet : libre, l'affichage les déduit des opérations. */
+const STATUTS_CLIENT: Record<string, { statut: StatutClient; parLesOperations: boolean }> = {
+  'libre': { statut: 'libre', parLesOperations: false },
+  'sous proposition': { statut: 'sous_proposition', parLesOperations: false },
+  'standby': { statut: 'standby', parLesOperations: false },
+  'off': { statut: 'off', parLesOperations: false },
+  'termine': { statut: 'termine', parLesOperations: false },
+  'sous offre': { statut: 'libre', parLesOperations: true },
+  'sous projet': { statut: 'libre', parLesOperations: true },
+}
+
+/** null : option inconnue (nouvelle option dans Notion, à ajouter à la table avant l'import). */
+export function statutClient(etat: string | null | undefined): { statut: StatutClient; parLesOperations: boolean } | null {
+  if (!etat?.trim()) return { statut: 'libre', parLesOperations: false }
+  return STATUTS_CLIENT[sansAccents(etat).replace(/\s+/g, ' ').trim()] ?? null
+}
+
+/** Exploitation de Notion → clients.exploitations_recherchees ; null : option inconnue. */
+export function exploitation(option: string): 'lld' | 'lcd' | 'rp' | null {
+  const o = sansAccents(option).trim()
+  return o === 'lld' || o === 'lcd' || o === 'rp' ? o : null
+}
+
+/** « Peu importe » dans les villes d'un client : ville_indifferente. */
+export function villeIndifferente(option: string): boolean {
+  return sansAccents(option).replace(/\s+/g, ' ').trim() === 'peu importe'
+}
+
+export interface VilleCatalogue { id: string; slug: string; nom: string }
+
+const enSlug = (t: string) => sansAccents(t).replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+
+/**
+ * Ville de Notion → ville du catalogue : même nom ou même slug (accents, casse et ponctuation ignorés), sinon les
+ * variantes de nom de villesDiagnostic.ts (« Châlons » = Châlons-en-Champagne). null : hors catalogue.
+ */
+export function villeDuCatalogue(nom: string, catalogue: VilleCatalogue[]): VilleCatalogue | null {
+  const slug = enSlug(nom)
+  if (!slug) return null
+  const exacte = catalogue.find((v) => v.slug === slug || enSlug(v.nom) === slug)
+  if (exacte) return exacte
+  const variante = trouverDiagnostic(nom)
+  return variante ? catalogue.find((v) => v.slug === variante.slug) ?? null : null
+}
+
+export interface CompteStudio { id: string; email: string; actif: boolean; fonctions: string[] }
+
+/**
+ * Premier chargé actif d'une colonne de personnes Notion, dans l'ordre de la colonne (les personnes sans compte
+ * ou sans fonction « charge » sont passées). `directionEnDernier` : la direction ne vient qu'à défaut d'un autre
+ * chargé (référent d'une opération : « priorité Eloïse, Florian, Jules, puis Lucas », section 10).
+ */
+export function premierChargeActif(comptes: (CompteStudio | null)[], { directionEnDernier = false } = {}): CompteStudio | null {
+  const charges = comptes.filter((c): c is CompteStudio => !!c && c.actif && c.fonctions.includes('charge'))
+  if (!directionEnDernier) return charges[0] ?? null
+  return charges.find((c) => !c.fonctions.includes('direction')) ?? charges[0] ?? null
 }
