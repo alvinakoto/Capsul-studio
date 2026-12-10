@@ -1,6 +1,7 @@
 // Rendu local du rapport du simulateur (diagnostic), sans base ni Make.
 //   npx tsx test/render-test.tsx          → test-diagnostic-render.pdf (cas de référence)
-//   npx tsx test/render-test.tsx tous     → + les cas limites, dans le dossier temporaire du système
+//   npx tsx test/render-test.tsx tous     → + les cas limites et une version par ville
+//                                          du catalogue, dans le dossier temporaire du système
 import { renderToBuffer } from '@react-pdf/renderer';
 import React from 'react';
 import { mkdirSync, writeFileSync } from 'fs';
@@ -14,8 +15,12 @@ import type { DiagnosticPayloadRaw } from '../lib/pdf/diagnostic/types';
 // Chiffres de marché tels qu'enregistrés dans le catalogue `villes` (le script tourne sans base)
 const CATALOGUE: Record<string, MarcheVille> = {
   reims: { nom: 'Reims', prixM2Min: 2200, prixM2Max: 3600, rendementMoyenPct: 6 },
-  toulouse: { nom: 'Toulouse', prixM2Min: 3200, prixM2Max: 4800, rendementMoyenPct: 5.5 },
-  chalons: { nom: 'Châlons-en-Champagne', prixM2Min: 1400, prixM2Max: 2200, rendementMoyenPct: 7.5 },
+  toulouse: { nom: 'Toulouse', prixM2Min: 3000, prixM2Max: 5500, rendementMoyenPct: 5.8 },
+  chalons: { nom: 'Châlons-en-Champagne', prixM2Min: 900, prixM2Max: 1500, rendementMoyenPct: 9 },
+  amiens: { nom: 'Amiens', prixM2Min: 1700, prixM2Max: 2300, rendementMoyenPct: 7.5 },
+  nancy: { nom: 'Nancy', prixM2Min: 1800, prixM2Max: 2600, rendementMoyenPct: 7 },
+  troyes: { nom: 'Troyes', prixM2Min: 1400, prixM2Max: 1900, rendementMoyenPct: 8.2 },
+  epernay: { nom: 'Épernay', prixM2Min: 1400, prixM2Max: 2100, rendementMoyenPct: 7.2 },
 };
 
 const leviers = {
@@ -147,6 +152,11 @@ async function main() {
     mkdirSync(dossier, { recursive: true });
     for (const [nom, cas] of Object.entries(CAS)) {
       await rendre(cas.raw, cas.ville, path.join(dossier, `${nom}.pdf`));
+    }
+    // Une couverture et une page Ville par ville du catalogue : photos et crédits
+    for (const ville of ['amiens', 'epernay', 'nancy', 'troyes']) {
+      const raw = { ...reference, villeProjet: CATALOGUE[ville].nom };
+      await rendre(raw, ville, path.join(dossier, `ville-${ville}.pdf`));
     }
   }
 }

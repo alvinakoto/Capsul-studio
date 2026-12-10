@@ -59,7 +59,7 @@ export function PageCouverture({ r }: { r: Rapport }) {
   // du prospect) ni ville saisie dans le titre (saisie libre : « Studio », « 75010 »…).
   const ville = market.villeConnue && market.villeNom ? market.villeNom : null
   const { mots, taille } = titre(ville ? `à ${ville}` : 'locatif')
-  const photo = ville ? market.villePhoto ?? null : null
+  const photo = ville ? market.villePhotoCouverture ?? market.villePhoto ?? null : null
 
   const metriques = [
     { label: 'Rentabilité brute', valeur: fmtPct(p.rentabiliteBrute), unite: '%', note: NOTE_ESTIMATION, or: false },

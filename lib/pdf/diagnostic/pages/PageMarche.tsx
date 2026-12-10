@@ -1,5 +1,5 @@
 import React from 'react'
-import { Page, View, Text, Image } from '@react-pdf/renderer'
+import { Page, View, Text, Image, Link } from '@react-pdf/renderer'
 import { DIAG_SOURCES_MARCHE } from '@/lib/pdf/common/mentions'
 import { C, ML, MR, s } from '../styles'
 import { Chrome, Phrase } from '../composants'
@@ -50,6 +50,17 @@ export function PageMarche({ r, num }: { r: Rapport; num: number }) {
           ))}
         </View>
         <Text style={[s.petit, { marginTop: 14 }]}>{DIAG_SOURCES_MARCHE}</Text>
+        {m.villePhoto && m.villePhotoCredit ? (
+          <Text style={[s.petit, { marginTop: 4 }]}>
+            {`Photo : ${m.villePhotoCredit.auteur}, `}
+            {m.villePhotoCredit.urlLicence ? (
+              <Link src={m.villePhotoCredit.urlLicence} style={{ color: C.muted }}>{m.villePhotoCredit.licence}</Link>
+            ) : (
+              m.villePhotoCredit.licence
+            )}
+            {', via Wikimedia Commons, recadrée.'}
+          </Text>
+        ) : null}
       </View>
     </Page>
   )
