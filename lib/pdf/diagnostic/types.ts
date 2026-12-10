@@ -117,7 +117,9 @@ export interface MarketData {
   villeConnue: boolean;
   villeNom?: string;
   villeSlug?: string;
-  villePhoto?: string | null; // chemin local de la photo (public/villes/<slug>.jpg)
+  villePhoto?: string | null; // bandeau de la page Ville (public/rapport/villes/<slug>.jpg)
+  villePhotoCouverture?: string | null; // couverture, recadrée en hauteur (<slug>-couverture.jpg)
+  villePhotoCredit?: CreditPhoto; // crédit exigé par la licence de la photo
   villeDesc?: string;
   villeTension?: string;
   villeTensionDesc?: string;
@@ -129,3 +131,10 @@ export interface MarketData {
 }
 
 export type EcartClass = 'superieur' | 'egal' | 'inferieur';
+
+/** Crédit d'une photo sous licence libre (auteur, licence, source), affiché sur la page Ville. */
+export interface CreditPhoto {
+  auteur: string;
+  licence: string;
+  urlLicence?: string;
+}

@@ -12,7 +12,8 @@ import { fmtInt } from './format';
  *   - les textes (tension, stratégie, rendement net) : lib/data/villesDiagnostic.ts ;
  *   - les chiffres (prix au m², rendement brut) : le catalogue `villes` en base,
  *     le même que la fiche commerciale ;
- *   - la photo : public/rapport/villes/<slug>.jpg, copie allégée de la photo du
+ *   - les photos : public/rapport/villes/<slug>.jpg et <slug>-couverture.jpg
+ *     (recadrages, voir photoVille ; crédit dans villesDiagnostic.ts), et non la photo du
  *     catalogue (la clé anonyme de la route ne lit pas `photo_path`, cf.
  *     chargerMarketData). Une nouvelle ville de diagnostic demande d'y déposer
  *     sa photo, sinon le rapport s'affiche sans.
@@ -35,9 +36,14 @@ function formatPrixRange(min: number | null, max: number | null): string {
   return `${fmtInt(min)} – ${fmtInt(max)} €/m²`;
 }
 
-/** Photo de bandeau de la ville pour le rapport, null si absente. */
-export function photoVille(slug: string): string | null {
-  const candidate = path.join(process.cwd(), 'public', 'rapport', 'villes', `${slug}.jpg`);
+/**
+ * Photo de la ville pour le rapport, null si absente : `<slug>.jpg` pour le bandeau
+ * de la page Ville (1 600 x 672 px), `<slug>-couverture.jpg` pour la couverture,
+ * recadrée en hauteur aux proportions du cadre (1 100 x 1 945 px). Recadrer une
+ * photo en largeur pour la couverture la rend floue : chaque cadre a son fichier.
+ */
+export function photoVille(slug: string, suffixe = ''): string | null {
+  const candidate = path.join(process.cwd(), 'public', 'rapport', 'villes', `${slug}${suffixe}.jpg`);
   return fs.existsSync(candidate) ? candidate : null;
 }
 
@@ -52,6 +58,8 @@ export function getMarketData(villeProjet: string, marche: MarcheVille | null): 
     villeNom: marche.nom,
     villeSlug: entree.slug,
     villePhoto: photoVille(entree.slug),
+    villePhotoCouverture: photoVille(entree.slug, '-couverture') ?? photoVille(entree.slug),
+    villePhotoCredit: entree.creditPhoto,
     villeDesc: diagnostic.desc,
     villeTension: diagnostic.tension,
     villeTensionDesc: diagnostic.tensionDesc,

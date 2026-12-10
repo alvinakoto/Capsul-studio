@@ -21,11 +21,17 @@ export interface EntreeDiagnostic {
   slug: string                 // = villes.slug
   match: string[]              // sous-chaînes reconnues dans la ville saisie côté Make, insensible à la casse
   diagnostic: VilleDiagnostic
+  // Photo de public/rapport/villes/ sous licence libre (Wikimedia Commons) : la licence
+  // exige de citer l'auteur. Absent pour les photos de Capsul (Toulouse, Amiens).
+  creditPhoto?: { auteur: string; licence: string; urlLicence?: string }
 }
+
+const CC_BY_SA_4 = { licence: 'CC BY-SA 4.0', urlLicence: 'https://creativecommons.org/licenses/by-sa/4.0/deed.fr' }
 
 const DIAGNOSTICS: EntreeDiagnostic[] = [
   {
     slug: 'reims',
+    creditPhoto: { auteur: 'Gennadii Saus i Segura', ...CC_BY_SA_4 },
     match: ['reims'],
     diagnostic: {
       emoji: '👑',
@@ -71,6 +77,7 @@ const DIAGNOSTICS: EntreeDiagnostic[] = [
   },
   {
     slug: 'nancy',
+    creditPhoto: { auteur: 'Rolf Kranz', ...CC_BY_SA_4 },
     match: ['nancy'],
     diagnostic: {
       emoji: '🌟',
@@ -86,6 +93,7 @@ const DIAGNOSTICS: EntreeDiagnostic[] = [
   },
   {
     slug: 'troyes',
+    creditPhoto: { auteur: 'Zairon', ...CC_BY_SA_4 },
     match: ['troyes'],
     diagnostic: {
       emoji: '🏰',
@@ -101,6 +109,7 @@ const DIAGNOSTICS: EntreeDiagnostic[] = [
   },
   {
     slug: 'epernay',
+    creditPhoto: { auteur: 'Tournasol7', ...CC_BY_SA_4 },
     match: ['épernay', 'epernay'],
     diagnostic: {
       emoji: '🍾',
@@ -116,6 +125,7 @@ const DIAGNOSTICS: EntreeDiagnostic[] = [
   },
   {
     slug: 'chalons-en-champagne',
+    creditPhoto: { auteur: 'Valentin F.R.', licence: 'CC0, domaine public', urlLicence: 'https://creativecommons.org/publicdomain/zero/1.0/deed.fr' },
     match: ['châlons', 'chalons'],
     diagnostic: {
       emoji: '🌳',
