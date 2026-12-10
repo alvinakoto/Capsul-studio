@@ -19,11 +19,12 @@ import FormulaireVille from '@/components/villes/FormulaireVille'
 import { hasVilleInfos, villeInfosToForm, type Ville, type VilleInfosForm } from '@/lib/data/villes'
 import { trouverVille } from '@/lib/supabase/villes'
 import { nomProjetAuto } from '@/lib/supabase/projects'
+import ChampClient from './ChampClient'
 import DpeSelect from './DpeSelect'
 import LotsImmeuble from './LotsImmeuble'
 import { nouvelImmeuble } from '@/lib/data/immeuble'
+import { TYPES_BIEN_FICHE } from '@/lib/data/typesBien'
 
-const TYPES_BIEN = ['studio', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6+', 'maison', 'immeuble']
 // Calé pour garantir que la description + les 6 photos supplémentaires
 // tiennent toujours sur une seule page du PDF (page « Le bien »). Testé
 // empiriquement : au-delà de ~550 caractères avec 1-2 sauts de paragraphe
@@ -289,6 +290,8 @@ export default function BlocA({ state, setField, villes, erreurVilles, onVilleMa
             </p>
           </div>
 
+          <ChampClient valeur={state.client_id} onChange={(id) => setField('client_id', id)} />
+
         </CardContent>
       </Card>
 
@@ -356,7 +359,7 @@ export default function BlocA({ state, setField, villes, erreurVilles, onVilleMa
                 <SelectValue placeholder="Type" />
               </SelectTrigger>
               <SelectContent>
-                {TYPES_BIEN.map((t) => (
+                {TYPES_BIEN_FICHE.map((t) => (
                   <SelectItem key={t} value={t}>{t}</SelectItem>
                 ))}
               </SelectContent>

@@ -1,0 +1,815 @@
+<title>Gantt des opérations</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work : maquette d'un écran de l'application interne, à valider avant le code
+   IDEA le planning mural d'une agence : une ligne par dossier, les étapes à la suite, aujourd'hui en trait
+   PICTURE le Gantt lui-même, ouvert sur aujourd'hui, avec la charge de chaque référent en tête de groupe
+   COLOUR charte Capsul : ivoire, marine, or ; teintes douces par étape ; rouge réservé au retard
+   TYPE Montserrat (celle de l'application)
+   LAYOUT barre latérale marine, en-tête et réglages, puis le Gantt sur toute la largeur ; sur téléphone le Gantt défile seul */
+:root{color-scheme:light;--navy:#0E2240;--gold:#C9943A;--gold-ink:#946A22;--gold-wash:#F6EEDF;--gold-deep:#7A5518;--ivory:#F7F5F1;--stone:#EDE9E1;--line:#E4DFD5;--line-soft:#EFEBE4;--mist:#6E6E73;--ink:#1C2433;--sky:#B6CBE0;--pos:#1F7A4D;--pos-wash:#E7F2EC;--neg:#B23A2E;--neg-wash:#F8EAE7;--rh:40px;--bh:18px}
+:root[data-theme=dark]{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--ivory);color:var(--ink);font:14px/1.45 Montserrat,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100vh}
+.side{background:var(--navy);color:#fff;padding:20px 14px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh}
+.logo{display:flex;align-items:center;gap:10px;margin:0 6px 22px}
+.logo i{width:34px;height:34px;border-radius:9px;background:var(--gold);display:grid;place-items:center;font-style:normal;font-weight:800;color:var(--navy)}
+.logo b{font-size:13px;letter-spacing:.12em;line-height:1.15}
+.logo b span{display:block;color:#b6cbe0;font-weight:600}
+.nav{display:block;padding:9px 12px;border-radius:9px;color:#d5deea;font-weight:600;font-size:13.5px;text-decoration:none}
+.nav.on{background:rgba(255,255,255,.1);color:#fff}
+.nouveau{margin-top:14px;background:var(--gold);color:var(--navy);border:0;border-radius:10px;padding:10px;font-weight:700}
+.moi{margin-top:auto;font-size:12px;color:#b6cbe0;padding:0 6px}
+.moi b{display:block;color:#fff;font-size:13px}
+main{padding-block:22px 40px;padding-left:max(2.6vw,16px,env(safe-area-inset-left,0px));padding-right:max(2.6vw,16px,env(safe-area-inset-right,0px))}
+.tete{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;margin-bottom:14px}
+h1{font-size:30px;line-height:1.05;letter-spacing:-.02em;margin:0;color:var(--navy);font-weight:800}
+.sous{color:var(--mist);font-size:13px;margin-top:6px}
+.lbl{font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--mist);margin-right:8px}
+.segc{display:inline-flex;background:#fff;border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;vertical-align:middle}
+.segc button{border:0;background:transparent;padding:6px 11px;border-radius:7px;font-weight:600;font-size:12.5px;color:var(--mist);cursor:pointer;white-space:nowrap}
+.segc button:hover{color:var(--navy)}
+.segc button[aria-pressed=true]{background:var(--navy);color:#fff}
+.segc button:disabled{opacity:.45;cursor:not-allowed}
+.btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 12px;font-weight:600;font-size:12.5px;color:var(--navy);cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--navy)}
+.reglages{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:10px}
+.reglages .grp{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.sw{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--ink);cursor:pointer;white-space:nowrap}
+.sw input{accent-color:var(--navy);width:15px;height:15px}
+.legende{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:12px;color:var(--mist);margin:0 2px 10px}
+.legende span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.lg{display:inline-block;width:26px;height:11px;border-radius:3px;position:relative}
+.note{font-size:12px;color:var(--mist);margin:10px 2px 0}
+.note b{color:var(--ink)}
+/* Gantt */
+.g{position:relative;overflow:auto;height:600px;background:#fff;border:1px solid var(--line);border-radius:14px;overscroll-behavior:contain}
+.gi{position:relative}
+.gh{position:sticky;top:0;z-index:6;display:flex;height:52px;background:#fff;border-bottom:1px solid var(--line)}
+.gh .cl{position:sticky;left:0;z-index:7;background:#fff;display:flex;align-items:flex-end;gap:10px;padding:0 12px 8px;font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--mist);border-right:1px solid var(--line)}
+.gh .cl span:first-child{flex:1}
+.ht{position:relative;flex:none}
+.ut,.ub{position:absolute;white-space:nowrap;overflow:hidden;font-size:11px;padding-left:6px}
+.ut{top:6px;font-weight:700;color:var(--navy);text-transform:capitalize}
+.ub{top:29px;color:var(--mist);font-weight:600;border-left:1px solid var(--line-soft);height:22px;line-height:22px}
+.ub.we{color:#a5a29b}
+.ub.auj{color:var(--navy);font-weight:800}
+.chip-auj{position:absolute;top:4px;transform:translateX(-50%);background:var(--navy);color:#fff;font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;z-index:2}
+.gb{position:relative}
+.ov{position:absolute;top:0;bottom:0;pointer-events:none;z-index:0}
+.vl{position:absolute;top:0;bottom:0;border-left:1px solid var(--line-soft)}
+.vl.fort{border-left-color:var(--line)}
+.we-b{position:absolute;top:0;bottom:0;background:#F6F4EF}
+.auj-l{position:absolute;top:0;bottom:0;border-left:2px solid var(--navy);z-index:4}
+.foc-b{position:absolute;top:0;bottom:0;background:rgba(201,148,58,.10);border-left:1px dashed var(--gold);border-right:1px dashed var(--gold)}
+.r{display:flex;height:var(--rh);border-bottom:1px solid var(--line-soft);position:relative}
+.r:hover .rl,.r:hover .rt{background:rgba(14,34,64,.025)}
+.r.sel .rl,.r.sel .rt{background:rgba(201,148,58,.08)}
+.r.dim{opacity:.32}
+.rl{position:sticky;left:0;z-index:3;background:#fff;display:flex;align-items:center;gap:10px;padding:0 12px;border-right:1px solid var(--line);cursor:pointer;flex:none}
+.r:hover .rl{background:#FAF9F6}
+.r.sel .rl{background:#FCF8F0}
+.nm{flex:1;line-height:1.2;overflow:hidden}
+.nm b{display:block;font-size:12.5px;font-weight:700;color:var(--navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nm span{display:block;font-size:11px;color:var(--mist);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.compact .nm span{display:none}
+.av{flex:none;width:24px;height:24px;border-radius:50%;background:var(--stone);color:var(--navy);font-size:9.5px;font-weight:800;display:grid;place-items:center}
+.pe{flex:none;width:92px;font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.pe.s1{background:var(--sky);color:var(--navy)}.pe.s2{background:var(--gold-wash);color:var(--gold-deep)}.pe.s3{background:var(--navy);color:#fff}.pe.sb{background:var(--stone);color:var(--ink)}
+.cfb{flex:none;color:var(--neg);display:inline-flex}
+.lock{flex:none;color:#a5a29b;display:inline-flex}
+.rt{position:relative;flex:none;z-index:1}
+.r.sb .rt>*:not(.hc){filter:saturate(.25);opacity:.7}
+.grp-r{height:34px;background:#FBFAF7}
+.grp-r .rl{background:#FBFAF7;font-weight:700;color:var(--navy);font-size:12.5px;gap:8px}
+.grp-r .rl .nb{font-size:11px;font-weight:700;color:var(--mist);background:#fff;border:1px solid var(--line);border-radius:999px;padding:0 7px}
+.car{border:0;background:transparent;padding:0;width:16px;cursor:pointer;color:var(--mist);transition:transform .15s}
+.car.ferme{transform:rotate(-90deg)}
+.hc{position:absolute;top:6px;bottom:6px;border-radius:5px;font-size:10.5px;font-weight:700;display:grid;place-items:center;color:var(--navy);cursor:pointer;border:1px solid transparent}
+.hc.h1{background:#EEF3F8}.hc.h2{background:#D9E5F0}.hc.h3{background:#B6CBE0}.hc.h4{background:#7F9FC1;color:#fff}
+.hc.trop{border-color:var(--neg);box-shadow:inset 0 0 0 1px var(--neg)}
+.hc.foc{outline:2px solid var(--gold);outline-offset:1px}
+.hc i{position:absolute;top:3px;right:3px;width:5px;height:5px;border-radius:50%;background:var(--gold)}
+/* barres */
+.seg{position:absolute;top:50%;height:var(--bh);transform:translateY(-50%);border-radius:5px;font-size:10.5px;font-weight:700;line-height:var(--bh);padding:0 6px;white-space:nowrap;overflow:hidden;cursor:pointer;box-shadow:0 0 0 1.5px #fff}
+.compact .seg{font-size:0}
+.seg.reel{background:var(--c);color:var(--t)}
+.seg.prevu{background:color-mix(in srgb,var(--c) 13%,#fff);box-shadow:inset 0 0 0 1.5px var(--c),0 0 0 1.5px #fff;color:var(--ink)}
+.seg.estime{background:transparent;border:1.5px dashed var(--c);line-height:calc(var(--bh) - 3px);color:var(--mist);box-shadow:none}
+.seg.gauche{border-top-right-radius:0;border-bottom-right-radius:0}
+.seg.droite{border-top-left-radius:0;border-bottom-left-radius:0}
+.seg.mince{height:4px;padding:0;border-radius:2px;background:var(--c);box-shadow:none}
+.seg.mince.prevu{background:repeating-linear-gradient(90deg,var(--c) 0 5px,transparent 5px 9px)}
+.seg.mince.estime{border:0;background:repeating-linear-gradient(90deg,var(--c) 0 2px,transparent 2px 6px);height:3px}
+.seg.retard{padding-left:10px;background:repeating-linear-gradient(135deg,var(--neg-wash) 0 6px,#fff 6px 12px);box-shadow:inset 0 0 0 1.5px var(--neg),0 0 0 1.5px #fff;color:var(--neg)}
+.seg.sous{background:repeating-linear-gradient(90deg,#CFCAC0 0 3px,transparent 3px 7px);height:4px;padding:0;box-shadow:none}
+.seg.lib{position:absolute;background:none;box-shadow:none;color:var(--mist);font-weight:600;padding:0;cursor:default}
+.ph-offre{--c:#8FB0D3;--t:var(--navy)}.ph-compromis{--c:#3F6A99;--t:#fff}.ph-attente{--c:#9AA3AF;--t:var(--ink)}.ph-travaux{--c:#C9943A;--t:var(--ink)}.ph-deco{--c:#7A5C8E;--t:#fff}
+.ms{position:absolute;top:50%;width:13px;height:13px;transform:translate(-50%,-50%) rotate(45deg);border:2px solid var(--mc);background:var(--mc);padding:0;border-radius:2px;z-index:2;cursor:pointer}
+.compact .ms{width:11px;height:11px}
+.ms.prevu{background:#fff}.ms.estime{background:#fff;border-style:dashed}
+.ms-acte{--mc:var(--navy)}.ms-livraison{--mc:var(--pos)}.ms-cp{--mc:#3F6A99}
+.ms.late{--mc:var(--neg)}
+.ms.mobile,.hd{cursor:ew-resize}
+.ms:focus-visible,.hd:focus-visible,.seg:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.dl{position:absolute;top:50%;width:14px;height:calc(var(--bh) + 12px);transform:translate(-1px,-50%);z-index:2;border:0;background:transparent;padding:0;cursor:pointer}
+.dl::before{content:'';position:absolute;left:0;top:0;bottom:0;border-left:2px solid var(--fc)}
+.dl::after{content:'';position:absolute;left:2px;top:0;border-left:9px solid var(--fc);border-top:5px solid transparent;border-bottom:5px solid transparent}
+.dl{--fc:#7d7a74}.dl.alerte{--fc:var(--neg)}
+.ok{position:absolute;top:50%;width:14px;height:14px;transform:translate(-50%,-50%);border-radius:50%;background:var(--pos);display:grid;place-items:center;z-index:2;box-shadow:0 0 0 1.5px #fff}
+.hd{position:absolute;top:50%;width:16px;height:calc(var(--bh) + 10px);transform:translate(-50%,-50%);border:0;background:transparent;padding:0;z-index:3}
+.hd::after{content:'';position:absolute;left:5px;top:4px;bottom:4px;width:6px;border-left:2px solid var(--navy);border-right:2px solid var(--navy);border-radius:1px;opacity:0;background:#fff}
+.r:hover .hd::after,.hd:focus-visible::after,.hd.actif::after{opacity:.9}
+.bl{position:absolute;height:4px;top:calc(50% + var(--bh)/2 + 3px);background:#A7ABB2;border-radius:2px;z-index:1}
+.compact .bl{top:calc(50% + var(--bh)/2 + 2px);height:3px}
+.slip{position:absolute;top:50%;transform:translateY(-50%);font-size:10.5px;font-weight:700;padding:1px 7px 1px 5px;border-radius:999px;background:var(--neg-wash);color:var(--neg);white-space:nowrap;display:inline-flex;align-items:center;gap:3px;z-index:2}
+.slip.av{background:var(--pos-wash);color:var(--pos);width:auto;height:auto;font-size:10.5px}
+.cf{position:absolute;top:50%;transform:translate(-50%,-50%);color:var(--neg);z-index:4;display:grid;place-items:center;width:18px;height:18px;background:#fff;border-radius:50%;box-shadow:0 0 0 1.5px var(--neg)}
+.fant{position:absolute;top:50%;height:var(--bh);transform:translateY(-50%);border:1.5px dashed var(--navy);border-radius:5px;opacity:.55;z-index:0;pointer-events:none}
+/* pied */
+.gf{position:sticky;bottom:0;z-index:6;display:flex;height:46px;background:#fff;border-top:1px solid var(--line)}
+.gf .cl{position:sticky;left:0;z-index:7;background:#fff;display:flex;flex-direction:column;justify-content:center;padding:0 12px;font-size:11px;font-weight:700;color:var(--navy);border-right:1px solid var(--line);line-height:1.25}
+.gf .cl span{font-weight:500;color:var(--mist);font-size:10.5px}
+.fbx{position:absolute;bottom:5px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:1px;font-size:10px;font-weight:700;color:var(--navy)}
+.fbx i{display:block;width:12px;border-radius:2px}
+/* infobulle, panneau, message */
+.tip{position:fixed;z-index:80;max-width:320px;background:var(--navy);color:#fff;border-radius:10px;padding:9px 11px;font-size:12px;line-height:1.45;pointer-events:none;white-space:pre-line;box-shadow:0 8px 24px -10px rgba(14,34,64,.5)}
+.tip b{color:#F2D7A6}
+.pn{position:fixed;top:0;right:0;bottom:0;width:min(400px,100vw);background:#fff;z-index:60;box-shadow:-12px 0 40px -18px rgba(14,34,64,.35);padding:22px 22px max(22px,env(safe-area-inset-bottom,0px));overflow:auto;border-left:1px solid var(--line)}
+.pn h2{font-size:19px;color:var(--navy);margin:0 30px 4px 0;line-height:1.2}
+.pn .x{position:absolute;top:14px;right:14px;border:0;background:var(--stone);width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:16px;color:var(--navy)}
+.pn .meta{color:var(--mist);font-size:12.5px;margin-bottom:12px}
+.pn .bandeau{background:var(--stone);border-radius:10px;padding:9px 11px;font-size:12.5px;margin:10px 0}
+.pn table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px}
+.pn td{padding:7px 0;border-bottom:1px solid var(--line-soft);vertical-align:middle}
+.pn td:first-child{color:var(--mist);font-weight:600;padding-right:8px}
+.pn td:last-child{text-align:right;white-space:nowrap}
+.pn input[type=date]{font:inherit;font-size:12.5px;border:1px solid var(--line);border-radius:8px;padding:5px 7px;color:var(--navy);font-weight:600;background:#FCF8F0}
+.pn input:disabled{background:#fff;color:var(--ink);border-color:transparent}
+.tag{font-size:10px;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:6px;vertical-align:1px}
+.tag.t-r{background:var(--stone);color:var(--ink)}.tag.t-p{background:var(--gold-wash);color:var(--gold-deep)}.tag.t-e{background:#fff;border:1px dashed var(--mist);color:var(--mist)}
+.pn h3{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--mist);margin:18px 0 4px}
+.pn .ouvrir{margin-top:18px;width:100%;background:var(--navy);color:#fff;border:0;border-radius:10px;padding:11px;font-weight:700;cursor:pointer}
+.toast{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--navy);color:#fff;border-radius:12px;padding:10px 12px 10px 16px;font-size:13px;z-index:90;display:flex;gap:14px;align-items:center;box-shadow:0 12px 30px -12px rgba(14,34,64,.6);max-width:calc(100vw - 32px)}
+.toast button{border:0;background:var(--gold);color:var(--navy);font-weight:700;border-radius:8px;padding:6px 10px;cursor:pointer;white-space:nowrap}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:1099px){.app{grid-template-columns:minmax(0,1fr)}.side{display:none}}
+@media(max-width:700px){h1{font-size:26px}.pe{display:none}.reglages{padding:10px}}
+@media(prefers-reduced-motion:reduce){.car{transition:none}}
+</style>
+
+<div class="app">
+  <nav class="side" aria-label="Navigation">
+    <div class="logo"><i>C</i><b>CAPSUL<span>STUDIO</span></b></div>
+    <a class="nav" href="#">Aujourd’hui</a>
+    <a class="nav on" href="#">Opérations</a>
+    <a class="nav" href="#">Clients</a>
+    <a class="nav" href="#">Fiches</a>
+    <a class="nav" href="#">Villes</a>
+    <button class="nouveau" type="button">Nouveau</button>
+    <div class="moi"><b id="moi-nom">Admin</b><span id="moi-role">Vue de toute l’équipe</span></div>
+  </nav>
+  <main>
+    <div class="tete">
+      <div>
+        <h1>Opérations</h1>
+        <div class="sous" id="compteur"></div>
+      </div>
+      <div>
+        <span class="lbl">Vue</span>
+        <span class="segc" role="group" aria-label="Vue">
+          <button type="button" disabled title="Vue existante">Colonnes</button>
+          <button type="button" disabled title="Vue existante">Liste</button>
+          <button type="button" aria-pressed="true">Gantt</button>
+        </span>
+      </div>
+    </div>
+
+    <div class="reglages">
+      <div class="grp"><span class="lbl">Regrouper par</span>
+        <span class="segc" role="group" aria-label="Regrouper par" id="c-groupe">
+          <button type="button" data-v="ref">Référent</button><button type="button" data-v="ville">Ville</button><button type="button" data-v="client">Client</button><button type="button" data-v="etape">Étape</button><button type="button" data-v="aucun">Aucun</button>
+        </span></div>
+      <div class="grp"><span class="lbl">Échelle</span>
+        <span class="segc" role="group" aria-label="Échelle" id="c-echelle">
+          <button type="button" data-v="jours">Jours</button><button type="button" data-v="semaines">Semaines</button><button type="button" data-v="mois">Mois</button><button type="button" data-v="trimestres">Trimestres</button>
+        </span>
+        <button class="btn" type="button" id="b-ajuster">Tout voir</button>
+        <button class="btn" type="button" id="b-auj">Aujourd’hui</button></div>
+      <div class="grp">
+        <span class="segc" role="group" aria-label="Périmètre" id="c-perimetre"><button type="button" data-v="toutes">Toutes</button><button type="button" data-v="miennes">Mes opérations</button></span>
+        <label class="sw"><input type="checkbox" id="t-ref"> Référence initiale</label>
+        <label class="sw"><input type="checkbox" id="t-compact"> Compact</label>
+      </div>
+      <div class="grp"><span class="lbl">Maquette : voir comme</span>
+        <span class="segc" role="group" aria-label="Voir comme" id="c-role"><button type="button" data-v="admin">Admin</button><button type="button" data-v="charge">Chargée (C. Roux)</button></span></div>
+    </div>
+
+    <div class="legende" id="legende">
+      <span><i class="lg seg reel ph-compromis" style="position:static;transform:none"></i>Réel</span>
+      <span><i class="lg seg prevu ph-compromis" style="position:static;transform:none"></i>Prévu</span>
+      <span><i class="lg seg estime ph-compromis" style="position:static;transform:none;height:11px"></i>Estimé (aucune date)</span>
+      <span><i class="lg seg retard" style="position:static;transform:none"></i>Retard</span>
+      <span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" transform="rotate(45 6 6)" fill="#0E2240"/></svg>Acte</span>
+      <span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" transform="rotate(45 6 6)" fill="#1F7A4D"/></svg>Livraison</span>
+      <span><svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true"><path d="M1 0v14" stroke="#7d7a74" stroke-width="2"/><path d="M2 0l9 4-9 4z" fill="#7d7a74"/></svg>Limite de prêt</span>
+      <span><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="7" fill="#1F7A4D"/><path d="M4 7.2l2 2 4-4.4" stroke="#fff" stroke-width="1.8" fill="none"/></svg>Accord de prêt</span>
+      <span style="gap:4px"><i class="lg" style="background:#8FB0D3"></i><i class="lg" style="background:#3F6A99"></i><i class="lg" style="background:#9AA3AF;height:4px"></i><i class="lg" style="background:#C9943A"></i><i class="lg" style="background:#7A5C8E"></i>&nbsp;Offre, compromis, avant travaux, travaux, décoration</span>
+    </div>
+
+    <div class="g" id="g" role="region" aria-label="Gantt des opérations en cours" tabindex="0"><div class="gi" id="gi"></div></div>
+    <p class="note"><b>Maquette, données fictives.</b> Glissez une poignée, un losange prévu ou le corps d’un chantier prévu ; Alt pendant le glisser déplace la seule date. Cliquez une barre pour le panneau des dates (même effet sans glisser), Entrée et les flèches au clavier, Ctrl+Z pour annuler. Un clic sur une case de charge met la période en évidence. Sur téléphone et tablette, l’application ne proposera pas cette vue.</p>
+  </main>
+</div>
+<div class="tip" id="tip" hidden></div>
+<aside class="pn" id="pn" hidden aria-label="Dates de l’opération"></aside>
+<div class="toast" id="toast" hidden role="status"></div>
+<div class="sr" id="annonce" aria-live="polite"></div>
+
+<script>
+{
+const MS = 864e5
+const now = new Date()
+const T = Math.round(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / MS)
+const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
+const MOIS_L = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
+const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.']
+const RANG = { sous_offre: 0, offre_validee: 1, compromis: 2, acte_authentique: 3, travaux: 4, decoration: 5 }
+const ETAPE = { sous_offre: 'Sous offre', offre_validee: 'Offre validée', compromis: 'Compromis', acte_authentique: 'Acte authentique', travaux: 'Travaux', decoration: 'Décoration' }
+const REFS = { CR: 'Camille Roux', HM: 'Hugo Martin', LF: 'Léa Fontaine', SB: 'Sami Benali', NP: 'Nora Petit' }
+const LIB = { coP: 'Compromis prévu', acP: 'Acte prévu', lp: 'Limite d’obtention du prêt', dt: 'Début des travaux', ftP: 'Fin des travaux prévue', lvP: 'Livraison prévue' }
+const CHAINE = ['coP', 'acP', 'dt', 'ftP', 'lvP']
+const DUREES = { offre: 14, compromis: 90, attente: 21, travaux: 60, deco: 30 }
+const PHASE = { offre: 'Offre validée', compromis: 'Compromis', attente: 'Avant travaux', travaux: 'Travaux', deco: 'Décoration' }
+const COURT = { offre: 'OV', compromis: 'CP', attente: '', travaux: 'TX', deco: 'DÉCO' }
+
+// Données fictives : jours relatifs à aujourd'hui (d = dates en base, b = première date prévue retrouvée dans le fil)
+const BRUT = [
+  ['14 rue de Vesle', 'Reims', 'Famille Morel', 'CR', 'compromis', { oV: -50, co: -35, lp: 10, acP: 55, dt: 70, ftP: 130, lvP: 160 }, { acP: 45, lvP: 150 }],
+  ['3 rue de Talleyrand', 'Reims', 'Julien Lefèvre', 'CR', 'travaux', { oV: -160, co: -145, lp: -100, ap: -104, ac: -55, dt: -40, ftP: 25, lvP: 55 }],
+  ['27 rue Émile Zola', 'Troyes', 'M. et Mme Garnier', 'HM', 'offre_validee', { oV: -9, coP: 6 }],
+  ['8 boulevard Carnot', 'Troyes', 'Sophie Barbier', 'HM', 'compromis', { oV: -95, co: -80, lp: -20, acP: -5, dt: 20, ftP: 80, lvP: 100 }, { acP: -15 }],
+  ['51 rue Saint-Leu', 'Amiens', 'Karim Haddad', 'LF', 'decoration', { oV: -230, co: -215, ac: -130, dt: -115, ft: -12, lvP: 18 }, { lvP: 5 }],
+  ['12 rue Stanislas', 'Nancy', 'Inès Lambert', 'SB', 'acte_authentique', { oV: -120, co: -105, lp: -60, ap: -70, ac: -8, dt: 12, ftP: 75, lvP: 100 }, null, ['CR']],
+  ['6 rue des Changes', 'Troyes', 'Thomas Girard', 'HM', 'travaux', { oV: -200, co: -185, ac: -95, dt: -80, ftP: -6, lvP: 30 }, { ftP: -20 }],
+  ['19 avenue de Champagne', 'Épernay', 'Claire et Marc Dupuis', 'NP', 'compromis', { oV: -40, co: -28, lp: 17, acP: 62 }],
+  ['2 rue de la Marne', 'Châlons-en-Champagne', 'Pauline Robin', 'NP', 'sous_offre', { cree: -18 }],
+  ['33 rue Pargaminières', 'Toulouse', 'Antoine Mercier', 'SB', 'offre_validee', { oV: -16 }],
+  ['45 rue Gambetta', 'Reims', 'Élodie Chevalier', 'CR', 'decoration', { oV: -260, co: -245, ac: -160, dt: -140, ft: -20, lvP: 10 }],
+  ['7 rue Delambre', 'Amiens', 'Mehdi Bouaziz', 'LF', 'compromis', { oV: -70, co: -58, lp: -3, ap: -6, acP: 32, dt: 45, ftP: 100, lvP: 125 }],
+  ['90 rue de Fléchambault', 'Reims', 'Lucie Fabre', 'CR', 'travaux', { oV: -180, co: -165, ac: -70, dt: -50, ftP: 40, lvP: 70 }],
+  ['16 rue Thiers', 'Reims', 'Nicolas Perrin', 'CR', 'acte_authentique', { oV: -110, co: -96, lp: -62, ap: -60, ac: -2, dt: 21, ftP: 90, lvP: 115 }, { dt: 14, ftP: 83, lvP: 108 }],
+  ['4 rue Jeanne d’Arc', 'Nancy', 'Famille Roussel', 'SB', 'compromis', { oV: -100, co: -85, lp: -40, ap: -45, acP: 20, dt: 40, ftP: 95, lvP: 120 }, null, null, 'standby'],
+  ['21 rue Paillot de Montabert', 'Troyes', 'Sarah Colin', 'HM', 'decoration', { oV: -240, co: -225, ac: -140, dt: -125, ft: -5, lvP: 25 }],
+  ['11 rue Saint-Rome', 'Toulouse', 'Yanis Brunet', 'SB', 'travaux', { oV: -150, co: -135, ac: -60, dt: -35, ftP: 55, lvP: 85 }],
+  ['38 rue de Noyon', 'Amiens', 'Manon Giraud', 'LF', 'offre_validee', { oV: -4, coP: 12 }],
+  ['5 rue des Jacobins', 'Amiens', 'Valentin Henry', 'LF', 'travaux', { oV: -175, co: -160, ac: -75, dt: -60, ftP: 20, lvP: 48 }, { ftP: 10, lvP: 38 }],
+  ['28 rue Ernest Renan', 'Épernay', 'Chloé Marchand', 'NP', 'travaux', { oV: -170, co: -150, ac: -66, dt: -52, ftP: 12, lvP: 38 }, { ftP: 0, lvP: 26 }],
+  ['9 rue de Mars', 'Reims', 'Hélène Dumas', 'HM', 'sous_offre', { cree: -6 }],
+  ['62 rue Lafayette', 'Paris', 'Alexandre Lemoine', 'NP', 'compromis', { oV: -60, co: -45, lp: 2, acP: 45, dt: 60, ftP: 100, lvP: 120 }],
+  ['17 rue de l’Arquebuse', 'Châlons-en-Champagne', 'Jade Moulin', 'LF', 'acte_authentique', { oV: -130, co: -115, lp: -75, ap: -80, ac: -15 }],
+  ['3 rue des Lois', 'Toulouse', 'Romain Chevallier', 'SB', 'compromis', { oV: -30, co: -20, lp: 25, acP: 70, dt: 66, ftP: 150, lvP: 180 }],
+]
+const OPS = BRUT.map((x, i) => {
+  const abs = (o) => { const r = {}; for (const k in o || {}) r[k] = T + o[k]; return r }
+  return { id: 'op' + i, a: x[0], v: x[1], c: x[2], ref: x[3], e: x[4], d: abs(x[5]), b: abs(x[6]), inter: x[7] || [], statut: x[8] || 'en_cours' }
+})
+
+const S = { groupe: 'ref', echelle: 'semaines', perimetre: 'toutes', role: 'admin', ref: false, compact: false, fermes: new Set(), sel: null, foc: null, ajuste: 0 }
+try { const m = JSON.parse(localStorage.getItem('gantt-maquette') || '{}'); Object.assign(S, { groupe: m.groupe || S.groupe, echelle: m.echelle || S.echelle, compact: !!m.compact }) } catch (e) {}
+const ECH = { jours: { ppj: 30, bas: 'jour', haut: 'mois' }, semaines: { ppj: 9, bas: 'semaine', haut: 'mois' }, mois: { ppj: 3.4, bas: 'mois', haut: 'annee' }, trimestres: { ppj: 1.25, bas: 'trimestre', haut: 'annee' } }
+const $ = (id) => document.getElementById(id)
+const g = $('g'), gi = $('gi')
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const D = (d) => new Date(d * MS)
+const fmt = (d) => { const x = D(d); return `${JOURS[x.getUTCDay()]} ${x.getUTCDate()} ${MOIS[x.getUTCMonth()]} ${x.getUTCFullYear()}` }
+const fmtC = (d) => { const x = D(d); return `${x.getUTCDate()} ${MOIS[x.getUTCMonth()]}` }
+const iso = (d) => D(d).toISOString().slice(0, 10)
+const deIso = (s) => { const [y, m, j] = s.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, j) / MS) }
+const debMois = (d) => { const x = D(d); return Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), 1) / MS }
+const ajMois = (d, n) => { const x = D(d); return Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + n, 1) / MS }
+const debSem = (d) => d - ((D(d).getUTCDay() + 6) % 7)
+const semIso = (d) => { const jeu = d + 3 - ((D(d).getUTCDay() + 6) % 7); const y = D(jeu).getUTCFullYear(); const j4 = Date.UTC(y, 0, 4) / MS; return 1 + Math.round((jeu - j4 - 3 + ((D(j4).getUTCDay() + 6) % 7)) / 7) }
+const signe = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n) + ' j'
+const svgOk = '<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2l2 2 4-4.4" stroke="#fff" stroke-width="1.8" fill="none"/></svg>'
+const svgAlerte = '<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1l5 9.5H1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M6 4.6v2.6M6 8.6v.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
+const svgHorloge = '<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 3.2V6l2 1.3" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>'
+const svgCadenas = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="5.2" width="8" height="6" rx="1.4" fill="currentColor"/><path d="M4 5.2V3.8a2 2 0 014 0v1.4" stroke="currentColor" stroke-width="1.4" fill="none"/></svg>'
+
+// ─── Règles : dates retenues, estimations, droits ─────────────────────────────
+const modifiable = (o) => S.role === 'admin' || o.ref === 'CR' || o.inter.includes('CR')
+const prevue = (o, k) => {
+  const r = RANG[o.e]
+  return { coP: r === 1, acP: r === 2, lp: r === 2 && o.d.ap == null, dt: r >= 1 && r <= 3, ftP: r >= 1 && r <= 4, lvP: r >= 1 && r <= 5 }[k]
+}
+/** Dates retenues pour le dessin : réelle, prévue ou estimée (durée par défaut, jamais en retard). */
+function dates(o, d = o.d) {
+  const r = RANG[o.e]
+  const est = (v) => ({ v: Math.max(v, T + 7), k: 'estime' })
+  const res = { oV: d.oV, co: null, ac: null, dt: null, ft: null, lv: null }
+  if (r >= 2) res.co = { v: d.co, k: 'reel' }
+  else if (r === 1) res.co = d.coP != null ? { v: d.coP, k: 'prevu', cle: 'coP' } : { ...est(d.oV + DUREES.offre), cle: 'coP' }
+  if (r >= 3) res.ac = { v: d.ac, k: 'reel' }
+  else if (r === 2) res.ac = d.acP != null ? { v: d.acP, k: 'prevu', cle: 'acP' } : { ...est(d.co + DUREES.compromis), cle: 'acP' }
+  if (r >= 4) res.dt = { v: d.dt, k: 'reel' }
+  else if (d.dt != null && r >= 1) res.dt = { v: d.dt, k: 'prevu', cle: 'dt' }
+  else if (r === 3) res.dt = { ...est(d.ac + DUREES.attente), cle: 'dt' }
+  if (r >= 5) res.ft = { v: d.ft, k: 'reel' }
+  else if (d.ftP != null && res.dt) res.ft = { v: d.ftP, k: 'prevu', cle: 'ftP' }
+  else if (res.dt) res.ft = { v: Math.max(res.dt.v + DUREES.travaux, T + 7), k: 'estime', cle: 'ftP' }
+  if (d.lvP != null && res.ft) res.lv = { v: d.lvP, k: 'prevu', cle: 'lvP' }
+  else if (res.ft) res.lv = { v: Math.max(res.ft.v + DUREES.deco, T + 7), k: 'estime', cle: 'lvP' }
+  return res
+}
+const valeur = (o, d, k) => { const x = dates(o, d); return { coP: x.co?.v, acP: x.ac?.v, dt: x.dt?.v, ftP: x.ft?.v, lvP: x.lv?.v, lp: d.lp }[k] }
+function minimum(o, d, k) {
+  const x = dates(o, d)
+  return { coP: d.oV + 1, acP: d.co + 1, lp: d.co + 1, dt: x.ac ? x.ac.v : d.co + 1, ftP: (x.dt ? x.dt.v : T) + 1, lvP: x.ft ? x.ft.v : T }[k]
+}
+/** Retarder une date décale du même écart les dates prévues qui suivent ; avancer ne décale rien ; Alt : la seule date. */
+function appliquer(o, d0, cle, delta, seule) {
+  const d = { ...d0 }
+  const cles = cle === 'move' ? ['dt', 'ftP'] : [cle]
+  const v0 = {}
+  for (const k of cles) { v0[k] = valeur(o, d0, k); d[k] = v0[k] + delta }
+  const mini = minimum(o, d, cles[0])
+  if (d[cles[0]] < mini) { const ec = mini - d[cles[0]]; for (const k of cles) d[k] += ec }
+  const reel = d[cles[cles.length - 1]] - v0[cles[cles.length - 1]]
+  if (reel > 0 && !seule && cle !== 'lp') {
+    for (let j = CHAINE.indexOf(cles[cles.length - 1]) + 1; j < CHAINE.length; j++) {
+      const k = CHAINE[j]
+      if (prevue(o, k) && d0[k] != null) d[k] = d0[k] + reel
+    }
+  }
+  return d
+}
+function conflits(o, d = o.d) {
+  const x = dates(o, d), out = []
+  const suite = [['co', 'Compromis'], ['ac', 'Acte'], ['dt', 'Début des travaux'], ['ft', 'Fin des travaux'], ['lv', 'Livraison']]
+  let prec = null
+  for (const [k, lib] of suite) {
+    if (!x[k]) continue
+    if (prec && x[k].v < prec.v) out.push({ v: x[k].v, txt: `${lib} avant ${prec.lib.toLowerCase()}` })
+    prec = { v: x[k].v, lib }
+  }
+  if (RANG[o.e] === 2 && d.lp != null && d.ap == null && x.ac && d.lp > x.ac.v) out.push({ v: d.lp, txt: 'Limite de prêt après l’acte prévu' })
+  return out
+}
+function derive(o) {
+  for (const k of ['lvP', 'ftP', 'dt', 'acP', 'coP']) {
+    if (o.b[k] != null && prevue(o, k) && o.d[k] != null && o.d[k] !== o.b[k]) return { k, n: o.d[k] - o.b[k] }
+  }
+  return null
+}
+function etendue(o) {
+  if (RANG[o.e] === 0) return [o.d.cree, T]
+  const x = dates(o), fin = (x.lv || x.ft || x.dt || x.ac || x.co)
+  return [o.d.oV, fin ? fin.v : T]
+}
+function jalons(o) {
+  const x = dates(o), j = []
+  if (x.co && RANG[o.e] === 1) j.push(['cp', x.co.v])
+  if (x.ac) j.push(['acte', x.ac.v])
+  if (x.lv) j.push(['livraison', x.lv.v])
+  return j
+}
+function prochaine(o) {
+  const x = dates(o), v = [x.co, x.ac, x.dt, x.ft, x.lv].filter((y) => y && y.k !== 'reel').map((y) => y.v)
+  if (o.d.lp != null && o.d.ap == null && RANG[o.e] === 2) v.push(o.d.lp)
+  return v.length ? Math.min(...v) : Infinity
+}
+
+// ─── Échelle ──────────────────────────────────────────────────────────────────
+let R0 = 0, R1 = 0, PPJ = 9, GAUCHE = 320
+function bornes() {
+  let a = T - 30, b = T + 200
+  for (const o of OPS) { const [x, y] = etendue(o); a = Math.min(a, x); b = Math.max(b, y) }
+  R0 = debMois(a - 10); R1 = ajMois(b + 20, 1)
+}
+const X = (d) => (d - R0) * PPJ + PPJ / 2
+function unites(type) {
+  const u = []
+  if (type === 'jour') for (let d = R0; d < R1; d++) u.push({ s: d, e: d + 1 })
+  if (type === 'semaine') for (let d = debSem(R0); d < R1; d += 7) u.push({ s: d, e: d + 7 })
+  if (type === 'mois') for (let d = R0; d < R1; d = ajMois(d, 1)) u.push({ s: d, e: ajMois(d, 1) })
+  if (type === 'trimestre') { let d = R0; while (D(d).getUTCMonth() % 3) d = ajMois(d, -1); for (; d < R1; d = ajMois(d, 3)) u.push({ s: d, e: ajMois(d, 3) }) }
+  if (type === 'annee') { let d = Date.UTC(D(R0).getUTCFullYear(), 0, 1) / MS; for (; d < R1; d = Date.UTC(D(d).getUTCFullYear() + 1, 0, 1) / MS) u.push({ s: d, e: Date.UTC(D(d).getUTCFullYear() + 1, 0, 1) / MS }) }
+  return u
+}
+function libelle(type, u) {
+  const x = D(u.s)
+  if (type === 'jour') return PPJ >= 24 ? `${JOURS[x.getUTCDay()].slice(0, 1).toUpperCase()} ${x.getUTCDate()}` : String(x.getUTCDate())
+  if (type === 'semaine') return PPJ * 7 >= 70 ? `S${semIso(u.s)} · ${x.getUTCDate()}/${x.getUTCMonth() + 1}` : `S${semIso(u.s)}`
+  if (type === 'mois') return PPJ * 30 >= 70 ? MOIS_L[x.getUTCMonth()] : MOIS[x.getUTCMonth()]
+  if (type === 'trimestre') return `T${Math.floor(x.getUTCMonth() / 3) + 1}`
+  if (type === 'annee') return String(x.getUTCFullYear())
+  return `${MOIS_L[x.getUTCMonth()]} ${x.getUTCFullYear()}`
+}
+function niveaux() {
+  if (S.echelle !== 'ajuste') return ECH[S.echelle]
+  return PPJ >= 22 ? ECH.jours : PPJ >= 6 ? ECH.semaines : PPJ >= 2 ? ECH.mois : ECH.trimestres
+}
+
+// ─── Dessin ───────────────────────────────────────────────────────────────────
+function visibles() {
+  return OPS.filter((o) => S.perimetre === 'toutes' || o.ref === 'CR' || o.inter.includes('CR'))
+}
+function groupes(ops) {
+  const cle = { ref: (o) => o.ref, ville: (o) => o.v, client: (o) => o.c, etape: (o) => o.e, aucun: () => '' }[S.groupe]
+  const m = new Map()
+  for (const o of ops) { const k = cle(o); if (!m.has(k)) m.set(k, []); m.get(k).push(o) }
+  const tri = S.groupe === 'etape' ? (a, b) => RANG[a] - RANG[b] : (a, b) => nomGroupe(a).localeCompare(nomGroupe(b), 'fr')
+  return [...m.keys()].sort(tri).map((k) => ({ k, ops: m.get(k).sort((a, b) => prochaine(a) - prochaine(b)) }))
+}
+function nomGroupe(k) { return S.groupe === 'ref' ? REFS[k] : S.groupe === 'etape' ? ETAPE[k] : k }
+function classeEtape(o) {
+  if (o.statut === 'standby') return 'sb'
+  const r = RANG[o.e]; return r <= 2 ? 's1' : r <= 4 ? 's2' : 's3'
+}
+
+function segments(o) {
+  const r = RANG[o.e], x = dates(o), out = []
+  if (r === 0) {
+    out.push({ ph: 'sous', a: o.d.cree, b: T, k: 'sous' })
+    return out
+  }
+  const phases = [
+    ['offre', 1, o.d.oV, x.co], ['compromis', 2, r >= 2 ? o.d.co : null, x.ac],
+    ['attente', 3, x.ac?.v, x.dt], ['travaux', 4, x.dt?.v, x.ft], ['deco', 5, x.ft?.v, x.lv],
+  ]
+  for (const [ph, rang, a, fin] of phases) {
+    if (a == null || !fin) continue
+    const b = fin.v
+    if (b <= a && ph === 'attente') continue
+    const style = fin.k === 'reel' ? 'reel' : fin.k
+    if (rang < r) out.push({ ph, a, b, k: 'reel' })
+    else if (rang > r) out.push({ ph, a, b, k: style === 'reel' ? 'prevu' : style })
+    else {
+      const gaucheLarge = Math.min(T, b) - a >= b - Math.max(a, T)
+      if (a < T) out.push({ ph, a, b: Math.min(T, b), k: 'reel', coupe: b > T ? 'gauche' : '', muet: b > T && !gaucheLarge })
+      if (b > T) out.push({ ph, a: Math.max(a, T), b, k: style, coupe: a < T ? 'droite' : '', muet: a < T && gaucheLarge })
+      if (b < T && fin.k === 'prevu') out.push({ ph, a: b, b: T, k: 'retard', retard: T - b, cle: fin.cle })
+    }
+  }
+  return out
+}
+
+function ligneTemps(o, W) {
+  const r = RANG[o.e], x = dates(o), h = []
+  const edit = modifiable(o) && o.statut !== 'standby'
+  const montrerRef = S.ref || S.sel === o.id
+  // référence initiale : barre fine sous la barre (première date prévue retrouvée dans le fil)
+  if (montrerRef && Object.keys(o.b).length) {
+    const B = (k, cur) => (o.b[k] != null ? o.b[k] : cur)
+    const tr = [[o.d.co, B('acP', x.ac?.v)], [B('dt', x.dt?.v), B('ftP', x.ft?.v)], [B('ftP', x.ft?.v), B('lvP', x.lv?.v)]]
+    for (const [a, b] of tr) if (a != null && b != null && b > a) h.push(`<span class="bl" style="left:${X(a)}px;width:${X(b) - X(a)}px"></span>`)
+  }
+  for (const s of segments(o)) {
+    const l = X(s.a), w = Math.max(3, X(s.b) - X(s.a))
+    if (s.k === 'sous') {
+      h.push(`<span class="seg sous" style="left:${l}px;width:${w}px"></span><span class="seg lib" style="left:${l + w + 8}px;top:50%;transform:translateY(-50%)">Sous offre depuis ${T - s.a} j</span>`)
+      continue
+    }
+    const mince = s.ph === 'attente' ? ' mince' : ''
+    const lib = s.muet ? '' : s.k === 'retard' ? signe(s.retard) : w > 92 ? PHASE[s.ph] : w > 30 ? COURT[s.ph] : ''
+    const tip = s.k === 'retard'
+      ? `<b>Retard de ${s.retard} j</b>\n${LIB[s.cle]} dépassée le ${fmt(s.a)}, étape pas encore franchie.`
+      : `<b>${PHASE[s.ph]}</b> · ${s.k === 'reel' ? 'réel' : s.k === 'prevu' ? 'prévu' : 'estimé (aucune date saisie)'}\nDu ${fmt(s.a)} au ${fmt(s.b)}`
+    h.push(`<span class="seg ${s.k}${mince} ph-${s.ph} ${s.coupe || ''}" style="left:${l}px;width:${w}px" data-tip="${esc(tip)}" data-op="${o.id}"${s.ph === 'travaux' && edit && x.dt && x.dt.k === 'prevu' && s.k !== 'retard' ? ' data-k="move"' : ''}>${esc(lib)}</span>`)
+  }
+  if (r === 0) return h.join('')
+  // échéance et accord de prêt
+  if (o.d.lp != null && r <= 2 && o.d.co != null) {
+    const alerte = o.d.ap == null && o.d.lp - T <= 7
+    const peut = edit && prevue(o, 'lp')
+    const t = `<b>Limite d’obtention du prêt</b>\n${fmt(o.d.lp)}${o.d.ap != null ? `\nAccord obtenu le ${fmt(o.d.ap)}` : alerte ? (o.d.lp < T ? `\nDépassée de ${T - o.d.lp} j, aucun accord saisi` : `\nDans ${o.d.lp - T} j, aucun accord saisi`) : ''}`
+    h.push(`<button type="button" class="dl${alerte ? ' alerte' : ''}${peut ? ' mobile' : ''}" style="left:${X(o.d.lp)}px" data-op="${o.id}" ${peut ? 'data-k="lp"' : ''} data-tip="${esc(t)}" aria-label="${esc(t.replace(/<\/?b>/g, '').replace(/\n/g, ', '))}"></button>`)
+  }
+  if (o.d.ap != null && r <= 2) h.push(`<span class="ok" style="left:${X(o.d.ap)}px" data-tip="${esc('<b>Accord de prêt</b>\n' + fmt(o.d.ap))}">${svgOk}</span>`)
+  // jalons
+  const late = r === 2 && x.ac && x.ac.k === 'prevu' && x.ac.v < T
+  const ms = []
+  if (x.ac) ms.push(['acte', x.ac, 'Acte authentique', late])
+  if (x.lv) ms.push(['livraison', x.lv, 'Livraison', x.lv.k === 'prevu' && x.lv.v < T])
+  if (r === 1 && x.co) ms.push(['cp', x.co, 'Compromis', x.co.k === 'prevu' && x.co.v < T])
+  for (const [type, j, nom, retard] of ms) {
+    const peut = edit && j.k !== 'reel'
+    const t = `<b>${nom}</b> · ${j.k === 'reel' ? 'réel' : j.k === 'prevu' ? 'prévu' : 'estimé'}\n${fmt(j.v)}${retard ? `\nDate dépassée de ${T - j.v} j` : ''}${peut ? '\nGlisser ou flèches pour décaler' : ''}`
+    h.push(`<button type="button" class="ms ms-${type} ${j.k}${retard ? ' late' : ''}${peut ? ' mobile' : ''}" style="left:${X(j.v)}px" data-op="${o.id}" ${peut ? `data-k="${j.cle}"` : ''} data-tip="${esc(t)}" aria-label="${esc(nom + ', ' + (j.k === 'reel' ? 'réel' : j.k) + ', ' + fmt(j.v))}"></button>`)
+  }
+  // poignées des fins d'étape prévues (début et fin des travaux)
+  if (edit) {
+    for (const [cle, j] of [['dt', x.dt], ['ftP', x.ft]]) {
+      if (!j || j.k === 'reel' || !prevue(o, cle)) continue
+      h.push(`<button type="button" class="hd" style="left:${X(j.v)}px" data-op="${o.id}" data-k="${cle}" data-tip="${esc(`<b>${LIB[cle]}</b>\n${fmt(j.v)}\nGlisser ou flèches pour décaler`)}" aria-label="${esc(LIB[cle] + ', ' + fmt(j.v))}"></button>`)
+    }
+  }
+  for (const c of conflits(o)) h.push(`<span class="cf" style="left:${X(c.v)}px" data-tip="${esc('<b>Chevauchement</b>\n' + c.txt)}">${svgAlerte}</span>`)
+  const dv = derive(o)
+  if (dv) {
+    const fin = Math.max(...[x.lv, x.ft, x.dt, x.ac, x.co].filter(Boolean).map((y) => y.v))
+    h.push(`<span class="slip${dv.n < 0 ? ' av' : ''}" style="left:${X(fin) + 12}px" data-tip="${esc(`<b>${LIB[dv.k]}</b>\nPremière date prévue : ${fmt(o.b[dv.k])}\nAujourd’hui : ${fmt(o.d[dv.k])}`)}">${svgHorloge}${signe(dv.n)}</span>`)
+  }
+  return h.join('')
+}
+
+function ligne(o) {
+  const cf = conflits(o).length, edit = modifiable(o)
+  const cls = `r${S.sel === o.id ? ' sel' : ''}${o.statut === 'standby' ? ' sb' : ''}${S.foc && !actifSur(o, S.foc) ? ' dim' : ''}`
+  return `<div class="${cls}" id="r-${o.id}" data-op="${o.id}">
+    <div class="rl" style="width:${GAUCHE}px" data-op="${o.id}" tabindex="0" role="button" aria-label="${esc(`${o.a}, ${o.v}, ${o.c}, ${ETAPE[o.e]}. Entrée pour les dates`)}">
+      <div class="nm"><b>${esc(S.compact ? `${o.a}, ${o.v}` : o.a)}</b><span>${esc(o.v)} · ${esc(o.c)}</span></div>
+      ${cf ? `<span class="cfb" title="Chevauchement de dates">${svgAlerte}</span>` : ''}
+      ${edit ? '' : `<span class="lock" title="Lecture seule : rejoindre l’opération pour la modifier">${svgCadenas}</span>`}
+      <span class="av" title="${esc(REFS[o.ref])}">${o.ref}</span>
+      <span class="pe ${classeEtape(o)}">${o.statut === 'standby' ? 'Standby' : esc(ETAPE[o.e])}</span>
+    </div>
+    <div class="rt" style="width:${(R1 - R0) * PPJ}px">${ligneTemps(o)}</div>
+  </div>`
+}
+const actifSur = (o, u) => { const [a, b] = etendue(o); return a < u.e && b >= u.s }
+
+function charge(ops, W) {
+  const bas = unites(niveaux().bas), h = []
+  for (const u of bas) {
+    const n = ops.filter((o) => actifSur(o, u)).length
+    if (!n) continue
+    const nj = ops.reduce((s, o) => s + jalons(o).filter(([, d]) => d >= u.s && d < u.e).length, 0)
+    const lv = n >= 6 ? 'h4' : n >= 4 ? 'h3' : n >= 2 ? 'h2' : 'h1'
+    const trop = S.groupe === 'ref' && n > 5
+    const w = (u.e - u.s) * PPJ
+    const foc = S.foc && S.foc.s === u.s && S.foc.e === u.e
+    h.push(`<span class="hc ${lv}${trop ? ' trop' : ''}${foc ? ' foc' : ''}" style="left:${(u.s - R0) * PPJ + 1}px;width:${w - 2}px" data-s="${u.s}" data-e="${u.e}" data-tip="${esc(`<b>${n} opération${n > 1 ? 's' : ''} en cours</b>${nj ? `\n${nj} jalon${nj > 1 ? 's' : ''} (compromis, acte, livraison)` : ''}\nDu ${fmtC(u.s)} au ${fmtC(u.e - 1)}${trop ? '\nAu-delà du seuil indicatif de 5 par référent' : ''}\nClic : mettre la période en évidence`)}">${w >= 16 ? n : ''}${nj && w >= 22 ? '<i></i>' : ''}</span>`)
+  }
+  return h.join('')
+}
+
+function rendre() {
+  const nv = niveaux()
+  if (S.echelle !== 'ajuste') PPJ = nv.ppj
+  GAUCHE = window.innerWidth < 700 ? 190 : 320
+  document.documentElement.style.setProperty('--rh', S.compact ? '28px' : '40px')
+  document.documentElement.style.setProperty('--bh', S.compact ? '12px' : '18px')
+  gi.classList.toggle('compact', S.compact)
+  const W = (R1 - R0) * PPJ
+  gi.style.width = GAUCHE + W + 'px'
+  const haut = unites(nv.haut), bas = unites(nv.bas)
+  const ops = visibles(), gr = groupes(ops)
+  // en-tête
+  let h = `<div class="gh"><div class="cl" style="width:${GAUCHE}px"><span>Opération</span><span>Réf.</span>${GAUCHE > 200 ? '<span style="width:92px;text-align:center">Étape</span>' : ''}</div><div class="ht" style="width:${W}px">`
+  for (const u of haut) h += `<div class="ut" style="left:${(u.s - R0) * PPJ}px;width:${(u.e - u.s) * PPJ}px">${esc(libelle(nv.haut, u))}</div>`
+  for (const u of bas) {
+    const we = nv.bas === 'jour' && [0, 6].includes(D(u.s).getUTCDay())
+    const auj = T >= u.s && T < u.e
+    h += `<div class="ub${we ? ' we' : ''}${auj ? ' auj' : ''}" style="left:${(u.s - R0) * PPJ}px;width:${(u.e - u.s) * PPJ}px">${esc(libelle(nv.bas, u))}</div>`
+  }
+  h += `<span class="chip-auj" style="left:${X(T)}px">Aujourd’hui</span></div></div>`
+  // corps
+  h += `<div class="gb"><div class="ov" style="left:${GAUCHE}px;width:${W}px">`
+  if (PPJ >= 6) for (let d = R0; d < R1; d++) if (D(d).getUTCDay() === 6) h += `<span class="we-b" style="left:${(d - R0) * PPJ}px;width:${2 * PPJ}px"></span>`
+  for (const u of bas) h += `<span class="vl" style="left:${(u.s - R0) * PPJ}px"></span>`
+  for (const u of haut) h += `<span class="vl fort" style="left:${(u.s - R0) * PPJ}px"></span>`
+  if (S.foc) h += `<span class="foc-b" style="left:${(S.foc.s - R0) * PPJ}px;width:${(S.foc.e - S.foc.s) * PPJ}px"></span>`
+  h += `<span class="auj-l" style="left:${X(T)}px"></span></div>`
+  for (const grp of gr) {
+    if (S.groupe !== 'aucun') {
+      const ferme = S.fermes.has(grp.k)
+      h += `<div class="r grp-r"><div class="rl" style="width:${GAUCHE}px"><button type="button" class="car${ferme ? ' ferme' : ''}" data-grp="${esc(grp.k)}" aria-expanded="${!ferme}" aria-label="${ferme ? 'Déplier' : 'Replier'} ${esc(nomGroupe(grp.k))}">▾</button>${S.groupe === 'ref' ? `<span class="av">${grp.k}</span>` : ''}<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(nomGroupe(grp.k))}</span><span class="nb">${grp.ops.length}</span></div><div class="rt" style="width:${W}px">${charge(grp.ops)}</div></div>`
+      if (ferme) continue
+    }
+    for (const o of grp.ops) h += ligne(o)
+  }
+  h += '</div>'
+  // pied : jalons à venir par période
+  h += `<div class="gf"><div class="cl" style="width:${GAUCHE}px">Jalons de l’équipe<span>compromis, actes, livraisons</span></div><div class="rt" style="width:${W}px;position:relative">`
+  for (const u of bas) {
+    const c = { cp: 0, acte: 0, livraison: 0 }
+    for (const o of ops) for (const [t, d] of jalons(o)) if (d >= u.s && d < u.e) c[t]++
+    const n = c.cp + c.acte + c.livraison
+    if (!n) continue
+    const w = (u.e - u.s) * PPJ
+    h += `<span class="fbx" style="left:${(u.s - R0) * PPJ}px;width:${w}px" data-tip="${esc(`<b>Du ${fmtC(u.s)} au ${fmtC(u.e - 1)}</b>\n${c.cp} compromis, ${c.acte} acte${c.acte > 1 ? 's' : ''}, ${c.livraison} livraison${c.livraison > 1 ? 's' : ''}`)}">${w >= 14 ? n : ''}${c.cp ? `<i style="height:${4 * c.cp}px;background:#8FB0D3"></i>` : ''}${c.acte ? `<i style="height:${4 * c.acte}px;background:var(--navy)"></i>` : ''}${c.livraison ? `<i style="height:${4 * c.livraison}px;background:var(--pos)"></i>` : ''}</span>`
+  }
+  h += '</div></div>'
+  gi.innerHTML = h
+  const nb = OPS.length, sb = OPS.filter((o) => o.statut === 'standby').length
+  $('compteur').textContent = `${nb} opérations en cours, dont ${sb} en standby · ${ops.length} affichées`
+  for (const [id, v] of [['c-groupe', S.groupe], ['c-echelle', S.echelle], ['c-perimetre', S.perimetre], ['c-role', S.role]]) for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === v))
+  $('t-ref').checked = S.ref; $('t-compact').checked = S.compact
+  $('moi-nom').textContent = S.role === 'admin' ? 'Admin' : 'Camille Roux'
+  $('moi-role').textContent = S.role === 'admin' ? 'Peut modifier toutes les opérations' : 'Modifie ses opérations et celles où elle intervient'
+  try { localStorage.setItem('gantt-maquette', JSON.stringify({ groupe: S.groupe, echelle: S.echelle, compact: S.compact })) } catch (e) {}
+}
+function rendreLigne(o) {
+  const el = $('r-' + o.id)
+  if (el) el.outerHTML = ligne(o)
+}
+function hauteur() { const t = g.getBoundingClientRect().top + window.scrollY; g.style.height = Math.max(440, Math.min(940, window.innerHeight - t - 70)) + 'px' }
+function allerA(d, part = 0.22) { g.scrollLeft = Math.max(0, X(d) - (g.clientWidth - GAUCHE) * part) }
+function jourAGauche() { return R0 + (g.scrollLeft + (g.clientWidth - GAUCHE) * 0.22) / PPJ }
+
+// ─── Infobulle ────────────────────────────────────────────────────────────────
+const tip = $('tip')
+function montrerTip(html, x, y) {
+  tip.innerHTML = html; tip.hidden = false
+  const r = tip.getBoundingClientRect()
+  tip.style.left = Math.min(window.innerWidth - r.width - 10, x + 14) + 'px'
+  tip.style.top = (y + r.height + 24 > window.innerHeight ? y - r.height - 12 : y + 18) + 'px'
+}
+g.addEventListener('pointerover', (e) => { const t = e.target.closest('[data-tip]'); if (t && !glisse) montrerTip(t.dataset.tip, e.clientX, e.clientY) })
+g.addEventListener('pointermove', (e) => { const t = e.target.closest('[data-tip]'); if (!glisse) { if (t) montrerTip(t.dataset.tip, e.clientX, e.clientY); else tip.hidden = true } })
+g.addEventListener('pointerleave', () => { if (!glisse) tip.hidden = true })
+g.addEventListener('focusin', (e) => { const t = e.target.closest('[data-tip]'); if (t) { const r = t.getBoundingClientRect(); montrerTip(t.dataset.tip, r.left, r.bottom) } })
+g.addEventListener('focusout', () => { tip.hidden = true })
+g.addEventListener('scroll', () => { if (!glisse) tip.hidden = true }, { passive: true })
+
+// ─── Glisser, clavier, annulation ─────────────────────────────────────────────
+const pile = []
+let glisse = null, minuterieToast = 0
+const opDe = (id) => OPS.find((o) => o.id === id)
+function annoncer(t) { $('annonce').textContent = t }
+function toast(txt, annuler) {
+  const el = $('toast')
+  el.innerHTML = `<span>${esc(txt)}</span>${annuler ? '<button type="button" id="b-annuler">Annuler</button>' : ''}`
+  el.hidden = false
+  clearTimeout(minuterieToast); minuterieToast = setTimeout(() => { el.hidden = true }, 6000)
+  if (annuler) $('b-annuler').onclick = annulerDernier
+}
+function resume(o, d0, cle) {
+  const k0 = cle === 'move' ? 'dt' : cle
+  const avant = valeur(o, d0, k0), apres = valeur(o, o.d, k0)
+  const autres = CHAINE.filter((k) => k !== k0 && !(cle === 'move' && k === 'ftP') && o.d[k] !== d0[k]).length
+  const quoi = cle === 'move' ? 'Chantier' : LIB[k0]
+  return `${quoi} : ${fmtC(apres)} (${signe(apres - avant)})${autres ? `, ${autres} date${autres > 1 ? 's' : ''} suivante${autres > 1 ? 's' : ''} décalée${autres > 1 ? 's' : ''}` : ''}`
+}
+function valider(o, d0, cle) {
+  if (CHAINE.concat('lp').every((k) => o.d[k] === d0[k])) return
+  pile.push({ id: o.id, d: d0 })
+  const t = resume(o, d0, cle) + ' · ' + o.a
+  toast(t, true); annoncer(t)
+  rendre(); if (S.sel === o.id) panneau(o)
+}
+function annulerDernier() {
+  const x = pile.pop(); if (!x) return
+  const o = opDe(x.id); o.d = x.d
+  rendre(); if (S.sel === o.id) panneau(o)
+  toast('Modification annulée', false); annoncer('Modification annulée')
+}
+g.addEventListener('pointerdown', (e) => {
+  const t = e.target.closest('[data-k]')
+  if (!t || e.button !== 0) return
+  const o = opDe(t.dataset.op)
+  glisse = { o, cle: t.dataset.k, x0: e.clientX, d0: { ...o.d }, bouge: false, delta: 0, el: t }
+  e.preventDefault()
+})
+document.addEventListener('pointermove', (e) => {
+  if (!glisse) return
+  const dx = e.clientX - glisse.x0
+  if (!glisse.bouge && Math.abs(dx) < 5) return
+  glisse.bouge = true
+  const delta = Math.round(dx / PPJ)
+  const o = glisse.o
+  o.d = appliquer(o, glisse.d0, glisse.cle, delta, e.altKey)
+  rendreLigne(o)
+  const row = $('r-' + o.id).querySelector('.rt')
+  const x0 = dates(o, glisse.d0)
+  const fant = []
+  if (glisse.cle === 'move') fant.push([x0.dt.v, x0.ft.v])
+  else { const v = valeur(o, glisse.d0, glisse.cle); fant.push([v - 0.5, v + 0.5]) }
+  for (const [a, b] of fant) row.insertAdjacentHTML('afterbegin', `<span class="fant" style="left:${X(a)}px;width:${Math.max(6, X(b) - X(a))}px"></span>`)
+  const k0 = glisse.cle === 'move' ? 'dt' : glisse.cle
+  const avant = valeur(o, glisse.d0, k0), apres = valeur(o, o.d, k0)
+  const suiv = CHAINE.filter((k) => k !== k0 && !(glisse.cle === 'move' && k === 'ftP') && o.d[k] !== glisse.d0[k]).map((k) => LIB[k].toLowerCase())
+  montrerTip(`<b>${glisse.cle === 'move' ? 'Chantier' : LIB[k0]}</b>\n${fmt(avant)} → ${fmt(apres)} (${signe(apres - avant)})${suiv.length ? `\nDécale aussi : ${suiv.join(', ')}` : ''}${glisse.cle !== 'lp' ? '\nAlt : ne déplacer que cette date · Échap : annuler' : '\nÉchap : annuler'}`, e.clientX, e.clientY)
+})
+document.addEventListener('pointerup', (e) => {
+  if (!glisse) return
+  const x = glisse; glisse = null; tip.hidden = true
+  if (x.bouge) valider(x.o, x.d0, x.cle)
+  else ouvrir(x.o)
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (glisse) { glisse.o.d = glisse.d0; rendreLigne(glisse.o); glisse = null; tip.hidden = true; return }
+    if (!$('pn').hidden) { fermer(); return }
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.matches('input')) { e.preventDefault(); annulerDernier() }
+})
+g.addEventListener('keydown', (e) => {
+  const t = e.target
+  if (t.dataset && t.dataset.k && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault()
+    const o = opDe(t.dataset.op), d0 = { ...o.d }
+    const delta = (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 7 : 1)
+    o.d = appliquer(o, d0, t.dataset.k, delta, e.altKey)
+    const cle = t.dataset.k
+    valider(o, d0, cle)
+    const n = $('r-' + o.id)?.querySelector(`[data-k="${cle}"]`); if (n) n.focus()
+    return
+  }
+  if (e.key === 'Enter' && t.classList.contains('rl')) ouvrir(opDe(t.dataset.op))
+})
+g.addEventListener('click', (e) => {
+  const c = e.target.closest('.car')
+  if (c) { const k = c.dataset.grp; S.fermes.has(k) ? S.fermes.delete(k) : S.fermes.add(k); rendre(); return }
+  const hc = e.target.closest('.hc')
+  if (hc) { const u = { s: +hc.dataset.s, e: +hc.dataset.e }; S.foc = S.foc && S.foc.s === u.s ? null : u; rendre(); return }
+  const rl = e.target.closest('.rl[data-op]')
+  if (rl) ouvrir(opDe(rl.dataset.op))
+})
+g.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey && !e.metaKey) return
+  e.preventDefault()
+  const ordre = ['trimestres', 'mois', 'semaines', 'jours']
+  const i = Math.max(0, ordre.indexOf(S.echelle === 'ajuste' ? 'mois' : S.echelle))
+  const j = Math.min(3, Math.max(0, i + (e.deltaY < 0 ? 1 : -1)))
+  if (ordre[j] !== S.echelle) changerEchelle(ordre[j])
+}, { passive: false })
+
+// ─── Panneau des dates (alternative au glisser) ───────────────────────────────
+function ouvrir(o) {
+  S.sel = o.id; rendre(); panneau(o); $('pn').hidden = false
+  $('pn').querySelector('.x').focus()
+}
+function fermer() {
+  const id = S.sel; $('pn').hidden = true; S.sel = null; rendre()
+  const r = $('r-' + id)?.querySelector('.rl'); if (r) r.focus()
+}
+function panneau(o) {
+  const x = dates(o), edit = modifiable(o) && o.statut !== 'standby'
+  const ligneD = (lib, v, k, cle) => {
+    if (v == null) return ''
+    const tag = k === 'reel' ? '<span class="tag t-r">réel</span>' : k === 'prevu' ? '<span class="tag t-p">prévu</span>' : '<span class="tag t-e">estimé</span>'
+    const champ = cle && edit && k !== 'reel'
+      ? `<input type="date" id="pn-${cle}" data-cle="${cle}" value="${iso(v)}" aria-label="${esc(LIB[cle])}">`
+      : `<span>${esc(fmt(v))}</span>`
+    return `<tr><td>${esc(lib)}${tag}</td><td>${champ}</td></tr>`
+  }
+  const r = RANG[o.e]
+  let lignes = ''
+  if (r === 0) lignes = `<tr><td>Sous offre depuis</td><td>${fmt(o.d.cree)}</td></tr>`
+  else {
+    lignes += ligneD('Offre validée', o.d.oV, 'reel')
+    lignes += ligneD('Compromis', x.co?.v, x.co?.k, 'coP')
+    if (o.d.lp != null && r <= 2) lignes += ligneD('Limite de prêt', o.d.lp, prevue(o, 'lp') ? 'prevu' : 'reel', 'lp')
+    if (o.d.ap != null) lignes += ligneD('Accord de prêt', o.d.ap, 'reel')
+    lignes += ligneD('Acte', x.ac?.v, x.ac?.k, 'acP')
+    lignes += ligneD('Début des travaux', x.dt?.v, x.dt?.k, 'dt')
+    lignes += ligneD('Fin des travaux', x.ft?.v, x.ft?.k, 'ftP')
+    lignes += ligneD('Livraison', x.lv?.v, x.lv?.k, 'lvP')
+  }
+  const derives = Object.keys(o.b).filter((k) => o.d[k] != null && o.d[k] !== o.b[k]).map((k) => `<tr><td>${esc(LIB[k])}</td><td>${fmtC(o.b[k])} → ${fmtC(o.d[k])} <b style="color:${o.d[k] > o.b[k] ? 'var(--neg)' : 'var(--pos)'}">${signe(o.d[k] - o.b[k])}</b></td></tr>`).join('')
+  const cf = conflits(o)
+  $('pn').innerHTML = `<button type="button" class="x" aria-label="Fermer">×</button>
+    <h2>${esc(o.a)}</h2>
+    <div class="meta">${esc(o.v)} · ${esc(o.c)} · ${esc(REFS[o.ref])} · ${o.statut === 'standby' ? 'Standby' : esc(ETAPE[o.e])}</div>
+    ${!modifiable(o) ? `<div class="bandeau">Lecture seule. Rejoindre l’opération pour la modifier.</div>` : o.statut === 'standby' ? '<div class="bandeau">Opération en standby : dates figées jusqu’à la reprise.</div>' : ''}
+    ${cf.length ? `<div class="bandeau" style="background:var(--neg-wash);color:var(--neg)">${cf.map((c) => esc(c.txt)).join('<br>')}</div>` : ''}
+    <h3>Dates</h3><table>${lignes}</table>
+    ${edit && r > 0 ? '<p style="font-size:12px;color:var(--mist);margin:8px 0 0">Retarder une date décale les dates prévues qui suivent du même écart. Avancer une date ne décale rien.</p>' : ''}
+    ${derives ? `<h3>Depuis la première date prévue</h3><table>${derives}</table>` : ''}
+    <button type="button" class="ouvrir">Ouvrir l’opération</button>`
+  $('pn').querySelector('.x').onclick = fermer
+  for (const inp of $('pn').querySelectorAll('input[data-cle]')) {
+    inp.onchange = () => {
+      if (!inp.value) return
+      const cle = inp.dataset.cle, d0 = { ...o.d }
+      const delta = deIso(inp.value) - valeur(o, d0, cle)
+      o.d = appliquer(o, d0, cle, delta, false)
+      valider(o, d0, cle)
+    }
+  }
+}
+
+// ─── Réglages ─────────────────────────────────────────────────────────────────
+function changerEchelle(v) {
+  const j = jourAGauche()
+  S.echelle = v; rendre(); allerA(j)
+}
+$('c-echelle').onclick = (e) => { const b = e.target.closest('button'); if (b) changerEchelle(b.dataset.v) }
+$('c-groupe').onclick = (e) => { const b = e.target.closest('button'); if (b) { S.groupe = b.dataset.v; S.fermes.clear(); rendre() } }
+$('c-perimetre').onclick = (e) => { const b = e.target.closest('button'); if (b) { S.perimetre = b.dataset.v; rendre() } }
+$('c-role').onclick = (e) => { const b = e.target.closest('button'); if (b) { S.role = b.dataset.v; rendre(); if (S.sel) panneau(opDe(S.sel)) } }
+$('t-ref').onchange = (e) => { S.ref = e.target.checked; rendre() }
+$('t-compact').onchange = (e) => { S.compact = e.target.checked; rendre() }
+$('b-auj').onclick = () => allerA(T)
+$('b-ajuster').onclick = () => {
+  let a = Infinity, b = -Infinity
+  for (const o of visibles()) { const [x, y] = etendue(o); a = Math.min(a, x); b = Math.max(b, y) }
+  S.echelle = 'ajuste'; PPJ = Math.max(0.6, (g.clientWidth - GAUCHE - 30) / (b - a + 10))
+  rendre(); g.scrollLeft = Math.max(0, (a - 5 - R0) * PPJ)
+  for (const bt of $('c-echelle').querySelectorAll('button')) bt.setAttribute('aria-pressed', 'false')
+}
+window.addEventListener('resize', () => { const j = jourAGauche(); rendre(); hauteur(); allerA(j) })
+
+document.documentElement.lang = 'fr'
+bornes(); rendre(); hauteur(); allerA(T)
+}
+</script>

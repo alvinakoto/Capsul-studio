@@ -2,13 +2,18 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { LogOutIcon, PlusIcon } from 'lucide-react'
-import { NAV, NOUVEAU_PROJET, estActif, useUtilisateur } from './navigation'
+import { DropdownMenu } from 'radix-ui'
+import { ChevronDownIcon, LogOutIcon, PlusIcon } from 'lucide-react'
+import { NOUVEAU, NOUVEAU_PROJET, entreesNav, estActif } from './navigation'
+import { useUtilisateur } from './utilisateur'
 
 // Barre latérale, à partir de 1 024 px. En dessous : BarreNavigationMobile.
 // Largeur : --cs-sidebar, dans globals.css.
 
-export default function Sidebar() {
+const CTA_NOUVEAU =
+  'w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-[13px] font-semibold text-white transition-colors bg-[var(--cs-gold)] hover:bg-[#B8841F]'
+
+export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
   const pathname = usePathname()
   const { nom, role, deconnecter } = useUtilisateur()
 
@@ -37,7 +42,7 @@ export default function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 px-3 pt-4 space-y-0.5" aria-label="Navigation principale">
-        {NAV.map(({ href, label, Icone }) => {
+        {entreesNav(suiviActif).map(({ href, label, Icone }) => {
           const actif = estActif(pathname, href)
           return (
             <Link
@@ -56,16 +61,20 @@ export default function Sidebar() {
           )
         })}
 
-        {/* CTA nouveau projet */}
+        {/* CTA : nouveau projet (drapeau éteint), ou choix nouveau client / nouvelle fiche (allumé) */}
         <div className="pt-3">
-          <Link
-            href={NOUVEAU_PROJET}
-            aria-current={estActif(pathname, NOUVEAU_PROJET) ? 'page' : undefined}
-            className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-[13px] font-semibold text-white transition-colors bg-[var(--cs-gold)] hover:bg-[#B8841F]"
-          >
-            <PlusIcon size={14} strokeWidth={2.4} aria-hidden="true" />
-            Nouveau projet
-          </Link>
+          {suiviActif ? (
+            <MenuNouveau pathname={pathname} />
+          ) : (
+            <Link
+              href={NOUVEAU_PROJET}
+              aria-current={estActif(pathname, NOUVEAU_PROJET) ? 'page' : undefined}
+              className={CTA_NOUVEAU}
+            >
+              <PlusIcon size={14} strokeWidth={2.4} aria-hidden="true" />
+              Nouveau projet
+            </Link>
+          )}
         </div>
       </nav>
 
@@ -91,5 +100,44 @@ export default function Sidebar() {
         </button>
       </div>
     </aside>
+  )
+}
+
+/** Bouton « Nouveau » : menu « Nouveau client » / « Nouvelle opération » / « Nouvelle fiche » (liens, aucune fenêtre ouverte depuis le menu). */
+function MenuNouveau({ pathname }: { pathname: string }) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger
+        className={`${CTA_NOUVEAU} group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cs-gold)]`}
+      >
+        <PlusIcon size={14} strokeWidth={2.4} aria-hidden="true" />
+        Nouveau
+        <ChevronDownIcon
+          size={14} strokeWidth={2.2} aria-hidden="true"
+          className="ml-auto transition-transform group-data-[state=open]:rotate-180"
+        />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          side="bottom"
+          align="start"
+          sideOffset={6}
+          className="z-50 w-[196px] rounded-xl border border-[var(--cs-line)] bg-white p-1.5 shadow-[0_2px_6px_rgba(14,34,64,.06),0_18px_40px_-18px_rgba(14,34,64,.45)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none"
+        >
+          {NOUVEAU.map(({ href, label, Icone }) => (
+            <DropdownMenu.Item key={href} asChild>
+              <Link
+                href={href}
+                aria-current={estActif(pathname, href) ? 'page' : undefined}
+                className="flex h-10 items-center gap-2.5 rounded-lg px-3 text-[13px] font-semibold text-[var(--cs-navy)] outline-none transition-colors data-highlighted:bg-[var(--cs-ivory)]"
+              >
+                <Icone size={16} strokeWidth={1.9} className="text-[var(--cs-gold-ink)]" aria-hidden="true" />
+                {label}
+              </Link>
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   )
 }

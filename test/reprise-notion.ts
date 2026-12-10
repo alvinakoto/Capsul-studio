@@ -1,0 +1,643 @@
+// Scripts de reprise Notion (scripts/reprise-notion/), sans Notion ni production. Lancer avec :
+//   npx tsx test/reprise-notion.ts
+//   REPRISE_PG_TEST=postgres://postgres:postgres@<ip du conteneur capsul-pg>:5432/capsul_reprise_script npx tsx test/reprise-notion.ts
+// La seconde forme ajoute l'enregistrement dans reprise.notion_brut, sur une base du banc où les migrations sont
+// appliquées (test/rls/lancer.sh --db capsul_reprise_script --migrations-seules). Jamais une base Supabase.
+//   1. Client de l'API : en-têtes, pagination, nouvel essai sur 429 et 503, erreur nommée, propriété paginée.
+//   2. Page : propriétés relues si tronquées, fichiers listés sans lien signé, texte des blocs et sous-pages,
+//      empreinte stable quand seuls les liens signés ou les avatars changent.
+//   3. Schéma comparé à l'inventaire attendu ; statistiques et versions de l'inventaire ; règles partagées
+//      (personnes d'un nom, adresses d'un champ mail, répartition des adresses entre les personnes) ;
+//      rapprochement des clients (clé de nom, niveaux, dossiers, décisions, contrôle, rapports).
+//   4. Enregistrement (si REPRISE_PG_TEST) : nouvelles, inchangées, modifiées, absentes, anomalies, transaction.
+import postgres from 'postgres'
+import { COLONNES } from '../scripts/reprise-notion/bases'
+import { enregistrerLecture } from '../scripts/reprise-notion/base-postgres'
+import { inventorier, enMarkdown, statistique } from '../scripts/reprise-notion/inventaire'
+import { clientNotion, ErreurNotion, VERSION_NOTION, type ClientNotion, type ObjetNotion } from '../scripts/reprise-notion/notion'
+import { comparerSchema, lirePage, type PageLue } from '../scripts/reprise-notion/pages'
+import {
+  adressesDuChamp, cleDeNom, comparerNoms, ecartDeLettres, personnesDuNom, premierChargeActif, prenomEtNom, repartirAdresses,
+  similariteTrigrammes, statutClient, statutOperation, villeDuCatalogue, type CompteStudio,
+} from '../scripts/reprise-notion/regles'
+import { lireDecisions, rapprocher, type Decision, type PageSource } from '../scripts/reprise-notion/rapprochement'
+import { bilan, decisionsARemplir, enMarkdown as rapportRapprochement } from '../scripts/reprise-notion/rapprocher'
+import { canonique, sha256 } from '../scripts/reprise-notion/commun'
+import { planifierClients } from '../scripts/reprise-notion/import-clients'
+import { importerClients, rapportImport, retirerImport } from '../scripts/reprise-notion/importer'
+import { lireMembres, resoudreMembres, type Membres } from '../scripts/reprise-notion/membres'
+
+let echecs = 0
+let verifications = 0
+function verifier(libelle: string, obtenu: unknown, attendu: unknown) {
+  verifications++
+  const a = JSON.stringify(obtenu)
+  const b = JSON.stringify(attendu)
+  if (a !== b) {
+    echecs++
+    console.error(`❌ ${libelle} : ${a}, attendu ${b}`)
+  }
+}
+
+// ─── Faux Notion ────────────────────────────────────────────────────────────────────────────────────────────
+
+interface Requete { url: string; methode: string; corps: unknown; entetes: Record<string, string> }
+
+function fauxFetch(reponses: (Response | (() => Response))[]) {
+  const requetes: Requete[] = []
+  const impl = (async (url: string | URL, init?: RequestInit) => {
+    requetes.push({
+      url: String(url), methode: init?.method ?? 'GET',
+      corps: init?.body ? JSON.parse(String(init.body)) : undefined,
+      entetes: init?.headers as Record<string, string>,
+    })
+    const r = reponses.shift()
+    if (!r) throw new Error(`requête inattendue : ${String(url)}`)
+    return typeof r === 'function' ? r() : r
+  }) as typeof fetch
+  return { impl, requetes }
+}
+
+const json = (corps: unknown, statut = 200, entetes: Record<string, string> = {}) =>
+  new Response(JSON.stringify(corps), { status: statut, headers: { 'content-type': 'application/json', ...entetes } })
+
+async function testsClient() {
+  const attentes: number[] = []
+  const attendre = async (ms: number) => { attentes.push(ms) }
+
+  const f1 = fauxFetch([
+    json({ object: 'list', results: [{ id: 'p1', object: 'page' }], has_more: true, next_cursor: 'c2' }),
+    json({ object: 'list', results: [{ id: 'p2', object: 'page' }], has_more: false, next_cursor: null }),
+  ])
+  const c1 = clientNotion({ jeton: 'secret-essai', fetchImpl: f1.impl, attendre })
+  const pages = await c1.pagesDeLaSource('source-1')
+  verifier('Pagination : deux pages de résultats réunies', pages.map((p) => p.id), ['p1', 'p2'])
+  verifier('Requête de source : POST sur /data_sources/<id>/query', [f1.requetes[0].methode, f1.requetes[0].url],
+    ['POST', 'https://api.notion.com/v1/data_sources/source-1/query'])
+  verifier('Seconde page demandée avec le curseur', f1.requetes[1].corps, { page_size: 100, start_cursor: 'c2' })
+  verifier('En-têtes : jeton et version de l\'API', [f1.requetes[0].entetes.Authorization, f1.requetes[0].entetes['Notion-Version']],
+    ['Bearer secret-essai', VERSION_NOTION])
+  verifier('Deux appels comptés', c1.appels(), 2)
+
+  attentes.length = 0
+  const f2 = fauxFetch([
+    json({ object: 'error', code: 'rate_limited', message: 'trop vite' }, 429, { 'retry-after': '2' }),
+    json({ object: 'error', code: 'service_unavailable', message: 'indisponible' }, 503),
+    json({ id: 'source-1', object: 'data_source', properties: {} }),
+  ])
+  const c2 = clientNotion({ jeton: 'x', fetchImpl: f2.impl, attendre })
+  const schema = await c2.sourceDeDonnees('source-1')
+  verifier('429 puis 503 : la troisième tentative aboutit', schema.id, 'source-1')
+  verifier('429 : attente du délai Retry-After (2 s)', attentes.includes(2000), true)
+  verifier('503 : nouvel essai après une attente croissante', attentes.filter((a) => a >= 1000).length >= 2, true)
+
+  const f3 = fauxFetch([json({ object: 'error', code: 'object_not_found', message: 'Could not find data_source' }, 404)])
+  const c3 = clientNotion({ jeton: 'x', fetchImpl: f3.impl, attendre })
+  let erreur: unknown = null
+  try { await c3.sourceDeDonnees('inconnue') } catch (e) { erreur = e }
+  verifier('404 : erreur nommée, sans nouvel essai', [erreur instanceof ErreurNotion, (erreur as ErreurNotion).statut, (erreur as ErreurNotion).code, f3.requetes.length],
+    [true, 404, 'object_not_found', 1])
+
+  const f4 = fauxFetch([
+    json({ object: 'list', results: [{ object: 'property_item', type: 'rich_text', rich_text: { plain_text: 'a' } }], has_more: true, next_cursor: 'k' }),
+    json({ object: 'list', results: [{ object: 'property_item', type: 'rich_text', rich_text: { plain_text: 'b' } }], has_more: false, next_cursor: null }),
+  ])
+  const c4 = clientNotion({ jeton: 'x', fetchImpl: f4.impl, attendre })
+  const elements = await c4.elementsDePropriete('page-1', 'a%3Bb')
+  verifier('Propriété paginée : éléments des deux pages', elements.map((e) => (e.rich_text as { plain_text: string }).plain_text), ['a', 'b'])
+  verifier('Identifiant de propriété encodé dans le chemin', f4.requetes[0].url.includes('/properties/a%253Bb?page_size=100'), true)
+}
+
+// ─── Pages ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+function fauxClient(blocs: Record<string, ObjetNotion[]>, proprietes: Record<string, ObjetNotion[]> = {}) {
+  const appels = { blocs: 0, proprietes: 0 }
+  const client: ClientNotion = {
+    appels: () => appels.blocs + appels.proprietes,
+    sourceDeDonnees: async () => { throw new Error('non prévu') },
+    pagesDeLaSource: async () => [],
+    blocsEnfants: async (id) => { appels.blocs++; return blocs[id] ?? [] },
+    elementsDePropriete: async (pageId, proprieteId) => { appels.proprietes++; return proprietes[`${pageId}:${proprieteId}`] ?? [] },
+  }
+  return { client, appels }
+}
+
+const rt = (t: string) => ({ type: 'text', plain_text: t, text: { content: t } })
+
+function pageEssai({ lien = 'https://prod-files-secure.s3.amazonaws.com/abc/devis%20signe.pdf?X-Amz-Signature=1', expiration = '2026-12-05T10:00:00Z', avatar = 'https://a/1.png', prix = 120000 } = {}): ObjetNotion {
+  return {
+    object: 'page', id: '11111111-1111-4111-8111-111111111111', created_time: '2025-03-01T10:00:00.000Z',
+    last_edited_time: '2026-12-01T09:00:00.000Z', in_trash: false, url: 'https://www.notion.so/page-essai',
+    properties: {
+      'Adresse du projet': { id: 'title', type: 'title', title: [rt('3 rue '), rt('de l\'Essai')] },
+      'Prix d\'achat': { id: 'p1', type: 'number', number: prix },
+      'Devis validés': {
+        id: 'f1', type: 'files', files: [
+          { name: 'devis signe.pdf', type: 'file', file: { url: lien, expiry_time: expiration } },
+          { name: 'Plans', type: 'external', external: { url: 'https://exemple.fr/plans.pdf' } },
+        ],
+      },
+      'Personne assignées': { id: 'pe', type: 'people', people: [{ object: 'user', id: 'u1', name: 'Eloïse TEST', avatar_url: avatar }] },
+      'Résumé': { id: 'r1', type: 'rich_text', rich_text: Array.from({ length: 25 }, (_, i) => rt(`m${i} `)) },
+      'Projets': { id: 're', type: 'relation', relation: [{ id: 'x1' }], has_more: true },
+    },
+  }
+}
+
+async function testsPages() {
+  const blocs: Record<string, ObjetNotion[]> = {
+    '11111111-1111-4111-8111-111111111111': [
+      { object: 'block', id: 'b1', type: 'heading_2', heading_2: { rich_text: [rt('Notes')] }, has_children: false },
+      { object: 'block', id: 'b2', type: 'paragraph', paragraph: { rich_text: [rt('Visite faite.')] }, has_children: false },
+      { object: 'block', id: 'b3', type: 'bulleted_list_item', bulleted_list_item: { rich_text: [rt('Cuisine')] }, has_children: true },
+      { object: 'block', id: 'b4', type: 'to_do', to_do: { rich_text: [rt('Appeler le notaire')], checked: true }, has_children: false },
+      { object: 'block', id: 'b5', type: 'child_page', child_page: { title: 'Chantier' }, has_children: true },
+      { object: 'block', id: 'b6', type: 'child_database', child_database: { title: 'Suivi' }, has_children: false },
+    ],
+    b3: [{ object: 'block', id: 'b31', type: 'paragraph', paragraph: { rich_text: [rt('à refaire')] }, has_children: false }],
+    b5: [
+      { object: 'block', id: 'b51', type: 'paragraph', paragraph: { rich_text: [rt('Semaine 1')] }, has_children: false },
+      { object: 'block', id: 'b52', type: 'image', image: { type: 'file', file: { url: 'https://prod-files-secure.s3.amazonaws.com/x/photo%201.jpg?sig=2', expiry_time: 'z' }, caption: [] }, has_children: false },
+    ],
+  }
+  const proprietes = {
+    '11111111-1111-4111-8111-111111111111:r1': Array.from({ length: 30 }, (_, i) => ({ object: 'property_item', id: 'r1', type: 'rich_text', rich_text: rt(`m${i} `) })) as ObjetNotion[],
+    '11111111-1111-4111-8111-111111111111:re': [{ object: 'property_item', id: 're', type: 'relation', relation: { id: 'x1' } }, { object: 'property_item', id: 're', type: 'relation', relation: { id: 'x2' } }] as ObjetNotion[],
+  }
+  const { client, appels } = fauxClient(blocs, proprietes)
+  const page = await lirePage(client, 'suivi_projets', pageEssai())
+  verifier('Titre en texte brut', page.titre, '3 rue de l\'Essai')
+  verifier('Fichiers : propriété, rang, nom, type ; lien externe gardé, lien signé jamais', page.fichiers.slice(0, 2), [
+    { propriete: 'Devis validés', rang: 0, nom: 'devis signe.pdf', type: 'file' },
+    { propriete: 'Devis validés', rang: 1, nom: 'Plans', type: 'external', url: 'https://exemple.fr/plans.pdf' },
+  ])
+  const devis = (page.proprietes['Devis validés'] as { files: { file?: object }[] }).files[0].file
+  verifier('Propriétés : lien signé et expiration retirés', devis, {})
+  verifier('Propriétés : avatar retiré, personne gardée', (page.proprietes['Personne assignées'] as { people: object[] }).people[0],
+    { object: 'user', id: 'u1', name: 'Eloïse TEST' })
+  verifier('Texte tronqué à 25 morceaux : relu en entier (30)', ((page.proprietes['Résumé'] as { rich_text: unknown[] }).rich_text).length, 30)
+  verifier('Relation marquée has_more : relue en entier', ((page.proprietes['Projets'] as { relation: unknown[] }).relation).length, 2)
+  verifier('Deux propriétés relues, pas davantage', appels.proprietes, 2)
+  verifier('Texte des blocs, listes, cases et sous-page', page.contenu?.split('\n'), [
+    '## Notes', 'Visite faite.', '- Cuisine', 'à refaire', '[x] Appeler le notaire', '## Chantier', 'Semaine 1',
+    '[image : photo 1.jpg]', '[base de données incluse : Suivi, non lue]',
+  ])
+  verifier('Fichier d\'une sous-page listé avec sa source', page.fichiers[2], { propriete: '(sous-page) Chantier', rang: 0, nom: 'photo 1.jpg', type: 'file' })
+  verifier('Empreinte : sha256 en hexadécimal', /^[0-9a-f]{64}$/.test(page.empreinte), true)
+
+  const meme = await lirePage(fauxClient(blocs, proprietes).client, 'suivi_projets',
+    pageEssai({ lien: 'https://prod-files-secure.s3.amazonaws.com/abc/devis%20signe.pdf?X-Amz-Signature=2', expiration: '2026-12-05T11:00:00Z', avatar: 'https://a/2.png' }))
+  verifier('Empreinte inchangée quand seuls le lien signé, son expiration et l\'avatar changent', meme.empreinte, page.empreinte)
+  const autre = await lirePage(fauxClient(blocs, proprietes).client, 'suivi_projets', pageEssai({ prix: 118000 }))
+  verifier('Empreinte changée quand un montant change', autre.empreinte !== page.empreinte, true)
+
+  const sans = fauxClient(blocs, proprietes)
+  const pageSansContenu = await lirePage(sans.client, 'suivi_projets', pageEssai(), { contenu: false })
+  verifier('Sans contenu : aucun bloc lu, contenu vide', [sans.appels.blocs, pageSansContenu.contenu], [0, null])
+  const corbeille = await lirePage(fauxClient({}).client, 'interactions', { ...pageEssai(), in_trash: true, properties: {} })
+  verifier('Page dans la corbeille signalée', corbeille.dans_corbeille, true)
+}
+
+// ─── Schéma et inventaire ───────────────────────────────────────────────────────────────────────────────────
+
+function testsInventaire() {
+  const schema: ObjetNotion = {
+    id: 's', object: 'data_source', properties: {
+      'Adresse du projet': { type: 'title' }, 'Prix d\'achat': { type: 'rich_text' }, 'Nouvelle colonne': { type: 'checkbox' },
+      ...Object.fromEntries(Object.entries(COLONNES.suivi_projets).filter(([n]) => !['Adresse du projet', 'Prix d\'achat', 'Résumé'].includes(n)).map(([n, c]) => [n, { type: c.type }])),
+    },
+  }
+  verifier('Schéma : colonne ajoutée, disparue et changée de type', comparerSchema(schema, COLONNES.suivi_projets), [
+    { colonne: 'Nouvelle colonne', ecart: 'non_inventoriee', trouve: 'checkbox' },
+    { colonne: 'Prix d\'achat', ecart: 'type_change', attendu: 'number', trouve: 'rich_text' },
+    { colonne: 'Résumé', ecart: 'absente', attendu: 'rich_text' },
+  ])
+  const sansProjets = (code: 'clients_capsul' | 'campagne_partenaires_2025') => comparerSchema(
+    { id: 's', object: 'data_source', properties: Object.fromEntries(Object.entries(COLONNES[code]).filter(([n]) => n !== 'Projets').map(([n, c]) => [n, { type: c.type }])) },
+    COLONNES[code],
+  )
+  verifier('Schéma : « Projets » (absenteAdmise) peut manquer sans écart', [sansProjets('clients_capsul'), sansProjets('campagne_partenaires_2025')], [[], []])
+
+  const page = (proprietes: Record<string, unknown>, i: number): PageLue => ({
+    base: 'clients_recherche', page_id: `00000000-0000-4000-8000-00000000000${i}`, titre: null, proprietes, fichiers: [],
+    contenu: null, cree_le: '', modifie_le: '', dans_corbeille: false, url: null, empreinte: 'e'.repeat(64),
+  })
+  const pages = [
+    page({ 'État client': { type: 'status', status: { name: 'Libre' } }, 'Budget': { type: 'number', number: 150000 }, 'E-mail': { type: 'email', email: 'A@exemple.fr' }, 'Téléphone': { type: 'phone_number', phone_number: '06 12 34 56 78' }, 'Date d\'entrée': { type: 'date', date: { start: '2025-02-03' } }, 'Attribution': { type: 'people', people: [{ id: 'u1', name: 'Eloïse TEST' }] } }, 1),
+    page({ 'État client': { type: 'status', status: { name: 'Libre' } }, 'Budget': { type: 'number', number: 0 }, 'E-mail': { type: 'email', email: 'pas-un-mail' }, 'Téléphone': { type: 'phone_number', phone_number: '12' }, 'Date d\'entrée': { type: 'date', date: { start: '2025-09-10T14:00:00.000+02:00', end: '2025-09-11' } }, 'Attribution': { type: 'people', people: [{ id: 'u2', name: 'Ancien COLLABORATEUR' }] } }, 2),
+    page({ 'État client': { type: 'status', status: null }, 'Budget': { type: 'number', number: null } }, 3),
+  ]
+  const schemaClients: ObjetNotion = { id: 'c', object: 'data_source', properties: { 'État client': { type: 'status', status: { options: [{ name: 'Libre' }, { name: 'OFF' }] } } } }
+  const etat = statistique('État client', 'status', pages, schemaClients)
+  verifier('Statut : effectifs, option inutilisée à zéro, remplissage', [etat.remplies, etat.total, etat.valeurs], [2, 3, [['Libre', 2], ['OFF', 0]]])
+  verifier('Montants : somme, bornes et zéros', statistique('Budget', 'number', pages).nombre, { somme: 150000, min: 0, max: 150000, zeros: 1 })
+  verifier('Dates : plage, heures et périodes', statistique('Date d\'entrée', 'date', pages).dates, { min: '2025-02-03', max: '2025-09-10', avecHeure: 1, plages: 1 })
+  verifier('Mails invalides comptés', statistique('E-mail', 'email', pages).emailsInvalides, 1)
+  const mails = [page({ 'E-mail': { type: 'email', email: 'a@x.fr b@y.fr' } }, 4), page({ 'E-mail': { type: 'email', email: 'mme a@x.fr' } }, 5), page({ 'E-mail': { type: 'email', email: 'a@x.fr - b@y.fr' } }, 6)]
+  const statMails = statistique('E-mail', 'email', mails)
+  verifier('Mails à plusieurs adresses comptés à part, mot isolé invalide', [statMails.emailsMultiples, statMails.emailsInvalides, statMails.remplies], [2, 1, 3])
+  verifier('Téléphones impossibles à normaliser comptés', statistique('Téléphone', 'phone_number', pages).telephonesNonNormalisables, 1)
+
+  const inventaire = inventorier(pages, { clients_recherche: schemaClients })
+  const publique = enMarkdown(inventaire, { prive: false, lecture: '2026-12-05' })
+  const privee = enMarkdown(inventaire, { prive: true, lecture: '2026-12-05' })
+  verifier('Version versionnable : aucun nom de personne Notion', [publique.includes('Eloïse TEST'), publique.includes('Ancien COLLABORATEUR'), publique.includes('2 personnes différentes')], [false, false, true])
+  verifier('Version locale : personnes nommées', privee.includes('Eloïse TEST : 1'), true)
+  verifier('Destination et écart de chaque colonne', [publique.includes('clients.statut'), publique.includes('écartée : relation vers l\'ancienne base')], [true, true])
+}
+
+// ─── Règles de reprise ──────────────────────────────────────────────────────────────────────────────────────
+
+function testsRegles() {
+  verifier('Personnes : découpage sur « et », « / », « & », « , » et « + »', [personnesDuNom('Steve/Damien/Nathaniel'), personnesDuNom('Hugo ET Katelyne'), personnesDuNom('Jean-Etienne Martin'), personnesDuNom('A & B + C, D')],
+    [['Steve', 'Damien', 'Nathaniel'], ['Hugo', 'Katelyne'], ['Jean-Etienne Martin'], ['A', 'B', 'C', 'D']])
+  verifier('Mails : séparateurs, tiret isolé ignoré, doublon retiré', [adressesDuChamp('A@x.fr b@y.fr'), adressesDuChamp('a@x.fr / b@y.fr'), adressesDuChamp('a@x.fr - b-c@y.fr'), adressesDuChamp('a@x.fr, a@x.fr ; c@z.fr et d@w.fr')], [
+    { adresses: ['a@x.fr', 'b@y.fr'], invalides: [] }, { adresses: ['a@x.fr', 'b@y.fr'], invalides: [] },
+    { adresses: ['a@x.fr', 'b-c@y.fr'], invalides: [] }, { adresses: ['a@x.fr', 'c@z.fr', 'd@w.fr'], invalides: [] },
+  ])
+  verifier('Mails : « et » dans une adresse gardé, mot isolé invalide, champ vide', [adressesDuChamp('pierre.et.marie@x.fr'), adressesDuChamp('mme a@x.fr'), adressesDuChamp(null)],
+    [{ adresses: ['pierre.et.marie@x.fr'], invalides: [] }, { adresses: ['a@x.fr'], invalides: ['mme'] }, { adresses: [], invalides: [] }])
+  verifier('Répartition : par le prénom, ordre corrigé', repartirAdresses(['Hugo', 'Katelyne'], ['katelyne.b@x.fr', 'hugo@y.fr']),
+    { parPersonne: ['hugo@y.fr', 'katelyne.b@x.fr'], enTrop: [], parPrenom: 2 })
+  verifier('Répartition : prénom après un nom de famille commun', repartirAdresses(['Dupont Jean', 'Dupont Marie'], ['marie.dupont@x.fr', 'jean.dupont@y.fr']),
+    { parPersonne: ['jean.dupont@y.fr', 'marie.dupont@x.fr'], enTrop: [], parPrenom: 2 })
+  verifier('Répartition : un prénom reconnu, l\'autre adresse par élimination', repartirAdresses(['Jean', 'Marie Dupont'], ['dupont.marie@x.fr', 'jd@y.fr']),
+    { parPersonne: ['jd@y.fr', 'dupont.marie@x.fr'], enTrop: [], parPrenom: 1 })
+  verifier('Répartition : plus de personnes que d\'adresses', repartirAdresses(['Jean', 'Marie', 'Paul'], ['paul@x.fr', 'contact@y.fr']),
+    { parPersonne: ['contact@y.fr', null, 'paul@x.fr'], enTrop: [], parPrenom: 1 })
+  verifier('Répartition : adresse en trop, pour les notes', repartirAdresses(['Jean'], ['a@x.fr', 'b@y.fr']),
+    { parPersonne: ['a@x.fr'], enTrop: ['b@y.fr'], parPrenom: 0 })
+  verifier('Répartition : prénom lu dans deux adresses, ignoré', repartirAdresses(['Jean', 'Marie'], ['jean@x.fr', 'jean.m@y.fr']),
+    { parPersonne: ['jean@x.fr', 'jean.m@y.fr'], enTrop: [], parPrenom: 0 })
+  verifier('Répartition : une seule adresse va à la personne principale', repartirAdresses(['Jean', 'Marie'], ['marie@x.fr']),
+    { parPersonne: ['marie@x.fr', null], enTrop: [], parPrenom: 0 })
+}
+
+// ─── Rapprochement des clients (reprise à blanc n°1) ───────────────────────────────────────────────────────
+
+function testsRapprochement() {
+  verifier('Clé de nom : ordre des personnes et des mots, accents, casse, initiales et tiret', [
+    cleDeNom('Katelyne et Hugo').cle === cleDeNom('Hugo et Katelyne').cle, cleDeNom('Cyprien Bigo').cle === cleDeNom('Bigo Cyprien').cle,
+    cleDeNom('Kévin de Sousa').cle === cleDeNom('Kevin De Sousa').cle, cleDeNom('Henri TIA').cle === cleDeNom('Henri Tia').cle,
+    cleDeNom('Jean-Pierre T. Martin'), cleDeNom("Ana D'Almeida").cle, cleDeNom('').cle,
+  ], [true, true, true, true, { cle: 'jean martin pierre', personnes: [['jean', 'martin', 'pierre']], initiales: ['t'] }, 'ana dalmeida', ''])
+  verifier('Similarité de trigrammes comme pg_trgm, écart de lettres', [similariteTrigrammes('chat', 'chat'), similariteTrigrammes('abc', 'xyz'), Math.round(similariteTrigrammes('martin', 'martine') * 100) / 100, ecartDeLettres('amelie', 'emilie'), ecartDeLettres('', 'abc')],
+    [1, 0, 0.67, 2, 3])
+  const n = (a: string, b: string) => comparerNoms(cleDeNom(a), cleDeNom(b))
+  verifier('Niveaux de rapprochement (section 10)', [
+    n('Katelyne et Hugo', 'Hugo et Katelyne')?.niveau, n('Édouard / Estelle', 'Edouard Bergoz / Estelle'), n('Paul Roux / Léa Martin', 'Léa Martin et Marc Petit'),
+    n('Aurélien et Amélie', 'Aurélien et Emilie'), n('Jean Dupont', 'Marie Curie'), n('', 'Jean'),
+  ], ['cle', { niveau: 'probable', motif: 'cle_incluse' }, { niveau: 'probable', motif: 'groupe_partiel' }, { niveau: 'a_valider', motif: 'prenom_proche' }, null, null])
+
+  const client = (base: PageSource['base'], id: string, nom: string, email: string | null = null): PageSource =>
+    ({ base, page_id: id, proprietes: { 'Prénom et nom': { type: 'title', title: [{ plain_text: nom }] }, 'E-mail': { type: 'email', email } } })
+  const operation = (id: string, nom: string): PageSource => ({ base: 'suivi_projets', page_id: id, proprietes: { 'Client': { type: 'rich_text', rich_text: nom ? [{ plain_text: nom }] : [] } } })
+  const pages: PageSource[] = [
+    client('clients_recherche', 'cr-hugo', 'Hugo et Katelyne', 'h@x.fr'), client('clients_recherche', 'cr-dupont1', 'Jean Dupont'),
+    client('clients_recherche', 'cr-dupont2', 'Dupont Jean'), client('clients_recherche', 'cr-curie', 'Marie Curie', 'm@x.fr'),
+    client('clients_recherche', 'cr-aurelien', 'Aurélien et Emilie'),
+    client('clients_capsul', 'cc-hugo', 'Katelyne et Hugo'), client('clients_capsul', 'cc-curie', 'M. Curie', 'm@x.fr'),
+    client('clients_capsul', 'cc-martin', 'Pierre Martin'), client('clients_capsul', 'cc-durand', 'Paul Durand'),
+    operation('op-1', 'Katelyne et Hugo'), operation('op-2', 'Martin Pierre'), operation('op-3', 'Aurélien et Amélie'),
+    operation('op-4', 'Jean Dupont'), operation('op-5', ''), operation('op-6', 'Nouveau Client'), operation('op-7', 'Client Nouveau'),
+    operation('op-8', 'Amélie et Aurélien'),
+    client('campagne_partenaires_2025', 'ca-hugo', 'Hugo K', 'h@x.fr'), client('campagne_partenaires_2025', 'ca-durand', 'Paul Durand'),
+    client('campagne_partenaires_2025', 'ca-inconnu', 'Personne Inconnue'),
+  ]
+  const r = rapprocher(pages)
+  const dossierDe = (page: string) => r.dossiers.find((d) => d.pages.some((p) => p.page_id === page))?.id ?? null
+  verifier('Rapprochement par défaut : fusions sur un mail ou un nom identique, clients « à compléter » groupés par nom', [
+    dossierDe('cc-hugo'), dossierDe('cc-curie'), dossierDe('op-1'), dossierDe('op-2'), dossierDe('op-3'), dossierDe('op-6') === dossierDe('op-7'),
+    r.dossiers.filter((d) => d.aCompleter).map((d) => d.nom), dossierDe('ca-hugo'),
+  ], ['cr-hugo', 'cr-curie', 'cr-hugo', 'cc-martin', 'operation:op-3', true, ['Aurélien et Amélie', 'Nouveau Client'], 'cr-hugo'])
+  verifier('Ancienne base sans opération écartée, campagne non rattachée avec son motif', r.ecartees.map((e) => [e.page_id, e.motif]),
+    [['cc-durand', 'ancienne_base_sans_operation'], ['ca-durand', 'campagne_client_non_repris'], ['ca-inconnu', 'campagne_non_rapprochee']])
+  verifier('Cas douteux, un par nom : nom identique pour deux clients, prénom à deux lettres près ; doublon de Clients Recherche', [
+    r.douteux.map((d) => [d.page_id, d.candidats.map((c) => `${c.dossier}:${c.niveau}`).join(','), d.autres ?? []]), r.doublons.map((d) => [d.base, d.motif, d.pages.length]),
+    dossierDe('op-8'),
+  ], [[['op-3', 'cr-aurelien:a_valider', ['op-8']], ['op-4', 'cr-dupont1:cle,cr-dupont2:cle', []]], [['clients_recherche', 'cle', 2]], 'operation:op-3'])
+  verifier('Contrôle : opération sans client bloquante, toutes les autres pages comptées', [
+    r.anomalies.map((a) => [a.page_id, a.gravite, a.code]), r.controles.map((c) => [c.base, c.pages, c.rattachees, c.ecartees, c.ecart]),
+  ], [[['op-5', 'bloquante', 'operation_sans_client']], [['clients_recherche', 5, 5, 0, 0], ['clients_capsul', 4, 3, 1, 0], ['suivi_projets', 8, 7, 0, 1], ['campagne_partenaires_2025', 3, 1, 2, 0]]])
+
+  const decisions = lireDecisions(
+    '﻿base;page_id;decision;cible;valeur;commentaire\n'
+    + 'suivi_projets;op-3;fusionner_avec;cr-aurelien;;"prénom mal saisi ; même couple"\n'
+    + 'clients_recherche;cr-dupont2;fusionner_avec;cr-dupont1;;\n'
+    + 'clients_capsul;cc-durand;garder;;;\n'
+    + 'clients_capsul;cc-hugo;distincts;cr-hugo;;\n'
+    + 'suivi_projets;op-6;;;;sans décision : défaut\n'
+    + 'suivi_projets;op-inconnue;ignorer;;;\n')
+  const rd = rapprocher(pages, decisions)
+  const dossierDecide = (page: string) => rd.dossiers.find((d) => d.pages.some((p) => p.page_id === page))?.id ?? null
+  verifier('Décisions : fusion d\'une opération et d\'un doublon, fiche gardée sans opération, fusion automatique refusée', [
+    decisions.length, dossierDecide('op-3'), dossierDecide('op-8'), dossierDecide('cr-dupont2'), rd.doublons[0].fusionnes, dossierDecide('cc-durand'), dossierDecide('cc-hugo'),
+    dossierDecide('ca-durand'), rd.decisions.appliquees, rd.decisions.sansEffet.map((d) => d.page_id),
+  ], [5, 'cr-aurelien', 'cr-aurelien', 'cr-dupont1', true, 'cc-durand', null, 'cc-durand', 4, ['op-inconnue']])
+  let refus = ''
+  try { lireDecisions('base;page_id;decision\nclients_capsul;x;fusioner\n') } catch (e) { refus = (e as Error).message }
+  verifier('Décisions : une décision mal écrite arrête la lecture', refus, 'decisions.csv, ligne 2 : décision « fusioner » inconnue (garder, fusionner_avec, distincts, ignorer, valeur)')
+
+  const publique = rapportRapprochement(r, { prive: false, lecture: '2026-12-10', decisions: null })
+  const privee = rapportRapprochement(r, { prive: true, lecture: '2026-12-10', decisions: null })
+  verifier('Rapport : la version versionnable ne contient aucun nom, la version complète les liste', [
+    ['Hugo', 'Dupont', 'Curie', 'Martin', 'Durand', 'Aurélien', 'Nouveau', 'Inconnue'].some((nom) => publique.includes(nom)), publique.includes('| **Clients à créer** | **8** |'),
+    privee.includes('Aurélien et Amélie'), privee.includes('Contrôle : chaque page rattachée ou écartée'),
+  ], [false, true, true, true])
+  const csv = decisionsARemplir(r).trim().split('\n')
+  verifier('Décisions à remplir : un cas douteux par ligne, puis les doublons, décision vide', [csv.length, csv[1].split(';').slice(0, 4), csv[3].split(';').slice(0, 4)],
+    [4, ['suivi_projets', 'op-3', '', 'cr-aurelien'], ['clients_recherche', 'cr-dupont2', '', 'cr-dupont1']])
+  verifier('Décisions à remplir : un doublon déjà réuni par décision n\'y figure plus', [
+    decisionsARemplir(rd).includes('cr-dupont2'), bilan(rd).doublons,
+  ], [false, 0])
+}
+
+// ─── Import des clients ─────────────────────────────────────────────────────────────────────────────────────
+
+// Personnes Notion et comptes du scénario (identifiants fictifs)
+const NOTION = { florian: 'a0000000-0000-4000-8000-000000000001', lucas: 'a0000000-0000-4000-8000-000000000002', jules: 'a0000000-0000-4000-8000-000000000003', enzo: 'a0000000-0000-4000-8000-000000000004', ancien: 'a0000000-0000-4000-8000-000000000005' }
+const COMPTES = { florian: 'b0000000-0000-4000-8000-000000000001', lucas: 'b0000000-0000-4000-8000-000000000002', jules: 'b0000000-0000-4000-8000-000000000003' }
+const MEMBRES_SCENARIO: Membres = {
+  [NOTION.florian]: { nom: 'Florian', comptes: { banc: 'florian.test@capsul-france.com' } },
+  [NOTION.lucas]: { nom: 'Lucas', comptes: { banc: 'lucas.test@capsul-france.com' } },
+  [NOTION.jules]: { nom: 'Jules', comptes: { banc: 'jules.test@capsul-france.com' } },
+  [NOTION.enzo]: { nom: 'Enzo', comptes: { banc: 'aucun' } },
+  [NOTION.ancien]: { nom: null, ancien: true },
+}
+const COMPTES_SCENARIO: CompteStudio[] = [
+  { id: COMPTES.florian, email: 'florian.test@capsul-france.com', actif: true, fonctions: ['charge'] },
+  { id: COMPTES.lucas, email: 'lucas.test@capsul-france.com', actif: true, fonctions: ['direction', 'charge'] },
+  { id: COMPTES.jules, email: 'jules.test@capsul-france.com', actif: true, fonctions: ['charge'] },
+]
+/** Pages de l'import : identifiants en 1000…NN (CR 0N, CC 1N, opérations 2N, campagne 3N). */
+const PAGE = (n: number) => `10000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
+
+function scenarioImport(modifier: (n: number, p: Record<string, unknown>) => void = () => {}): PageLue[] {
+  const titre = (t: string) => ({ type: 'title', title: [{ plain_text: t }] })
+  const personnes = (...ids: string[]) => ({ type: 'people', people: ids.map((id) => ({ object: 'user', id })) })
+  const statut = (nom: string | null) => ({ type: 'status', status: nom ? { name: nom } : null })
+  const fiche = (nom: string, autres: Record<string, unknown> = {}) => ({
+    'Prénom et nom': titre(nom), 'E-mail': { type: 'email', email: null }, 'Téléphone': { type: 'phone_number', phone_number: null },
+    'Attribution': personnes(), 'Date d\'entrée': { type: 'date', date: null }, 'Budget': { type: 'number', number: 100000 },
+    'Informations': { type: 'rich_text', rich_text: [] }, 'Villes': { type: 'multi_select', multi_select: [] }, ...autres,
+  })
+  const op = (client: string, etat: string, etape: string, ...ids: string[]) => ({
+    'Client': { type: 'rich_text', rich_text: [{ plain_text: client }] }, 'État': statut(etat), 'Etape': statut(etape), 'Personne assignées': personnes(...ids),
+  })
+  const multi = (...noms: string[]) => ({ type: 'multi_select', multi_select: noms.map((name) => ({ name })) })
+  const brut: [number, PageLue['base'], string, Record<string, unknown>][] = [
+    [1, 'clients_recherche', '2025-02-01', fiche('Jean et Marie Dupont', {
+      'E-mail': { type: 'email', email: 'marie.dupont@x.fr jean@x.fr' }, 'Téléphone': { type: 'phone_number', phone_number: '06 12 34 56 78' },
+      'État client': statut('Sous projet'), 'Attribution': personnes(NOTION.florian), 'Date d\'entrée': { type: 'date', date: { start: '2025-03-01' } },
+      'Budget': { type: 'number', number: 150000 }, 'Exploitation': multi('LCD', 'LLD'), 'Villes': multi('Reims', 'Châlons', 'Niort', 'Peu importe'),
+      'Informations': { type: 'rich_text', rich_text: [{ plain_text: 'Cherche un T2' }] },
+    })],
+    [2, 'clients_recherche', '2025-02-02', fiche('SCI Les Tilleuls', { 'E-mail': { type: 'email', email: 'contact@tilleuls.fr' }, 'État client': statut('OFF'), 'Exploitation': multi('RP') })],
+    [3, 'clients_recherche', '2025-02-03', fiche('Paul Martin', { 'Téléphone': { type: 'phone_number', phone_number: '12' }, 'État client': statut('Terminé'), 'Attribution': personnes(NOTION.enzo), 'Exploitation': multi() })],
+    [11, 'clients_capsul', '2024-05-01', fiche('Jean et Marie Dupont', {
+      'E-mail': { type: 'email', email: 'jean.autre@x.fr' }, 'Attribution': personnes(NOTION.ancien), 'Informations': { type: 'rich_text', rich_text: [{ plain_text: 'Ancien texte' }] },
+      'Villes': { type: 'select', select: { name: 'Troyes' } },
+    })],
+    [12, 'clients_capsul', '2024-05-02', fiche('Luc Bernard', { 'Attribution': personnes(NOTION.lucas), 'Villes': { type: 'select', select: { name: 'Troyes' } }, 'Date d\'entrée': { type: 'date', date: { start: '2024-06-01' } } })],
+    [13, 'clients_capsul', '2024-05-03', fiche('Sans Operation')],
+    [21, 'suivi_projets', '2025-04-01', op('Jean et Marie Dupont', 'En ccours', 'Compromis', NOTION.florian)],
+    [22, 'suivi_projets', '2024-07-01', op('Luc Bernard', 'Terminé', 'Terminé', NOTION.lucas)],
+    [23, 'suivi_projets', '2025-01-15', op('Nouveau Client', 'Terminé', 'Terminé', NOTION.lucas, NOTION.jules)],
+    [31, 'campagne_partenaires_2025', '2025-10-01', { 'Prénom et nom': titre('J. Dupont'), 'E-mail': { type: 'email', email: 'jean@x.fr' },
+      'Assurance prêt': statut('Intéressé'), 'Fiscalité': statut('Non'), 'État': statut('Contacté') }],
+  ]
+  return brut.map(([n, base, date, proprietes]) => {
+    modifier(n, proprietes)
+    return {
+      base, page_id: PAGE(n), titre: null, proprietes, fichiers: [], contenu: null, cree_le: `${date}T09:00:00.000Z`,
+      modifie_le: '2026-12-01T00:00:00.000Z', dans_corbeille: false, url: null, empreinte: sha256(canonique(proprietes)),
+    }
+  })
+}
+
+function testsImport() {
+  verifier('Prénom et nom d\'une personne, sans rien inventer', [
+    prenomEtNom('Kevin De Sousa'), prenomEtNom('ULMANN Quentin'), prenomEtNom('Henri TIA'), prenomEtNom('Marie'), prenomEtNom('JEAN DUPONT'), prenomEtNom('  '),
+  ], [{ prenom: 'Kevin', nom: 'De Sousa' }, { prenom: 'Quentin', nom: 'ULMANN' }, { prenom: 'Henri', nom: 'TIA' }, { prenom: 'Marie', nom: null }, { prenom: 'JEAN', nom: 'DUPONT' }, { prenom: null, nom: null }])
+  verifier('Statut d\'une opération (table Étape × État) et d\'un client', [
+    statutOperation('Terminé', 'Compromis'), statutOperation('Archivé', 'Terminé'), statutOperation('En ccours', 'Terminé'), statutOperation(null, 'Standby'), statutOperation('En ccours', 'Travaux'),
+    statutClient('Sous projet'), statutClient('OFF'), statutClient('Sous proposition'), statutClient(null), statutClient('Prospect'),
+  ], ['terminee', 'abandonnee', 'terminee', 'standby', 'en_cours',
+    { statut: 'libre', parLesOperations: true }, { statut: 'off', parLesOperations: false }, { statut: 'sous_proposition', parLesOperations: false }, { statut: 'libre', parLesOperations: false }, null])
+  const catalogue = [{ id: 'v-reims', slug: 'reims', nom: 'Reims' }, { id: 'v-chalons', slug: 'chalons-en-champagne', nom: 'Châlons-en-Champagne' }, { id: 'v-douai', slug: 'douai', nom: 'DOUAI' }]
+  verifier('Ville du catalogue : nom, slug, variantes du diagnostic', [
+    villeDuCatalogue('reims', catalogue)?.id, villeDuCatalogue('Châlons', catalogue)?.id, villeDuCatalogue('Douai', catalogue)?.id, villeDuCatalogue('Niort', catalogue), villeDuCatalogue('', catalogue),
+  ], ['v-reims', 'v-chalons', 'v-douai', null, null])
+  const [florian, lucas, jules] = COMPTES_SCENARIO
+  verifier('Premier chargé actif : ordre de la colonne, direction en dernier pour un référent', [
+    premierChargeActif([null, lucas, jules])?.id, premierChargeActif([lucas, jules], { directionEnDernier: true })?.id, premierChargeActif([lucas], { directionEnDernier: true })?.id,
+    premierChargeActif([{ ...florian, actif: false }, null]), premierChargeActif([{ ...florian, fonctions: ['deco'] }]),
+  ], [COMPTES.lucas, COMPTES.jules, COMPTES.lucas, null, null])
+
+  const { personnes, problemes } = resoudreMembres(MEMBRES_SCENARIO, 'banc', COMPTES_SCENARIO)
+  const autres = resoudreMembres({ ...MEMBRES_SCENARIO, [NOTION.florian]: { nom: 'Florian', comptes: { banc: 'inconnu@capsul-france.com' } } }, 'production', COMPTES_SCENARIO)
+  verifier('membres.json : comptes de la base visée, ancien collaborateur, compte non renseigné ou introuvable', [
+    personnes.get(NOTION.lucas)?.compte?.id, personnes.get(NOTION.enzo)?.compte ?? null, personnes.get(NOTION.ancien)?.ancien, problemes,
+    autres.problemes.map((p) => p.code),
+  ], [COMPTES.lucas, null, true, [], ['compte_non_renseigne', 'compte_non_renseigne', 'compte_non_renseigne', 'compte_non_renseigne']])
+  let refus = ''
+  try { lireMembres('{"pas-un-identifiant": {"nom": "X", "comptes": {}}}') } catch (e) { refus = (e as Error).message }
+  verifier('membres.json : un identifiant mal écrit arrête la lecture', refus.startsWith('membres.json : « pas-un-identifiant »'), true)
+
+  const pages = scenarioImport()
+  const r = rapprocher(pages)
+  const villes = [{ id: 'v-reims', slug: 'reims', nom: 'Reims' }, { id: 'v-chalons', slug: 'chalons-en-champagne', nom: 'Châlons-en-Champagne' }, { id: 'v-troyes', slug: 'troyes', nom: 'Troyes' }]
+  const plan = planifierClients(r, pages, personnes, villes, { chargeDesClientsACompleter: 'operation_recente' })
+  const de = (n: number) => plan.clients.find((c) => c.pages.some((p) => p.page_id === PAGE(n)))!
+  const dupont = de(1)
+  verifier('Plan : un client par dossier, pages reliées, ancienne base sans opération écartée', [
+    plan.clients.length, dupont.pages.map((p) => [p.page_id.slice(-2), p.role]), plan.clients.some((c) => c.pages.some((p) => p.page_id === PAGE(13))),
+  ], [5, [['01', 'principale'], ['11', 'complement'], ['21', 'operation'], ['31', 'campagne']], false])
+  verifier('Plan : personnes, mails répartis par le prénom, téléphone à la principale, adresse de l\'ancienne base en note', [
+    dupont.contacts, dupont.client.notes,
+  ], [[{ prenom: 'Jean', nom: null, email: 'jean@x.fr', telephone: '+33612345678', est_principal: true }, { prenom: 'Marie', nom: 'Dupont', email: 'marie.dupont@x.fr', telephone: null, est_principal: false }],
+    'Cherche un T2\n\nNotion (ancienne base Clients Capsul) : Ancien texte\n\nAutre adresse dans Notion (ancienne base Clients Capsul) : jean.autre@x.fr'])
+  verifier('Plan : statut, chargé, date, budget, exploitations, villes et campagne de Clients Recherche', [
+    dupont.client.statut, dupont.client.charge_id, dupont.client.date_signature_contrat, dupont.client.budget, dupont.client.exploitations_recherchees,
+    dupont.villes, dupont.client.villes_hors_catalogue, dupont.client.ville_indifferente, dupont.client.notion_id, dupont.client.created_at,
+    dupont.client.import_notion.campagne_partenaires_2025, dupont.client.origine, dupont.client.a_completer,
+  ], ['libre', COMPTES.florian, '2025-03-01', 150000, ['lld', 'lcd'], ['v-chalons', 'v-reims'], ['Niort'], true, PAGE(1), '2025-02-01T09:00:00.000Z',
+    { assurance_emprunteur: 'Intéressé', expert_comptable: 'Non', statut: 'Contacté' }, 'inconnue', false])
+  verifier('Plan : société, Enzo et ancien collaborateur sans chargé, téléphone illisible en note', [
+    [de(2).client.type_client, de(2).contacts, de(2).client.statut, de(2).sansCharge],
+    [de(3).client.statut, de(3).sansCharge, de(3).client.notes],
+  ], [['societe', [{ prenom: null, nom: 'SCI Les Tilleuls', email: 'contact@tilleuls.fr', telephone: null, est_principal: true }], 'off', 'attribution_vide'],
+    ['termine', 'pas_de_charge_actif', 'Téléphone non reconnu dans Notion : 12']])
+  verifier('Plan : ancienne base (statut par les opérations) et client « à compléter » (chargé de son opération, direction en dernier)', [
+    [de(12).client.statut, de(12).client.charge_id, de(12).villes, de(12).client.date_signature_contrat],
+    [de(23).client.a_completer, de(23).client.statut, de(23).client.charge_id, de(23).client.notion_id, de(23).client.date_signature_contrat, de(23).contacts.length, de(23).principale.page_id === PAGE(23)],
+  ], [['termine', COMPTES.lucas, ['v-troyes'], '2024-06-01'], [true, 'termine', COMPTES.jules, null, null, 1, true]])
+  const sansCharge = planifierClients(r, pages, personnes, villes, { chargeDesClientsACompleter: 'aucun' })
+  verifier('Plan : option « aucun » pour les clients à compléter', [sansCharge.clients.find((c) => c.client.a_completer)?.sansCharge], ['client_a_completer'])
+  verifier('Plan : anomalies à vérifier et pour information', plan.anomalies.map((a) => `${a.gravite}:${a.code}`).sort(), [
+    'a_verifier:exploitation_rp_seule', 'a_verifier:mail_different', 'a_verifier:mails_repartis', 'a_verifier:nom_de_famille_absent',
+    'a_verifier:societe_detectee', 'a_verifier:telephone_illisible', 'info:ville_hors_catalogue',
+  ])
+  const inconnue = planifierClients(r, pages, new Map([...personnes].filter(([id]) => id !== NOTION.florian)), villes, { chargeDesClientsACompleter: 'aucun' })
+  verifier('Plan : une personne Notion absente de membres.json est bloquante', inconnue.anomalies.filter((a) => a.gravite === 'bloquante').map((a) => a.code), ['personne_notion_inconnue'])
+}
+
+// ─── Enregistrement dans le banc ────────────────────────────────────────────────────────────────────────────
+
+async function testsBase(url: string) {
+  const sql = postgres(url, { max: 1, onnotice: () => {} })
+  try {
+    await sql`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
+    const page = (n: number, base: PageLue['base'] = 'interactions', empreinte = String(n).repeat(64).slice(0, 64)): PageLue => ({
+      base, page_id: `00000000-0000-4000-8000-00000000000${n}`, titre: `Page ${n}`, proprietes: { Nom: { type: 'title', title: [] } },
+      fichiers: [{ propriete: 'Devis validés', rang: 0, nom: 'devis.pdf', type: 'file' }], contenu: n === 1 ? 'Texte' : null,
+      cree_le: '2025-01-01T00:00:00.000Z', modifie_le: '2026-12-01T00:00:00.000Z', dans_corbeille: false, url: null,
+      empreinte: empreinte.replace(/[^0-9a-f]/g, 'a'),
+    })
+    const premiere = await enregistrerLecture(url, { pages: [page(1), page(2), page(3), page(4, 'clients_capsul')], basesLues: ['interactions', 'clients_capsul'], debut: new Date('2026-12-05T10:00:00Z'), ecarts: {} })
+    verifier('Première lecture : 4 pages nouvelles', [premiere.nouvelles, premiere.modifiees, premiere.inchangees, premiere.absentes.length], [4, 0, 0, 0])
+    const ligne = (await sql`select titre, contenu, fichiers, lu_le from reprise.notion_brut where page_id = '00000000-0000-4000-8000-000000000001'`)[0]
+    verifier('Ligne enregistrée : titre, texte, fichiers et date de lecture', [ligne.titre, ligne.contenu, ligne.fichiers[0].nom, new Date(ligne.lu_le).toISOString()],
+      ['Page 1', 'Texte', 'devis.pdf', '2026-12-05T10:00:00.000Z'])
+
+    const seconde = await enregistrerLecture(url, { pages: [page(1), page(2), page(3)], basesLues: ['interactions'], debut: new Date('2026-12-05T11:00:00Z'), ecarts: {} })
+    verifier('Seconde lecture identique : 0 changement ; une base non lue n\'a aucune page absente', [seconde.nouvelles, seconde.modifiees, seconde.inchangees, seconde.absentes.length], [0, 0, 3, 0])
+
+    const troisieme = await enregistrerLecture(url, {
+      pages: [page(1), page(2, 'interactions', 'b'.repeat(64))], basesLues: ['interactions'], debut: new Date('2026-12-05T12:00:00Z'),
+      ecarts: { interactions: [{ colonne: 'Type', ecart: 'type_change', attendu: 'select', trouve: 'status' }] },
+    })
+    verifier('Page modifiée et page disparue', [troisieme.modifiees, troisieme.inchangees, troisieme.absentes.map((a) => a.page_id)],
+      [1, 1, ['00000000-0000-4000-8000-000000000003']])
+    const anomalies = await sql`select base, page_id::text, gravite, code from reprise.anomalies order by id`
+    verifier('Anomalies : page absente à vérifier, colonne changée de type bloquante', anomalies.map((a) => [a.base, a.page_id, a.gravite, a.code]), [
+      ['interactions', '00000000-0000-4000-8000-000000000003', 'a_verifier', 'page_absente'],
+      [null, null, 'bloquante', 'colonne_type_change'],
+    ])
+    verifier('La page disparue garde sa ligne', (await sql`select count(*)::int as n from reprise.notion_brut where base = 'interactions'`)[0].n, 3)
+
+    const avant = (await sql`select count(*)::int as n, max(lu_le) as m from reprise.notion_brut`)[0]
+    let refus = ''
+    try {
+      await enregistrerLecture(url, { pages: [page(5), { ...page(6), base: 'projets_2024' as PageLue['base'] }], basesLues: ['interactions'], debut: new Date('2026-12-05T13:00:00Z'), ecarts: {} })
+    } catch (e) { refus = (e as { code?: string }).code ?? 'erreur' }
+    const apres = (await sql`select count(*)::int as n, max(lu_le) as m from reprise.notion_brut`)[0]
+    verifier('Une page refusée par la base annule toute la lecture (23514, rien d\'écrit)', [refus, apres.n, String(apres.m)], ['23514', avant.n, String(avant.m)])
+  } finally {
+    await sql.end({ timeout: 5 })
+  }
+}
+
+async function testsImportBase(url: string) {
+  const sql = postgres(url, { max: 1, onnotice: () => {} })
+  try {
+    await sql`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
+    await sql`delete from public.activites`
+    await sql`delete from public.client_villes`
+    await sql`delete from public.contacts`
+    await sql`delete from public.clients`
+    // Comptes créés comme par une inscription (on_auth_user_created), puis activés comme depuis le dashboard
+    for (const [nom, id] of Object.entries(COMPTES)) {
+      await sql`insert into auth.users (id, email, raw_user_meta_data, aud, role)
+                values (${id}, ${`${nom}.test@capsul-france.com`}, ${sql.json({ full_name: `${nom} TEST` })}, 'authenticated', 'authenticated')
+                on conflict (id) do nothing`
+    }
+    await sql`update public.users set actif = true, fonctions = '{charge}' where id = any(${[COMPTES.florian, COMPTES.jules]}::uuid[])`
+    await sql`update public.users set actif = true, fonctions = '{direction,charge}' where id = ${COMPTES.lucas}::uuid`
+    for (const [slug, nom] of [['reims', 'Reims'], ['chalons-en-champagne', 'Châlons-en-Champagne'], ['troyes', 'Troyes']]) {
+      await sql`insert into public.villes (nom, slug) values (${nom}, ${slug}) on conflict (slug) do nothing`
+    }
+    // Un client créé dans Studio, que l'import ne doit jamais toucher
+    await sql`insert into public.clients (nom, origine, date_signature_contrat) values ('Client Studio', 'site', '2026-01-01')`
+
+    const toutes: PageLue['base'][] = ['suivi_projets', 'clients_recherche', 'clients_capsul', 'interactions', 'campagne_partenaires_2025']
+    let pages = scenarioImport()
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-10T10:00:00Z'), ecarts: {} })
+    const importer = (appliquer: boolean, p = pages, decisions: Decision[] = []) => importerClients(url, {
+      pages: p, rapprochement: rapprocher(p, decisions), membres: MEMBRES_SCENARIO, cible: 'banc', options: { chargeDesClientsACompleter: 'operation_recente' }, appliquer,
+    })
+    const compter = async () => (await sql<{ clients: number; contacts: number; villes: number; corresp: number; activites: number; anomalies: number }[]>`
+      select (select count(*) from public.clients)::int as clients, (select count(*) from public.contacts)::int as contacts,
+             (select count(*) from public.client_villes)::int as villes, (select count(*) from reprise.correspondances)::int as corresp,
+             (select count(*) from public.activites)::int as activites, (select count(*) from reprise.anomalies)::int as anomalies`)[0]
+    const vide = await compter()
+
+    const simulation = await importer(false)
+    verifier('Import, simulation : tout est prévu, contrôles au vert, rien n\'est écrit', [
+      simulation.applique, simulation.arrete, simulation.clients, simulation.contacts.crees, simulation.controles.every((c) => c.ok), await compter(),
+    ], [false, false, { crees: 5, modifies: 0, inchanges: 0, conflits: 0 }, 6, true, vide])
+
+    const premier = await importer(true)
+    const apres = await compter()
+    verifier('Import : 5 clients, 6 personnes, 3 villes, une correspondance par page et par personne, aucun événement', [
+      premier.applique, premier.clients.crees, premier.contacts.crees, premier.villes.ajoutees, premier.correspondances, apres.clients, apres.contacts, apres.villes,
+      apres.activites - vide.activites, premier.controles.filter((c) => !c.ok),
+    ], [true, 5, 6, 3, 15, 6, 6, 3, 0, []])
+    const dupont = (await sql`select statut, charge_id::text, budget::text, origine, notion_id, created_at, created_by, a_completer,
+                                     import_notion->'campagne_partenaires_2025'->>'statut' as campagne
+                                from public.clients where notion_id = ${PAGE(1)}`)[0]
+    verifier('Import : colonnes d\'un client repris (date de Notion, sans auteur, origine inconnue)', [
+      dupont.statut, dupont.charge_id, dupont.budget, dupont.origine, (dupont.created_at as Date).toISOString(), dupont.created_by, dupont.a_completer, dupont.campagne,
+    ], ['libre', COMPTES.florian, '150000.00', 'inconnue', '2025-02-01T09:00:00.000Z', null, false, 'Contacté'])
+
+    const second = await importer(true)
+    verifier('Import rejoué sur les mêmes données : aucun changement', [second.clients, second.contacts, second.villes, second.correspondances, await compter()],
+      [{ crees: 0, modifies: 0, inchanges: 5, conflits: 0 }, { crees: 0, modifies: 0, inchanges: 6, conflits: 0 }, { ajoutees: 0, retirees: 0 }, 0, apres])
+
+    // Un client modifié dans Studio n'est jamais écrasé ; une page modifiée dans Notion met son client à jour
+    await sql`update public.clients set notes = 'Modifié dans Studio' where notion_id = ${PAGE(2)}`
+    pages = scenarioImport((n, p) => { if (n === 3) (p as Record<string, unknown>)['Budget'] = { type: 'number', number: 200000 } })
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-11T10:00:00Z'), ecarts: {} })
+    const troisieme = await importer(true)
+    const lignes = await sql`select notion_id, notes, budget::text from public.clients where notion_id = any(${[PAGE(2), PAGE(3)]})`
+    verifier('Import : conflit laissé tel quel (à vérifier), page modifiée dans Notion reprise', [
+      troisieme.clients, troisieme.anomalies.filter((a) => a.code === 'conflit').length,
+      lignes.map((l) => [l.notion_id.slice(-2), l.notes, l.budget]).sort(),
+    ], [{ crees: 0, modifies: 1, inchanges: 3, conflits: 1 }, 1, [['02', 'Modifié dans Studio', '100000.00'], ['03', 'Téléphone non reconnu dans Notion : 12', '200000.00']]])
+
+    const dejaLue = pages.map((p) => (p.page_id === PAGE(12) ? { ...p, empreinte: 'f'.repeat(64) } : p))
+    const autreLecture = await importer(true, dejaLue)
+    verifier('Import refusé si la lecture n\'est pas celle que la base garde (rien n\'est écrit)', [autreLecture.arrete, autreLecture.applique, autreLecture.anomalies.filter((a) => a.gravite === 'bloquante').map((a) => a.code), await compter()],
+      [true, false, ['lecture_differente'], { ...apres, anomalies: (await compter()).anomalies }])
+    const ignorer: Decision[] = [{ base: 'clients_capsul', page_id: PAGE(12), decision: 'ignorer', cible: null, valeur: null }]
+    const apresImport = await importer(true, pages, ignorer)
+    verifier('Import refusé si une page déjà importée change de dossier (retirer l\'import puis le relancer)', [apresImport.arrete, apresImport.anomalies.filter((a) => a.gravite === 'bloquante').map((a) => a.code)],
+      [true, ['page_importee_hors_dossier']])
+    const rapport = rapportImport(troisieme, { cible: 'banc', lecture: '2026-12-11', decisions: null })
+    verifier('Rapport d\'import : bilan, contrôles et clients sans chargé', [rapport.includes('| Clients | 0 | 1 | 3 | 1 |'), rapport.includes('Clients importés | 5 | 5 | ok'), rapport.includes('Sans chargé (liste « à attribuer ») : 2')],
+      [true, true, true])
+
+    const essai = await retirerImport(url, { appliquer: false })
+    const retrait = await retirerImport(url, { appliquer: true })
+    const reste = await sql`select nom from public.clients`
+    verifier('Retrait de l\'import : seulement les clients repris, simulation d\'abord', [essai, (await compter()).corresp, retrait, reste.map((l) => l.nom)],
+      [{ clients: 5, contacts: 6, villes: 3, correspondances: 15, applique: false }, 0, { clients: 5, contacts: 6, villes: 3, correspondances: 15, applique: true }, ['Client Studio']])
+  } finally {
+    await sql.end({ timeout: 5 })
+  }
+}
+
+async function principal() {
+  await testsClient()
+  await testsPages()
+  testsInventaire()
+  testsRegles()
+  testsRapprochement()
+  testsImport()
+  const url = process.env.REPRISE_PG_TEST
+  if (url) {
+    await testsBase(url)
+    await testsImportBase(url)
+  }
+  else console.log('REPRISE_PG_TEST absente : enregistrement en base non essayé (voir l\'en-tête).')
+  if (echecs > 0) {
+    console.error(`\n${echecs} échec(s) sur ${verifications} vérifications`)
+    process.exit(1)
+  }
+  console.log(`✅ Scripts de reprise Notion : ${verifications} vérifications, 0 échec${url ? ' (enregistrement en base compris)' : ''}`)
+}
+
+principal().catch((e) => {
+  console.error(e)
+  process.exit(1)
+})

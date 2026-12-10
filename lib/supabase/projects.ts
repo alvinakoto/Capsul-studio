@@ -3,6 +3,7 @@ import { WizardState } from '@/components/wizard/WizardShell'
 import { formToVilleInfos } from '@/lib/data/villes'
 import { surfaceTotale, type ImmeubleSaisie } from '@/lib/data/immeuble'
 import { copierPhotosProjet } from '@/lib/supabase/storage'
+import { ecritureVerifiee, FichiersNonSupprimes, supprimerFichiers } from '@/lib/supabase/ecriture'
 
 function getClient() {
   return createBrowserClient(
@@ -10,6 +11,10 @@ function getClient() {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   )
 }
+
+// Écriture refusée par la RLS ou projet supprimé entre-temps : 0 ligne touchée, sans erreur de la base
+const REFUS_MODIFICATION = 'Les modifications n’ont pas été enregistrées. Ce projet a peut-être été supprimé, ou vous n’avez pas le droit de le modifier.'
+const REFUS_SUPPRESSION = 'Le projet n’a pas été supprimé : il n’existe peut-être plus, ou vous n’avez pas le droit de le supprimer.'
 
 /** Nom par défaut d'un projet : l'adresse du bien. */
 export function nomProjetAuto(adresse?: string | null, ville?: string | null): string {
@@ -63,6 +68,9 @@ export async function createProject(
       status: 'draft',
       // Loyer cible saisi plus tard dans le simulateur (ScenarioPanel)
       ...(scenario && { scenario_type: scenario.scenarioType }),
+
+      // Client (v2, suivi allumé) : la fiche se lit depuis son dossier
+      client_id: state.client_id || null,
 
       // Infos bien
       adresse: state.adresse || null,
@@ -159,17 +167,19 @@ export async function getProjects(userId: string) {
 export async function updateProject(
   projectId: string,
   state: WizardState,
-  userId: string
 ): Promise<void> {
+  // Pas de filtre sur le propriétaire : la RLS limite déjà la modification au propriétaire et aux admins
+  // (un admin enregistre aussi la fiche d'un collègue).
   const supabase = getClient()
 
-  const { error } = await supabase
+  await ecritureVerifiee(supabase
     .from('projects')
     .update({
       name: genererNomProjet(state),
       city: state.ville || '',
       prix_achat: state.prix_achat || 0,
 
+      client_id: state.client_id || null,
       adresse: state.adresse || null,
       ville: state.ville || null,
       ville_id: state.ville_id || null,
@@ -217,9 +227,7 @@ export async function updateProject(
       autres_charges_estime: state.autres_charges_estime,
     })
     .eq('id', projectId)
-    .eq('charge_id', userId)
-
-  if (error) throw error
+    .select('id'), REFUS_MODIFICATION)
 }
 
 export async function updateProjectScenario(
@@ -234,7 +242,7 @@ export async function updateProjectScenario(
   }
 ): Promise<void> {
   const supabase = getClient()
-  const { error } = await supabase
+  await ecritureVerifiee(supabase
     .from('projects')
     .update({
       loyer_cible: loyerCible,
@@ -250,7 +258,7 @@ export async function updateProjectScenario(
       ...(extras?.scenarioComparaisonData !== undefined && { scenario_comparaison_data: extras.scenarioComparaisonData }),
     })
     .eq('id', projectId)
-  if (error) throw error
+    .select('id'), REFUS_MODIFICATION)
 }
 
 /**
@@ -264,7 +272,7 @@ export async function updateProjectImmeuble(
   complet: boolean,
 ): Promise<void> {
   const supabase = getClient()
-  const { error } = await supabase
+  await ecritureVerifiee(supabase
     .from('projects')
     .update({
       immeuble,
@@ -272,7 +280,7 @@ export async function updateProjectImmeuble(
       ...(complet && { status: 'simulation' }),
     })
     .eq('id', projectId)
-  if (error) throw error
+    .select('id'), REFUS_MODIFICATION)
 }
 
 export async function updateProjectStatus(
@@ -280,11 +288,11 @@ export async function updateProjectStatus(
   status: 'draft' | 'simulation' | 'validated' | 'archived'
 ): Promise<void> {
   const supabase = getClient()
-  const { error } = await supabase
+  await ecritureVerifiee(supabase
     .from('projects')
     .update({ status })
     .eq('id', projectId)
-  if (error) throw error
+    .select('id'), REFUS_MODIFICATION)
 }
 
 /** Renomme un projet ; un nom vide rétablit le nom par défaut (adresse du bien). */
@@ -295,22 +303,28 @@ export async function updateProjectName(
 ): Promise<string> {
   const supabase = getClient()
   const name = nom.trim() || nomProjetAuto(fallback.adresse, fallback.ville)
-  const { error } = await supabase
+  await ecritureVerifiee(supabase
     .from('projects')
     .update({ name })
     .eq('id', projectId)
-  if (error) throw error
+    .select('id'), REFUS_MODIFICATION)
   return name
 }
 
-export async function duplicateProject(projectId: string, userId: string): Promise<string> {
+/**
+ * Duplique une fiche, la sienne ou celle d'un collègue rattachée à un client
+ * (consultation) : la copie appartient à celui qui duplique, garde le client et
+ * les photos. Rend son identifiant et le nombre de photos non copiées.
+ */
+export async function duplicateProject(projectId: string, userId: string): Promise<{ id: string; photosNonCopiees: number }> {
   const supabase = getClient()
-  const project = await getProjectById(projectId, userId)
+  const project = await getProjectById(projectId)
 
   const { data, error } = await supabase
     .from('projects')
     .insert({
       charge_id: userId,
+      client_id: project.client_id ?? null,
       name: `Copie — ${project.name}`,
       status: 'draft',
       city: project.city,
@@ -384,47 +398,60 @@ export async function duplicateProject(projectId: string, userId: string): Promi
 
   // Photos recopiées (demande Lucas et Jules). Le projet est déjà créé : une photo
   // qui ne passe pas ne bloque pas la duplication, elle peut être ajoutée à la main.
+  let photosNonCopiees = 0
   try {
-    await copierPhotosProjet(projectId, data.id)
+    photosNonCopiees = await copierPhotosProjet(projectId, data.id)
   } catch (err) {
     console.error('Photos non copiées à la duplication :', err)
+    photosNonCopiees = -1
   }
-  return data.id
+  return { id: data.id, photosNonCopiees }
 }
 
+/**
+ * Supprime le projet, puis ses photos, seulement une fois la ligne effectivement
+ * supprimée. Si des photos restent dans le stockage, le projet est tout de même
+ * supprimé et `FichiersNonSupprimes` le signale.
+ */
 export async function deleteProject(projectId: string): Promise<void> {
   const supabase = getClient()
 
   // Photos du projet (toutes rangées sous `<projectId>/`, cf. uploadPhoto). Listées avant
   // la suppression : la cascade efface les lignes project_images mais pas les fichiers.
-  const { data: files } = await supabase.storage
+  // Sans cette liste, les photos resteraient dans le stockage : rien n'est supprimé.
+  const { data: files, error: listError } = await supabase.storage
     .from('project-images')
     .list(projectId, { limit: 1000 })
+  if (listError) throw listError
 
-  const { error } = await supabase
+  await ecritureVerifiee(supabase
     .from('projects')
     .delete()
     .eq('id', projectId)
-  if (error) throw error
+    .select('id'), REFUS_SUPPRESSION)
 
-  // Le projet est supprimé : un échec ici laisse seulement des fichiers orphelins,
-  // on ne bloque pas l'utilisateur pour autant.
-  if (files && files.length > 0) {
-    const { error: storageError } = await supabase.storage
-      .from('project-images')
-      .remove(files.map((f) => `${projectId}/${f.name}`))
-    if (storageError) console.error('Photos du projet non supprimées du stockage', storageError)
+  // Dossier vide (projet sans photo) : rien à supprimer. Les sous-dossiers (id nul) ne sont pas des fichiers.
+  const chemins = (files ?? []).filter((f) => f.id !== null).map((f) => `${projectId}/${f.name}`)
+  const restants = await supprimerFichiers(supabase, 'project-images', chemins)
+  if (restants.length > 0) {
+    const n = restants.length
+    throw new FichiersNonSupprimes(
+      n > 1
+        ? `Le projet est supprimé, mais ${n} photos sont restées dans le stockage. Prévenez un administrateur pour les effacer.`
+        : 'Le projet est supprimé, mais une photo est restée dans le stockage. Prévenez un administrateur pour l’effacer.',
+      restants,
+    )
   }
 }
 
-export async function getProjectById(projectId: string, userId: string) {
+// La RLS limite la lecture au propriétaire et aux admins : un admin ouvre aussi la fiche d'un collègue.
+export async function getProjectById(projectId: string) {
   const supabase = getClient()
 
   const { data, error } = await supabase
     .from('projects')
     .select('*')
     .eq('id', projectId)
-    .eq('charge_id', userId)
     .single()
 
   if (error) throw error

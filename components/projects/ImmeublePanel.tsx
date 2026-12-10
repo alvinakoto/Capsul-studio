@@ -13,6 +13,7 @@ import {
   type ExploitationSaisie, type ImmeubleSaisie, type LotImmeuble, type ParametresCommuns,
 } from '@/lib/data/immeuble'
 import { updateProjectImmeuble } from '@/lib/supabase/projects'
+import { listeDe, useEtatGarde } from '@/lib/hooks/etatGarde'
 import { euros, eurosSigne, pct } from '@/lib/utils/format'
 
 // Simulateur d'un immeuble : une exploitation par lot (et une comparaison
@@ -27,14 +28,18 @@ const TYPES: { id: TypeScenario; label: string }[] = [
 const LABEL: Record<TypeScenario, string> = { lmnp_meuble: 'Meublé', colocation: 'Colocation', courte_duree: 'Courte durée' }
 
 const sansCharges = { electriciteEau: 0, internet: 0, chauffage: 0 }
+const validerIds = listeDe<string>()
 
-export default function ImmeublePanel({ project, immeubleInitial }: { project: any; immeubleInitial: ImmeubleSaisie }) {
+export default function ImmeublePanel({ project, immeubleInitial, lectureSeule = false }: { project: any; immeubleInitial: ImmeubleSaisie; lectureSeule?: boolean }) {
   const [immeuble, setImmeuble] = useState<ImmeubleSaisie>(immeubleInitial)
-  // Lots dépliés à l'ouverture : ceux qui restent à chiffrer, sinon le premier
-  const [ouverts, setOuverts] = useState<Set<string>>(() => {
+  // Lots dépliés : ceux laissés dépliés sur cette fiche (gardés sur l'appareil, lib/hooks/etatGarde.ts) ;
+  // à la première ouverture, ceux qui restent à chiffrer, sinon le premier
+  const ouvertsDefaut = useMemo(() => {
     const aChiffrer = immeubleInitial.lots.filter((l) => !l.exploitation || 'manquant' in resoudreExploitation(l.exploitation, immeubleInitial.parametres))
-    return new Set((aChiffrer.length ? aChiffrer : immeubleInitial.lots.slice(0, 1)).map((l) => l.id))
-  })
+    return (aChiffrer.length ? aChiffrer : immeubleInitial.lots.slice(0, 1)).map((l) => l.id)
+  }, [immeubleInitial])
+  const [ouvertsListe, setOuvertsListe] = useEtatGarde<string[]>(`capsul.pref.lots-ouverts.${project.id}`, ouvertsDefaut, { valider: validerIds })
+  const ouverts = useMemo(() => new Set(ouvertsListe), [ouvertsListe])
 
   // Les résultats suivent la saisie : ce qui est affiché est ce qui sortira dans le PDF.
   const calcul = useMemo(() => calculerProjetImmeuble({ ...project, immeuble }), [project, immeuble])
@@ -51,21 +56,17 @@ export default function ImmeublePanel({ project, immeubleInitial }: { project: a
     (p: { immeuble: ImmeubleSaisie; complet: boolean }) => updateProjectImmeuble(project.id, p.immeuble, p.complet),
     [project.id],
   )
-  const { statut, enregistrerMaintenant, telecharger } = useEnregistrementAuto(payload, enregistrer)
+  // Fiche d'un collègue en consultation : rien n'est enregistré, les champs sont désactivés
+  const { statut, enregistrerMaintenant, telecharger } = useEnregistrementAuto(lectureSeule ? null : payload, enregistrer)
   const refResultat = useRef<HTMLDivElement>(null)
 
   const modifierLot = (id: string, champs: Partial<LotImmeuble>) =>
     setImmeuble((prev) => ({ ...prev, lots: prev.lots.map((l) => (l.id === id ? { ...l, ...champs } : l)) }))
   const setParametre = (k: keyof ParametresCommuns) => (v: number | '') =>
     setImmeuble((prev) => ({ ...prev, parametres: { ...prev.parametres, [k]: v === '' ? 0 : v } }))
-  const basculer = (id: string) => setOuverts((prev) => {
-    const next = new Set(prev)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    return next
-  })
+  const basculer = (id: string) => setOuvertsListe((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]))
   const ouvrirLot = (id: string) => {
-    setOuverts((prev) => new Set(prev).add(id))
+    setOuvertsListe((l) => (l.includes(id) ? l : [...l, id]))
     requestAnimationFrame(() => document.getElementById(`lot-carte-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
@@ -81,6 +82,7 @@ export default function ImmeublePanel({ project, immeubleInitial }: { project: a
   }
 
   return (
+    <fieldset disabled={lectureSeule} className="m-0 min-w-0 border-0 p-0">
     <section className="space-y-5">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <h2 className="cs-h2">Simulation</h2>
@@ -202,6 +204,7 @@ export default function ImmeublePanel({ project, immeubleInitial }: { project: a
         statut={statut}
       />
     </section>
+    </fieldset>
   )
 }
 

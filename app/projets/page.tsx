@@ -8,17 +8,31 @@ import { Skeleton } from '@/components/ui/skeleton'
 import ProjectCard from '@/components/projects/ProjectCard'
 import { STATUS_ORDER, statusConfig } from '@/components/projects/status'
 import { getProjects } from '@/lib/supabase/projects'
+import { BasculeVue, Tableau, useEcranLarge, type Colonne } from '@/components/ui/tableau'
+import { nombrePositif, parmi, texte, useEtatGarde } from '@/lib/hooks/etatGarde'
+import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
+import { syntheseProjet } from '@/lib/calculs/depuisProjet'
+import { libelleTypeProjet } from '@/lib/data/immeuble'
+import { euros } from '@/lib/utils/format'
 
 const PAGE_SIZE = 6
+
+// Filtres gardés sur l'appareil ; recherche et « Afficher plus » gardés pour l'onglet (lib/hooks/etatGarde.ts)
+const validerVue = parmi(['cartes', 'tableau'] as const)
+const validerStatut = parmi<string>(STATUS_ORDER)
 
 export default function ProjetsPage() {
   const [projects, setProjects]     = useState<any[]>([])
   const [loading, setLoading]       = useState(true)
-  const [search, setSearch]         = useState('')
-  const [filterStatus, setFilterStatus] = useState<string | null>(null)
-  const [filterType, setFilterType] = useState<string | null>(null)
-  const [showCount, setShowCount]   = useState(PAGE_SIZE)
+  const [search, setSearch]         = useEtatGarde('capsul.fiches.recherche', '', { portee: 'onglet', valider: texte })
+  const [filterStatus, setFilterStatus] = useEtatGarde<string | null>('capsul.filtre.fiches.statut', null, { valider: validerStatut })
+  const [typeGarde, setFilterType]  = useEtatGarde<string | null>('capsul.filtre.fiches.type', null, { valider: texte })
+  const [showCount, setShowCount]   = useEtatGarde('capsul.fiches.nombre', PAGE_SIZE, { portee: 'onglet', valider: nombrePositif })
   const router = useRouter()
+  // Cartes ou tableau (≥ 1 024 px)
+  const [vue, setVue] = useEtatGarde('capsul.vue-fiches', 'cartes', { valider: validerVue })
+  const ecranLarge = useEcranLarge()
+  const tableau = vue === 'tableau' && ecranLarge
 
   useEffect(() => {
     const fetchProjects = async () => {
@@ -46,6 +60,11 @@ export default function ProjetsPage() {
     projects.forEach(p => { if (p.type_bien) set.add(p.type_bien) })
     return Array.from(set).sort()
   }, [projects])
+
+  // Type gardé qui ne correspond plus à aucune fiche : ignoré
+  const filterType = typeGarde && typeOptions.includes(typeGarde) ? typeGarde : null
+  // Retour depuis une fiche, rechargement : même position dans la liste
+  useDefilementGarde('fiches', !loading)
 
   // Filtrage client-side
   const filtered = useMemo(() => {
@@ -106,7 +125,10 @@ export default function ProjetsPage() {
             </p>
           )}
         </div>
-        {NouveauProjet}
+        <div className="flex items-center gap-3">
+          <BasculeVue valeur={vue} options={[['cartes', 'Cartes'], ['tableau', 'Tableau']]} onChange={setVue} />
+          {NouveauProjet}
+        </div>
       </div>
 
       {/* Recherche + filtres */}
@@ -138,8 +160,8 @@ export default function ProjetsPage() {
 
             <div className="flex flex-wrap gap-0.5 p-1 rounded-[11px] bg-white" style={{ border: '1px solid var(--cs-line)' }} role="group" aria-label="Filtrer par statut">
               <FilterButton active={!filterStatus} onClick={() => { setFilterStatus(null); setShowCount(PAGE_SIZE) }} label="Tous" count={projects.length} />
-              {STATUS_ORDER.filter(s => countByStatus[s]).map(s => (
-                <FilterButton key={s} active={filterStatus === s} onClick={() => handleStatus(s)} label={statusConfig(s).label} count={countByStatus[s]} />
+              {STATUS_ORDER.filter(s => countByStatus[s] || filterStatus === s).map(s => (
+                <FilterButton key={s} active={filterStatus === s} onClick={() => handleStatus(s)} label={statusConfig(s).label} count={countByStatus[s] ?? 0} />
               ))}
             </div>
           </div>
@@ -210,8 +232,15 @@ export default function ProjetsPage() {
         </div>
       )}
 
+      {/* Tableau : tous les projets filtrés, sans pagination */}
+      {!loading && filtered.length > 0 && tableau && (
+        <div className="mt-5">
+          <Tableau libelle="Projets" memoire="fiches" lignes={filtered} cle={(p) => p.id} lien={(p) => `/projets/${p.id}`} triInitial={{ cle: 'cree', sens: 'desc' }} colonnes={COLONNES_FICHES} />
+        </div>
+      )}
+
       {/* Grille */}
-      {!loading && visible.length > 0 && (
+      {!loading && visible.length > 0 && !tableau && (
         <>
           <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {visible.map((project) => (
@@ -253,3 +282,38 @@ function FilterButton({ active, onClick, label, count }: { active: boolean; onCl
     </button>
   )
 }
+
+/** Mensualité comme sur la carte : moteur (prix projet total − apport), ou ce qui manque pour la calculer. */
+function mensualite(p: any): { texte: string; valeur: number | null } {
+  if (p.apport === null || p.apport === undefined) return { texte: 'Apport à saisir', valeur: null }
+  const { mensualiteTotale, isComptant } = syntheseProjet(p)
+  if (isComptant) return { texte: 'Comptant', valeur: 0 }
+  if (!p.taux_interet_pct) return { texte: 'Taux à saisir', valeur: null }
+  return { texte: euros(mensualiteTotale), valeur: mensualiteTotale }
+}
+
+const COLONNES_FICHES: Colonne<any>[] = [
+  {
+    cle: 'nom', libelle: 'Projet', tri: (p) => p.name ?? '',
+    rendu: (p) => (
+      <span>
+        {p.name}
+        {p.adresse && p.adresse !== p.name && <span className="block text-[12px] font-normal" style={{ color: 'var(--cs-mist)' }}>{p.adresse}</span>}
+      </span>
+    ),
+  },
+  { cle: 'ville', libelle: 'Ville', tri: (p) => p.city ?? null, rendu: (p) => p.city ?? '—' },
+  { cle: 'type', libelle: 'Type', tri: (p) => libelleTypeProjet(p), rendu: (p) => [libelleTypeProjet(p), p.surface_m2 ? `${p.surface_m2}\u00a0m²` : null].filter(Boolean).join(' · ') || '—' },
+  { cle: 'prix', libelle: 'Prix d’achat', tri: (p) => Number(p.prix_achat) || null, rendu: (p) => euros(p.prix_achat), droite: true },
+  { cle: 'total', libelle: 'Projet total', tri: (p) => syntheseProjet(p).prixProjetTotal, rendu: (p) => euros(syntheseProjet(p).prixProjetTotal), droite: true },
+  {
+    cle: 'mensualite', libelle: 'Mensualité', tri: (p) => mensualite(p).valeur,
+    rendu: (p) => { const m = mensualite(p); return <span style={{ color: m.valeur === null ? '#A9A49A' : 'var(--cs-gold-ink)', fontWeight: m.valeur === null ? 500 : 700 }}>{m.texte}</span> },
+    droite: true,
+  },
+  {
+    cle: 'statut', libelle: 'Statut', tri: (p) => statusConfig(p.status).label,
+    rendu: (p) => { const st = statusConfig(p.status); return <span className="cs-pill" style={{ backgroundColor: st.bg, color: st.color }}><i style={{ backgroundColor: st.dot }} />{st.label}</span> },
+  },
+  { cle: 'cree', libelle: 'Créé le', tri: (p) => p.created_at, rendu: (p) => new Date(p.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }), droite: true },
+]
