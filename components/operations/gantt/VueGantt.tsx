@@ -18,6 +18,7 @@ import {
 } from '@/lib/data/gantt'
 import { LigneGantt, operationGantt } from './LigneGantt'
 import { FeuilleEtape, FeuilleFinDossier } from '@/components/operations/FeuillesOperation'
+import { MessageFlottant } from '@/components/ui/message'
 import { modifierClient } from '@/lib/supabase/clients'
 import PanneauGantt from './PanneauGantt'
 import { useEtatGarde, type Valider } from '@/lib/hooks/etatGarde'
@@ -870,16 +871,12 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
         />
       )}
       {message && (
-        <div
-          className="fixed left-1/2 -translate-x-1/2 z-[90] flex items-center gap-3.5 rounded-xl py-2.5 pl-4 pr-3 text-[13px] max-w-[calc(100vw-32px)]"
-          style={{ bottom: 'calc(var(--cs-nav-bas) + 18px)', backgroundColor: message.erreur ? 'var(--cs-neg)' : 'var(--cs-navy)', color: '#fff', boxShadow: '0 12px 30px -12px rgba(14,34,64,.6)' }}
-          role="status"
-        >
-          <span>{message.texte}</span>
-          {message.annulable && (
+        <MessageFlottant
+          texte={message.texte} erreur={message.erreur}
+          action={message.annulable && (
             <button type="button" onClick={annulerDernier} className="cs-btn cs-btn-gold h-8 px-3 text-[12.5px]">Annuler</button>
           )}
-        </div>
+        />
       )}
       <div className="sr-only" aria-live="polite">{annonce}</div>
     </div>

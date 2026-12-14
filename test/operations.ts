@@ -6,6 +6,7 @@
 //   3. Prochaine échéance d'un dossier et ses textes.
 //   4. Textes du fil (lib/data/activites.ts).
 //   5. Liens « Écrire », initiales, droits prévus, traduction des erreurs.
+//   6. Modification rapide de la liste : contrôles de l'adresse et de la ville, report des colonnes écrites.
 // Lit les fichiers de supabase/migrations par leur nom : aucun accès à la base.
 
 import { readFileSync, readdirSync } from 'fs'
@@ -17,6 +18,7 @@ import {
 } from '../lib/data/suivi'
 import { CHAMPS_MODIFICATION, dateCourte, texteEvenement, type ContexteFil } from '../lib/data/activites'
 import {
+  dateDeLaLigne, erreurAdresseOperation, erreurVilleAutre, fusionnerColonnes,
   initiales, joursEntre, liensEcrire, messageErreurOperation, peutChangerReferent, peutModifierOperation, prochaineEcheance,
   texteDerniereActivite, texteEcheance, type LigneTableau,
 } from '../lib/supabase/operations'
@@ -129,10 +131,10 @@ verifier('Prêt accordé : l’acte prévu prend le relais',
   texteEcheance(prochaineEcheance({ ...base, dateLimitePret: '2026-12-14', dateAccordPret: '2026-12-01', dateActePrevue: '2027-01-15' }, AUJ)!),
   'Acte dans 41 j')
 verifier('Acte dépassé : en rouge', prochaineEcheance({ ...base, dateActePrevue: '2026-12-02' }, AUJ),
-  { libelle: 'Acte', date: '2026-12-02', jours: -3, alerte: true })
-verifier('Texte d’une échéance dépassée', texteEcheance({ libelle: 'Acte', date: '2026-12-02', jours: -3, alerte: true }), 'Acte dépassé de 3 j')
-verifier('Texte féminin', texteEcheance({ libelle: 'Livraison', date: '2026-12-02', jours: -1, alerte: true }), 'Livraison dépassée de 1 j')
-verifier('Aujourd’hui et demain', [0, 1].map((jours) => texteEcheance({ libelle: 'Prêt', date: AUJ, jours, alerte: true })),
+  { libelle: 'Acte', date: '2026-12-02', cle: 'date_acte_prevue', jours: -3, alerte: true })
+verifier('Texte d’une échéance dépassée', texteEcheance({ libelle: 'Acte', date: '2026-12-02', cle: 'date_acte_prevue', jours: -3, alerte: true }), 'Acte dépassé de 3 j')
+verifier('Texte féminin', texteEcheance({ libelle: 'Livraison', date: '2026-12-02', cle: 'date_livraison_prevue', jours: -1, alerte: true }), 'Livraison dépassée de 1 j')
+verifier('Aujourd’hui et demain', [0, 1].map((jours) => texteEcheance({ libelle: 'Prêt', date: AUJ, cle: 'date_limite_pret', jours, alerte: true })),
   ['Prêt aujourd’hui', 'Prêt demain'])
 verifier('Après l’acte, la limite de prêt ne compte plus',
   prochaineEcheance({ ...base, etape: 'travaux', dateLimitePret: '2026-12-10', dateFinTravauxPrevue: '2027-03-01' }, AUJ)?.libelle, 'Fin des travaux')
@@ -147,6 +149,15 @@ verifier('Après le compromis, le compromis prévu ne compte plus',
   prochaineEcheance({ ...base, dateCompromisPrevue: '2026-12-06', dateActePrevue: '2027-02-01' }, AUJ)?.libelle, 'Acte')
 verifier('Opération terminée : aucune échéance', prochaineEcheance({ ...base, statut: 'terminee', dateLimitePret: '2026-12-10' }, AUJ), null)
 verifier('Standby : l’échéance reste visible', prochaineEcheance({ ...base, statut: 'standby', dateLimitePret: '2026-12-10' }, AUJ)?.libelle, 'Prêt')
+// Modification rapide : la date modifiée depuis une liste est la colonne qui porte l'échéance
+verifier('Colonne de chaque échéance', [
+  prochaineEcheance({ ...base, etape: 'offre_validee', dateCompromisPrevue: '2026-12-11' }, AUJ)?.cle,
+  prochaineEcheance({ ...base, dateLimitePret: '2026-12-14', dateActePrevue: '2027-02-01' }, AUJ)?.cle,
+  prochaineEcheance({ ...base, dateActePrevue: '2027-02-01' }, AUJ)?.cle,
+  prochaineEcheance({ ...base, etape: 'travaux', dateFinTravauxPrevue: '2027-03-01' }, AUJ)?.cle,
+  prochaineEcheance({ ...base, etape: 'decoration', dateLivraisonPrevue: '2027-01-10' }, AUJ)?.cle,
+  prochaineEcheance({ ...base, prochaineEcheance: '2026-12-07' }, AUJ)?.cle,
+], ['date_compromis_prevue', 'date_limite_pret', 'date_acte_prevue', 'date_fin_travaux_prevue', 'date_livraison_prevue', null])
 verifier('Dernière activité aujourd’hui', texteDerniereActivite('2026-12-05T08:00:00Z', AUJ), 'Dernière activité aujourd’hui')
 verifier('Dernière activité il y a 3 j', texteDerniereActivite('2026-12-02T08:00:00Z', AUJ), 'Dernière activité il y a 3 j')
 verifier('Dernière activité : heure de Paris (23 h 30 UTC le 4 = le 5 à Paris)', texteDerniereActivite('2026-12-04T23:30:00Z', AUJ),
@@ -246,8 +257,40 @@ for (const [libelle, err, attendu] of cas) {
 }
 verifier('Écriture refusée : message du module', messageErreurOperation(new EcritureRefusee('Refusée.')), 'Refusée.')
 
+// ─── 6. Modification rapide de la liste (docs/v2/modification-rapide) ─────────
+
+verifier('Adresse : trop courte, trop longue, correcte', [
+  erreurAdresseOperation(' 1 '), erreurAdresseOperation('x'.repeat(201)), erreurAdresseOperation('12 rue de Vesle'),
+], ['L’adresse fait de 3 à 200 caractères.', 'L’adresse fait de 3 à 200 caractères.', null])
+verifier('Ville hors catalogue : trop courte, correcte', [erreurVilleAutre(' A '), erreurVilleAutre('Albi')],
+  ['La ville fait de 2 à 80 caractères.', null])
+{
+  const ligne: LigneTableau = {
+    id: 'o1', clientId: 'c1', clientNom: 'Martin', adresse: '12 rue X', villeId: 'reims', villeNom: 'Reims', typeBien: 'T2',
+    nature: 'locatif', exploitations: ['lld'], projetSupp: false, etape: 'compromis', statut: 'en_cours', motifAbandon: null,
+    chargeId: 'q', dateOffreValidee: '2026-10-01', dateCompromis: '2026-11-02', dateCompromisPrevue: null, dateLimitePret: '2026-12-20',
+    dateAccordPret: null, dateActePrevue: '2027-01-15', dateActe: null, dateFinTravauxPrevue: null, dateLivraisonPrevue: null,
+    dateCloture: null, repriseNotion: false, prochaineEcheance: null, tachesOuvertes: 0, tachesEnRetard: 0, derniereActivite: null,
+    creeLe: '2026-10-01T10:00:00Z', modifieLe: '2026-11-02T10:00:00Z',
+  }
+  const villes = [{ id: 'reims', nom: 'Reims' }, { id: 'troyes', nom: 'Troyes' }]
+  const apres = fusionnerColonnes(ligne, { adresse: '14 rue X', ville_id: 'troyes', ville_autre: null, date_acte_prevue: '2027-02-01', charge_id: 'e' }, villes)
+  verifier('Report : adresse, ville du catalogue, acte prévu, référent',
+    [apres.adresse, apres.villeId, apres.villeNom, apres.dateActePrevue, apres.chargeId], ['14 rue X', 'troyes', 'Troyes', '2027-02-01', 'e'])
+  verifier('Report : le reste ne bouge pas', [apres.dateLimitePret, apres.typeBien, apres.projetSupp], ['2026-12-20', 'T2', false])
+  verifier('Report : la ligne d’origine est intacte', ligne.adresse, '12 rue X')
+  const horsCatalogue = fusionnerColonnes(ligne, { ville_id: null, ville_autre: 'Albi' }, villes)
+  verifier('Report : ville hors catalogue', [horsCatalogue.villeId, horsCatalogue.villeNom], [null, 'Albi'])
+  const sansVille = fusionnerColonnes(ligne, { ville_id: null, ville_autre: null }, villes)
+  verifier('Report : ville vidée', [sansVille.villeId, sansVille.villeNom], [null, null])
+  verifier('Report : date vidée, type et projet supp.', (({ dateLimitePret, typeBien, projetSupp }) => [dateLimitePret, typeBien, projetSupp])(
+    fusionnerColonnes(ligne, { date_limite_pret: null, type_bien: null, projet_supp: true }, villes)), [null, null, true])
+  verifier('Date de la ligne derrière une échéance', [dateDeLaLigne(ligne, 'date_limite_pret'), dateDeLaLigne(ligne, 'date_acte_prevue'), dateDeLaLigne(ligne, 'date_revente')],
+    ['2026-12-20', '2027-01-15', null])
+}
+
 if (echecs > 0) {
   console.error(`\n${echecs} échec(s) sur ${verifications} vérifications`)
   process.exit(1)
 }
-console.log(`✅ Opérations : codes, jalons, échéances, fil, liens, droits et erreurs : ${verifications} vérifications, 0 échec`)
+console.log(`✅ Opérations : codes, jalons, échéances, fil, liens, droits, erreurs et modification rapide : ${verifications} vérifications, 0 échec`)

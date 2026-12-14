@@ -13,17 +13,20 @@ import { XIcon } from 'lucide-react'
 const Feuille = DialogPrimitive.Root
 const FeuilleFermer = DialogPrimitive.Close
 
-function FeuilleContenu({ titre, description, pied, children }: {
+function FeuilleContenu({ titre, description, pied, children, surOuverture }: {
   titre: string
   description?: React.ReactNode
   /** Actions, en bas de la feuille (toujours visibles, même si le contenu défile). */
   pied?: React.ReactNode
   children?: React.ReactNode
+  /** Remplace le focus posé à l'ouverture (premier élément focusable) : appeler preventDefault() puis focaliser. */
+  surOuverture?: (e: Event) => void
 }) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgba(14,34,64,0.45)] duration-200 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
       <DialogPrimitive.Content
+        onOpenAutoFocus={surOuverture}
         className={[
           'fixed inset-x-0 bottom-[var(--cs-clavier,0px)] z-50 mx-auto flex max-h-[calc(100dvh-24px-var(--cs-clavier,0px))] w-full max-w-[560px] flex-col',
           'rounded-t-[18px] bg-white shadow-[0_-12px_40px_-16px_rgba(14,34,64,.45)]',

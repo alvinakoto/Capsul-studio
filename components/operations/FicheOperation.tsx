@@ -2,7 +2,8 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRightIcon, BanknoteIcon, CirclePauseIcon, CircleXIcon, PlayIcon, RotateCcwIcon, UserPlusIcon } from 'lucide-react'
+import { BanknoteIcon, UserPlusIcon } from 'lucide-react'
+import { BoutonsAvancement } from './BoutonsAvancement'
 import ActionsRapides from './ActionsRapides'
 import FilActivite from './FilActivite'
 import { BlocBien, BlocDates, BlocFinancement, BlocLiens, BlocPrix, type Bareme } from './BlocsOperation'
@@ -12,7 +13,7 @@ import { PastilleEtape, PastilleStatutOperation } from './PastilleEtape'
 import { Alerte, Section } from '@/components/clients/champs'
 import { useInscriptions } from '@/components/suivi/blocs'
 import type { ContexteFil } from '@/lib/data/activites'
-import { LIBELLES_ETAPE, LIBELLES_MOTIF_ABANDON, etapeSuivante, type Etape } from '@/lib/data/suivi'
+import { LIBELLES_MOTIF_ABANDON, type Etape } from '@/lib/data/suivi'
 import { libelleTypeBien } from '@/lib/data/typesBien'
 import type { Ville } from '@/lib/data/villes'
 import type { Compte } from '@/lib/supabase/charge'
@@ -76,7 +77,6 @@ export default function FicheOperation({
   const lectureSeule = !peutModifier
   const referentModifiable = peutChangerReferent(operation.chargeId, moi, comptes, peutModifier)
   const ouverte = operation.statut === 'en_cours' || operation.statut === 'standby'
-  const suivante = etapeSuivante(operation.etape)
   const ville = villeOperation(operation, villes)
   const referent = comptes.find((c) => c.id === operation.chargeId) ?? null
 
@@ -163,60 +163,30 @@ export default function FicheOperation({
       {/* Actions d'étape et de statut */}
       {!lectureSeule && (
         <div className="mt-5 flex flex-wrap gap-2">
-          {ouverte && suivante && (
-            <button type="button" className="cs-btn cs-btn-primary" onClick={() => ouvrirEtape(suivante)}>
-              Passer à : {LIBELLES_ETAPE[suivante]}
-              <ArrowRightIcon size={15} strokeWidth={2.2} aria-hidden="true" />
-            </button>
-          )}
-          {ouverte && operation.etape === 'compromis' && !operation.dates.date_accord_pret && operation.financementMode !== 'comptant' && (
-            <button type="button" className="cs-btn cs-btn-gold" onClick={() => setFeuille('financement')}>
-              <BanknoteIcon size={15} strokeWidth={2} aria-hidden="true" />
-              Financement obtenu
-            </button>
-          )}
-          {ouverte && <button type="button" className="cs-btn" onClick={() => ouvrirEtape(null)}>Autre étape</button>}
-          {operation.statut === 'en_cours' && (
-            <button type="button" className="cs-btn" onClick={() => void agir(() => mettreEnStandby(operation.id))}>
-              <CirclePauseIcon size={15} strokeWidth={2} aria-hidden="true" />
-              Standby
-            </button>
-          )}
-          {operation.statut === 'standby' && (
-            <button type="button" className="cs-btn" onClick={() => void agir(() => reprendre(operation.id))}>
-              <PlayIcon size={15} strokeWidth={2} aria-hidden="true" />
-              Reprendre
-            </button>
-          )}
-          {ouverte && (
-            <button type="button" className="cs-btn" onClick={() => setFeuille('abandon')}>
-              <CircleXIcon size={15} strokeWidth={2} aria-hidden="true" />
-              Abandonner
-            </button>
-          )}
-          {operation.statut === 'abandonnee' && (
-            <button type="button" className="cs-btn" onClick={() => void agir(() => reprendre(operation.id))}>
-              <RotateCcwIcon size={15} strokeWidth={2} aria-hidden="true" />
-              Rouvrir
-            </button>
-          )}
-          {operation.statut === 'terminee' && (
-            <button type="button" className="cs-btn" onClick={() => ouvrirEtape(null)}>
-              <RotateCcwIcon size={15} strokeWidth={2} aria-hidden="true" />
-              Revenir à une étape
-            </button>
-          )}
-          {moi?.admin && (
-            <button
-              type="button" className="cs-btn"
-              onClick={() => {
-                setFeuille('rattacher')
-                if (!clientsRattachement) listerNomsClients().then(setClientsRattachement).catch((err) => setErreur(messageErreurOperation(err)))
-              }}
-            >
-              Rattacher à un autre client
-            </button>
-          )}
+          <BoutonsAvancement
+            etape={operation.etape} statut={operation.statut}
+            onEtape={ouvrirEtape}
+            onStandby={() => void agir(() => mettreEnStandby(operation.id))}
+            onReprendre={() => void agir(() => reprendre(operation.id))}
+            onAbandonner={() => setFeuille('abandon')}
+            apresPasser={ouverte && operation.etape === 'compromis' && !operation.dates.date_accord_pret && operation.financementMode !== 'comptant' && (
+              <button type="button" className="cs-btn cs-btn-gold" onClick={() => setFeuille('financement')}>
+                <BanknoteIcon size={15} strokeWidth={2} aria-hidden="true" />
+                Financement obtenu
+              </button>
+            )}
+            fin={moi?.admin && (
+              <button
+                type="button" className="cs-btn"
+                onClick={() => {
+                  setFeuille('rattacher')
+                  if (!clientsRattachement) listerNomsClients().then(setClientsRattachement).catch((err) => setErreur(messageErreurOperation(err)))
+                }}
+              >
+                Rattacher à un autre client
+              </button>
+            )}
+          />
         </div>
       )}
 

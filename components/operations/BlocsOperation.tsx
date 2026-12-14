@@ -11,7 +11,7 @@ import {
 import { LIBELLES_TYPE_BIEN, TYPES_BIEN_OPERATION, libelleTypeBien } from '@/lib/data/typesBien'
 import type { Ville } from '@/lib/data/villes'
 import {
-  LIMITES_OPERATION, messageErreurOperation, modifierOperation, villeOperation,
+  LIMITES_OPERATION, erreurAdresseOperation, erreurVilleAutre, messageErreurOperation, modifierOperation, villeOperation,
   type ColonnesOperation, type ExploitationOperation, type Operation,
 } from '@/lib/supabase/operations'
 import { dateLongue } from '@/lib/utils/dates'
@@ -51,12 +51,9 @@ export function BlocBien({ operation, lectureSeule, inscrire, onEnregistre, vill
   const [exploitations, setExploitations] = useState<ExploitationOperation[]>(operation.exploitations)
   const [projetSupp, setProjetSupp] = useState(operation.projetSupp)
 
-  const longueurAdresse = adresse.trim().length
   const erreurs = {
-    adresse: longueurAdresse < LIMITES_OPERATION.adresseMin || longueurAdresse > LIMITES_OPERATION.adresse
-      ? `L’adresse fait de ${LIMITES_OPERATION.adresseMin} à ${LIMITES_OPERATION.adresse} caractères.` : null,
-    villeAutre: villeChoix === AUTRE_VILLE && (villeAutre.trim().length < LIMITES_OPERATION.villeAutreMin || villeAutre.trim().length > LIMITES_OPERATION.villeAutre)
-      ? `La ville fait de ${LIMITES_OPERATION.villeAutreMin} à ${LIMITES_OPERATION.villeAutre} caractères.` : null,
+    adresse: erreurAdresseOperation(adresse),
+    villeAutre: villeChoix === AUTRE_VILLE ? erreurVilleAutre(villeAutre) : null,
     nature: nature !== 'marchand' && (operation.dates.date_revente || operation.montants.prix_revente !== null)
       ? 'Videz d’abord la date et le prix de revente : ils ne concernent que les achats-reventes.' : null,
   }

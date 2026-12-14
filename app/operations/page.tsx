@@ -1,25 +1,33 @@
 'use client'
 
-import { Suspense, useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon, SlidersHorizontalIcon } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import CarteOperation from '@/components/operations/CarteOperation'
 import VueGantt from '@/components/operations/gantt/VueGantt'
-import { PastilleEtape, PastilleStatutOperation } from '@/components/operations/PastilleEtape'
-import { Tableau, useEcran, useEcranLarge, type Colonne } from '@/components/ui/tableau'
+import {
+  ContexteListeOperations, PanneauOperation, SANS_REFERENT, colonnesOperations, type ChampOperation, type ListeOperations,
+} from '@/components/operations/EditionOperation'
+import { FeuilleAbandon, FeuilleEtape, FeuilleFinDossier } from '@/components/operations/FeuillesOperation'
+import { MessageFlottant } from '@/components/ui/message'
+import { Tableau, useEcran, useEcranLarge } from '@/components/ui/tableau'
 import { booleen, listeDe, parmi, texte, useEtatGarde, type Valider } from '@/lib/hooks/etatGarde'
 import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
-import { dateLongue } from '@/lib/utils/dates'
 import { Alerte, Puce, Selecteur } from '@/components/clients/champs'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
+import { chargesDesClients, modifierClient } from '@/lib/supabase/clients'
 import {
-  chargesHistoriques, listerTableau, mesOperations, prochaineEcheance, texteDerniereActivite, texteEcheance, type LigneTableau,
+  abandonner, changerEtape, chargerOperation, chargesHistoriques, clientsOuJInterviens, fusionnerColonnes, listerTableau, mesOperations,
+  messageErreurOperation, modifierOperation, peutModifierOperation, rejoindre,
+  type ColonnesOperation, type LigneTableau, type Operation,
 } from '@/lib/supabase/operations'
+import { listerVilles } from '@/lib/supabase/villes'
+import type { Ville } from '@/lib/data/villes'
 import {
-  ETAPES, LIBELLES_ETAPE, LIBELLES_MOTIF_ABANDON, LIBELLES_NATURE, LIBELLES_STATUT_OPERATION, NATURES_OPERATION, rangEtape, type Etape,
+  ETAPES, LIBELLES_ETAPE, LIBELLES_NATURE, LIBELLES_STATUT_OPERATION, NATURES_OPERATION, type Etape,
   type NatureOperation,
 } from '@/lib/data/suivi'
 
@@ -33,6 +41,8 @@ import {
 // Les filtres de la page s'y appliquent.
 // Vue, onglet et filtres gardés sur l'appareil (lib/hooks/etatGarde.ts) : la page revient comme on l'a
 // laissée, après un rechargement, un retour depuis une opération ou un passage par le menu.
+// Modification rapide (components/operations/EditionOperation.tsx, docs/v2/modification-rapide) : les
+// infos des cartes et des lignes se modifient sur place, l'étape par sa feuille ; l'adresse ouvre la fiche.
 
 type Onglet = 'en_cours' | 'terminees' | 'abandonnees'
 type Vue = 'colonnes' | 'liste' | 'gantt'
@@ -59,6 +69,30 @@ interface Donnees {
   moi: Compte | null
   miennes: Set<string>
   historiques: Map<string, string>
+  villes: Ville[]
+  /** Chargé du client de chaque opération : les droits en dépendent (peutModifierOperation). */
+  chargesClients: Map<string, string | null>
+  /** Clients sur l'une des opérations desquels j'interviens : je peux modifier toutes leurs opérations. */
+  jinterviens: Set<string>
+}
+
+/** Relecture après une modification : la liste, « Mes opérations » et les clients où j'interviens. */
+async function relireListe(moiId: string | null) {
+  const [operations, miennes, jinterviens] = await Promise.all([
+    listerTableau(),
+    moiId ? mesOperations(moiId) : Promise.resolve(new Set<string>()),
+    moiId ? clientsOuJInterviens(moiId) : Promise.resolve(new Set<string>()),
+  ])
+  return { operations, miennes, jinterviens }
+}
+
+// Relectures après modification : seule la plus récente s'applique (une plus ancienne, arrivée après,
+// montrerait un état dépassé). Une seule page des opérations à la fois : un compteur du module suffit.
+let derniereRelecture = 0
+async function relireSiDerniere(moiId: string | null) {
+  const n = ++derniereRelecture
+  const lu = await relireListe(moiId)
+  return n === derniereRelecture ? lu : null
 }
 
 /** Année comptée d'une opération terminée : celle de l'acte, sinon de l'offre validée, sinon de la création. */
@@ -111,12 +145,13 @@ function PageOperations() {
     const supabase = createClient()
     chargerEquipe(supabase)
       .then(async (equipe) => {
-        const [operations, miennesIds, historiques] = await Promise.all([
-          listerTableau(),
-          equipe.moi ? mesOperations(equipe.moi.id) : Promise.resolve(new Set<string>()),
+        const [lu, historiques, villes, chargesClients] = await Promise.all([
+          relireListe(equipe.moi?.id ?? null),
           chargesHistoriques(),
+          listerVilles(),
+          chargesDesClients(),
         ])
-        setDonnees({ operations, miennes: miennesIds, historiques, ...equipe })
+        setDonnees({ ...lu, historiques, villes, chargesClients, ...equipe })
       })
       .catch((err) => {
         console.error('Chargement des opérations échoué :', err)
@@ -133,7 +168,105 @@ function PageOperations() {
 
   const operations = useMemo(() => donnees?.operations ?? [], [donnees])
   const comptes = useMemo(() => donnees?.comptes ?? [], [donnees])
+  const villes = useMemo(() => donnees?.villes ?? [], [donnees])
   const moi = donnees?.moi ?? null
+  const chargesClients = donnees?.chargesClients
+  const jinterviens = donnees?.jinterviens
+
+  // ─── Modification rapide ───────────────────────────────────────────────────
+  const [epingles, setEpingles] = useState<ReadonlySet<string>>(() => new Set())
+  const [panneau, setPanneau] = useState<{ id: string; champ: ChampOperation | null } | null>(null)
+  const [feuilleEtape, setFeuilleEtape] = useState<{ operation: Operation; cible: Etape | null } | null>(null)
+  const [feuilleAbandon, setFeuilleAbandon] = useState<LigneTableau | null>(null)
+  const [finDossier, setFinDossier] = useState<{ clientId: string; nom: string } | null>(null)
+  const [message, setMessage] = useState<{ texte: string; erreur?: boolean } | null>(null)
+  useEffect(() => {
+    if (!message) return
+    const minuterie = setTimeout(() => setMessage(null), message.erreur ? 9000 : 6000)
+    return () => clearTimeout(minuterie)
+  }, [message])
+
+  const relire = useCallback(async () => {
+    try {
+      const lu = await relireSiDerniere(moi?.id ?? null)
+      if (lu) setDonnees((d) => d && { ...d, ...lu })
+    } catch (err) {
+      console.error('Relecture des opérations échouée :', err)
+    }
+  }, [moi])
+
+  const epingler = useCallback((id: string, oui: boolean) => setEpingles((e) => {
+    if (e.has(id) === oui) return e
+    const suite = new Set(e)
+    if (oui) suite.add(id)
+    else suite.delete(id)
+    return suite
+  }), [])
+
+  const edition = useMemo<ListeOperations>(() => ({
+    moi, comptes, villes,
+    peutModifier: (o) => peutModifierOperation(chargesClients?.get(o.clientId) ?? null, moi, comptes, !!jinterviens?.has(o.clientId)),
+    enregistrer: async (id, colonnes: ColonnesOperation) => {
+      await modifierOperation(id, colonnes)
+      setDonnees((d) => d && { ...d, operations: d.operations.map((o) => (o.id === id ? fusionnerColonnes(o, colonnes, d.villes) : o)) })
+      void relire()
+    },
+    ouvrirEtape: (o, cible) => {
+      chargerOperation(o.id)
+        .then((complete) => {
+          if (complete) setFeuilleEtape({ operation: complete.operation, cible })
+          else setMessage({ texte: 'Cette opération n’existe plus. Rechargez la page.', erreur: true })
+        })
+        .catch((err) => setMessage({ texte: messageErreurOperation(err), erreur: true }))
+    },
+    ouvrirAbandon: (o) => setFeuilleAbandon(o),
+    agir: async (_o, action, texteSucces) => {
+      try {
+        await action()
+        setMessage({ texte: texteSucces })
+        await relire()
+        return true
+      } catch (err) {
+        setMessage({ texte: messageErreurOperation(err), erreur: true })
+        await relire()
+        return false
+      }
+    },
+    rejoindre: async (o) => {
+      if (!moi) return
+      try {
+        await rejoindre(o.id, moi.id)
+        setMessage({ texte: `Vous suivez ${o.adresse} : vous pouvez la modifier.` })
+      } catch (err) {
+        setMessage({ texte: messageErreurOperation(err), erreur: true })
+      }
+      await relire()
+    },
+    ouvrirPanneau: (o, champ) => setPanneau({ id: o.id, champ }),
+    epingler,
+  }), [moi, comptes, villes, chargesClients, jinterviens, relire, epingler])
+  const operationPanneau = panneau ? operations.find((o) => o.id === panneau.id) ?? null : null
+
+  /** Feuille d'étape validée : écriture, relecture, et au passage en Terminée la question de fin du dernier dossier. */
+  const passerEtape = async (etape: Etape, complement: ColonnesOperation): Promise<boolean> => {
+    const f = feuilleEtape
+    if (!f) return false
+    try {
+      await changerEtape(f.operation.id, etape, complement)
+    } catch (err) {
+      setMessage({ texte: messageErreurOperation(err), erreur: true })
+      return false
+    }
+    setFeuilleEtape(null)
+    setMessage({ texte: `Étape : ${LIBELLES_ETAPE[etape]} · ${f.operation.adresse}` })
+    await relire()
+    if (etape === 'terminee') {
+      const autres = operations.some((x) => x.id !== f.operation.id && x.clientId === f.operation.clientId && (x.statut === 'en_cours' || x.statut === 'standby'))
+      const nom = operations.find((x) => x.id === f.operation.id)?.clientNom ?? ''
+      if (!autres) setFinDossier({ clientId: f.operation.clientId, nom })
+    }
+    return true
+  }
 
   const nomCompte = (id: string | null) => (id ? comptes.find((c) => c.id === id)?.nom ?? null : null)
   const chargeCompte = (o: LigneTableau) =>
@@ -160,11 +293,12 @@ function PageOperations() {
   // Retour depuis une opération, rechargement : même position dans la page
   useDefilementGarde('operations', !!donnees)
 
-  /** Filtres communs, sans le statut ni le compteur des terminées (qui restent ainsi tous visibles). */
-  const filtrerSansCompteur = (liste: LigneTableau[]) => liste.filter((o) =>
-    (!miennes || estMienne(o)) && (!ville || o.villeNom === ville) && (!charge || o.chargeId === charge) && (!nature || o.nature === nature))
+  /** Filtres communs, sans le statut ni le compteur des terminées (qui restent ainsi tous visibles). Une
+   * opération qu'on modifie reste affichée jusqu'à la fermeture de sa fenêtre ou de son panneau. */
+  const filtrerSansCompteur = (lignes: LigneTableau[]) => lignes.filter((o) => epingles.has(o.id) || panneau?.id === o.id || (
+    (!miennes || estMienne(o)) && (!ville || o.villeNom === ville) && (!charge || o.chargeId === charge) && (!nature || o.nature === nature)))
 
-  const filtrer = (liste: LigneTableau[]) => filtrerSansCompteur(liste).filter((o) =>
+  const filtrer = (lignes: LigneTableau[]) => filtrerSansCompteur(lignes).filter((o) =>
     (onglet !== 'en_cours' || !statut || o.statut === statut)
     && (onglet !== 'terminees' || !compteur
       || valeurCompteur(compteur.type, o) === compteur.valeur))
@@ -198,6 +332,7 @@ function PageOperations() {
   )
 
   return (
+    <ContexteListeOperations.Provider value={edition}>
     <div className="max-w-[1440px] mx-auto px-4 md:px-10 py-8">
       <div className="flex items-end justify-between gap-5 flex-wrap">
         <div>
@@ -432,7 +567,8 @@ function PageOperations() {
             cle={(o) => o.id}
             lien={(o) => `/operations/${o.id}`}
             triInitial={onglet === 'en_cours' ? { cle: 'echeance', sens: 'asc' } : { cle: 'cloture', sens: 'desc' }}
-            colonnes={colonnesOperations(onglet, chargeCompte)}
+            colonnes={colonnesOperations(edition, onglet, chargeCompte)}
+            ouvrirAuClic={false}
           />
         </div>
       )}
@@ -454,7 +590,44 @@ function PageOperations() {
           <button type="button" onClick={effacerFiltres} className="cs-btn">Effacer les filtres</button>
         </div>
       )}
+
+      {operationPanneau && (
+        <PanneauOperation key={operationPanneau.id} o={operationPanneau} champ={panneau?.champ ?? null} onFermer={() => setPanneau(null)} />
+      )}
+      {feuilleEtape && (
+        <FeuilleEtape
+          ouverte onOuverte={(o) => { if (!o) setFeuilleEtape(null) }}
+          operation={feuilleEtape.operation} cibleInitiale={feuilleEtape.cible} onValider={passerEtape}
+        />
+      )}
+      <FeuilleAbandon
+        key={feuilleAbandon?.id ?? 'aucune'}
+        ouverte={!!feuilleAbandon} onOuverte={(o) => { if (!o) setFeuilleAbandon(null) }}
+        onValider={async (motif) => {
+          const o = feuilleAbandon
+          if (!o) return false
+          const ok = await edition.agir(o, () => abandonner(o.id, motif), `Abandonnée · ${o.adresse}`)
+          if (ok) setFeuilleAbandon(null)
+          return ok
+        }}
+      />
+      <FeuilleFinDossier
+        ouverte={!!finDossier} onOuverte={(o) => { if (!o) setFinDossier(null) }} nomClient={finDossier?.nom ?? ''}
+        onChoisir={async (statut) => {
+          if (!finDossier) return false
+          try {
+            await modifierClient(finDossier.clientId, { statut })
+            setFinDossier(null)
+            return true
+          } catch (err) {
+            setMessage({ texte: messageErreurOperation(err), erreur: true })
+            return false
+          }
+        }}
+      />
+      {message && <MessageFlottant texte={message.texte} erreur={message.erreur} />}
     </div>
+    </ContexteListeOperations.Provider>
   )
 }
 
@@ -484,53 +657,4 @@ function Filtre({ actif, onClick, libelle, nombre }: { actif: boolean; onClick: 
       {nombre !== undefined && <span className="text-[11px] font-bold opacity-60 tabular-nums">{nombre}</span>}
     </button>
   )
-}
-
-const SANS_REFERENT = 'Sans référent'
-
-function colonnesOperations(onglet: Onglet, chargeCompte: (o: LigneTableau) => string): Colonne<LigneTableau>[] {
-  const colonnes: Colonne<LigneTableau>[] = [
-    {
-      cle: 'adresse', libelle: 'Opération', tri: (o) => o.adresse,
-      rendu: (o) => (
-        <span>
-          {o.adresse}
-          {o.villeNom && <span className="block text-[12px] font-normal" style={{ color: 'var(--cs-mist)' }}>{o.villeNom}</span>}
-        </span>
-      ),
-    },
-    { cle: 'client', libelle: 'Client', tri: (o) => o.clientNom, rendu: (o) => o.clientNom },
-    {
-      cle: 'etape', libelle: 'Étape', tri: (o) => rangEtape(o.etape),
-      rendu: (o) => <span className="inline-flex flex-wrap gap-1.5"><PastilleEtape etape={o.etape} /><PastilleStatutOperation statut={o.statut} etape={o.etape} /></span>,
-    },
-    { cle: 'referent', libelle: 'Référent', tri: (o) => (chargeCompte(o) === SANS_REFERENT ? null : chargeCompte(o)), rendu: (o) => chargeCompte(o) },
-  ]
-  if (onglet === 'en_cours') {
-    colonnes.push(
-      {
-        cle: 'echeance', libelle: 'Échéance', tri: (o) => prochaineEcheance(o)?.jours ?? null,
-        rendu: (o) => {
-          const e = prochaineEcheance(o)
-          return e ? <span className="whitespace-nowrap font-semibold" style={{ color: e.alerte ? 'var(--cs-neg)' : 'var(--cs-ink)' }}>{texteEcheance(e)}</span> : <span style={{ color: 'var(--cs-mist)' }}>—</span>
-        },
-      },
-      {
-        cle: 'taches', libelle: 'Tâches', tri: (o) => o.tachesEnRetard * 1000 + o.tachesOuvertes, droite: true,
-        rendu: (o) => (o.tachesOuvertes ? <span>{o.tachesOuvertes}{o.tachesEnRetard > 0 && <span className="font-semibold" style={{ color: 'var(--cs-neg)' }}> · {o.tachesEnRetard} en retard</span>}</span> : '—'),
-      },
-    )
-  }
-  if (onglet === 'terminees') colonnes.push({ cle: 'cloture', libelle: 'Terminée le', tri: (o) => o.dateCloture ?? o.dateActe, rendu: (o) => (o.dateCloture ? dateLongue(o.dateCloture) : '—'), droite: true })
-  if (onglet === 'abandonnees') {
-    colonnes.push(
-      { cle: 'motif', libelle: 'Motif', tri: (o) => (o.motifAbandon ? LIBELLES_MOTIF_ABANDON[o.motifAbandon] : null), rendu: (o) => (o.motifAbandon ? LIBELLES_MOTIF_ABANDON[o.motifAbandon] : '—') },
-      { cle: 'cloture', libelle: 'Abandonnée le', tri: (o) => o.dateCloture, rendu: (o) => (o.dateCloture ? dateLongue(o.dateCloture) : '—'), droite: true },
-    )
-  }
-  colonnes.push({
-    cle: 'activite', libelle: 'Dernière activité', tri: (o) => o.derniereActivite, droite: true,
-    rendu: (o) => <span style={{ color: 'var(--cs-mist)' }}>{(texteDerniereActivite(o.derniereActivite) ?? '—').replace('Dernière activité ', '')}</span>,
-  })
-  return colonnes
 }

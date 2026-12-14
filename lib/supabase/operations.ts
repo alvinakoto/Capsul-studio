@@ -150,6 +150,20 @@ export const LIMITES_OPERATION = {
   montantMax: 9_999_999_999.99,
 } as const
 
+/** Adresse d'une opération (contrainte operations_adresse). Partagé par la fiche et la modification rapide. */
+export function erreurAdresseOperation(adresse: string): string | null {
+  const n = adresse.trim().length
+  return n < LIMITES_OPERATION.adresseMin || n > LIMITES_OPERATION.adresse
+    ? `L’adresse fait de ${LIMITES_OPERATION.adresseMin} à ${LIMITES_OPERATION.adresse} caractères.` : null
+}
+
+/** Ville hors catalogue d'une opération (contrainte operations_ville_autre). */
+export function erreurVilleAutre(ville: string): string | null {
+  const n = ville.trim().length
+  return n < LIMITES_OPERATION.villeAutreMin || n > LIMITES_OPERATION.villeAutre
+    ? `La ville fait de ${LIMITES_OPERATION.villeAutreMin} à ${LIMITES_OPERATION.villeAutre} caractères.` : null
+}
+
 // ─── Conversion des lignes ────────────────────────────────────────────────────
 
 const nombre = (v: number | string | null | undefined): number | null =>
@@ -414,9 +428,11 @@ export function joursEntre(a: string, b: string): number {
 }
 
 export interface Echeance {
-  /** « Prêt », « Acte », « Fin des travaux », « Livraison », « Tâche ». */
+  /** « Compromis », « Prêt », « Acte », « Fin des travaux », « Livraison », « Tâche ». */
   libelle: string
   date: string
+  /** Colonne de l'opération qui porte cette date (modification rapide) ; null pour une tâche. */
+  cle: DateOperation | null
   /** Jours restants depuis aujourd'hui (négatif : dépassée). */
   jours: number
   /** En rouge : dépassée, ou limite de prêt à moins de 7 jours (spécification, section 9). */
@@ -439,23 +455,28 @@ type DatesEcheance = Pick<
 export function prochaineEcheance(o: DatesEcheance, aujourdhui: string = aujourdhuiParis()): Echeance | null {
   if (o.statut === 'terminee' || o.statut === 'abandonnee') return null
   const rang = rangEtape(o.etape)
-  const candidates: { libelle: string; date: string | null; pret?: boolean }[] = [
-    { libelle: 'Compromis', date: rang === rangEtape('offre_validee') ? o.dateCompromisPrevue ?? null : null },
-    { libelle: 'Prêt', date: rang <= rangEtape('compromis') && !o.dateAccordPret ? o.dateLimitePret : null, pret: true },
-    { libelle: 'Acte', date: rang <= rangEtape('compromis') && !o.dateActe ? o.dateActePrevue : null },
+  type Candidate = { libelle: string; date: string | null; cle: DateOperation | null; pret?: boolean }
+  const candidates: Candidate[] = [
+    { libelle: 'Compromis', cle: 'date_compromis_prevue', date: rang === rangEtape('offre_validee') ? o.dateCompromisPrevue ?? null : null },
+    { libelle: 'Prêt', cle: 'date_limite_pret', date: rang <= rangEtape('compromis') && !o.dateAccordPret ? o.dateLimitePret : null, pret: true },
+    { libelle: 'Acte', cle: 'date_acte_prevue', date: rang <= rangEtape('compromis') && !o.dateActe ? o.dateActePrevue : null },
     {
       libelle: 'Fin des travaux',
+      cle: 'date_fin_travaux_prevue',
       date: rang >= rangEtape('acte_authentique') && rang <= rangEtape('travaux') ? o.dateFinTravauxPrevue : null,
     },
-    { libelle: 'Livraison', date: rang >= rangEtape('travaux') && rang <= rangEtape('decoration') ? o.dateLivraisonPrevue : null },
-    { libelle: 'Tâche', date: o.prochaineEcheance },
+    {
+      libelle: 'Livraison', cle: 'date_livraison_prevue',
+      date: rang >= rangEtape('travaux') && rang <= rangEtape('decoration') ? o.dateLivraisonPrevue : null,
+    },
+    { libelle: 'Tâche', cle: null, date: o.prochaineEcheance },
   ]
   const retenue = candidates
-    .filter((c): c is { libelle: string; date: string; pret?: boolean } => !!c.date)
+    .filter((c): c is Candidate & { date: string } => !!c.date)
     .sort((a, b) => a.date.localeCompare(b.date))[0]
   if (!retenue) return null
   const jours = joursEntre(aujourdhui, retenue.date)
-  return { libelle: retenue.libelle, date: retenue.date, jours, alerte: jours < 0 || (!!retenue.pret && jours < 7) }
+  return { libelle: retenue.libelle, date: retenue.date, cle: retenue.cle, jours, alerte: jours < 0 || (!!retenue.pret && jours < 7) }
 }
 
 /** « Prêt dans 9 j », « Acte aujourd'hui », « Prêt dépassé de 3 j ». */
@@ -501,6 +522,44 @@ export function liensEcrire(emails: string[], objet: string): { mailto: string; 
     mailto: `mailto:${a.join(',')}${sujet ? `?subject=${encodeURIComponent(sujet)}` : ''}`,
     outlook: `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(a.join(','))}${sujet ? `&subject=${encodeURIComponent(sujet)}` : ''}`,
   }
+}
+
+// ─── Report des colonnes écrites dans une ligne de la liste (modification rapide) ─
+
+/** Dates prévues qu'une ligne de operations_tableau porte, et qu'une échéance peut désigner. */
+const DATE_DE_LA_LIGNE: Partial<Record<DateOperation, keyof LigneTableau>> = {
+  date_offre_validee: 'dateOffreValidee',
+  date_compromis_prevue: 'dateCompromisPrevue',
+  date_compromis: 'dateCompromis',
+  date_limite_pret: 'dateLimitePret',
+  date_accord_pret: 'dateAccordPret',
+  date_acte_prevue: 'dateActePrevue',
+  date_acte: 'dateActe',
+  date_fin_travaux_prevue: 'dateFinTravauxPrevue',
+  date_livraison_prevue: 'dateLivraisonPrevue',
+}
+
+export function dateDeLaLigne(o: LigneTableau, cle: DateOperation): string | null {
+  const champ = DATE_DE_LA_LIGNE[cle]
+  return champ ? (o[champ] as string | null) : null
+}
+
+/** La ligne telle que la base la rendra après ces colonnes (en attendant la relecture de la liste). */
+export function fusionnerColonnes(o: LigneTableau, c: ColonnesOperation, villes: { id: string; nom: string }[]): LigneTableau {
+  const suite: LigneTableau = { ...o }
+  if (c.adresse !== undefined) suite.adresse = c.adresse
+  if (c.ville_id !== undefined || c.ville_autre !== undefined) {
+    suite.villeId = c.ville_id ?? null
+    suite.villeNom = (c.ville_id ? villes.find((v) => v.id === c.ville_id)?.nom : null) ?? c.ville_autre ?? null
+  }
+  if (c.type_bien !== undefined) suite.typeBien = c.type_bien
+  if (c.projet_supp !== undefined) suite.projetSupp = c.projet_supp
+  if (c.motif_abandon !== undefined) suite.motifAbandon = c.motif_abandon
+  if (c.charge_id !== undefined) suite.chargeId = c.charge_id
+  for (const [cle, champ] of Object.entries(DATE_DE_LA_LIGNE) as [DateOperation, keyof LigneTableau][]) {
+    if (c[cle] !== undefined) (suite as unknown as Record<string, unknown>)[champ] = c[cle] ?? null
+  }
+  return suite
 }
 
 // ─── Lecture ──────────────────────────────────────────────────────────────────

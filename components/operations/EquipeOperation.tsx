@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import Link from 'next/link'
 import { UserPlusIcon, XIcon } from 'lucide-react'
 import { Champ, Section, Selecteur } from '@/components/clients/champs'
@@ -37,6 +37,45 @@ function BoutonRetirer({ libelle, onClick }: { libelle: string; onClick: () => v
 
 // ─── Référent et intervenants ─────────────────────────────────────────────────
 
+/**
+ * Confier l'opération à un autre référent, ou le désigner : une action explicite (`onConfier` écrit et relit ;
+ * vrai si tout a réussi). Partagé par le bloc Équipe et la modification rapide des listes. Rien sans candidat.
+ */
+export function ChoixReferent({ chargeId, moi, comptes, onConfier, idChamp, className = '' }: {
+  chargeId: string | null
+  moi: Compte | null
+  comptes: Compte[]
+  onConfier: (chargeId: string) => Promise<boolean>
+  idChamp?: string
+  className?: string
+}) {
+  const idAuto = useId()
+  const id = idChamp ?? `${idAuto}-referent`
+  const [nouveau, setNouveau] = useState('')
+  const [envoi, setEnvoi] = useState(false)
+  const candidats = comptes.filter((c) => peutEtreCharge(c) && c.id !== chargeId)
+  if (candidats.length === 0) return null
+  return (
+    <div className={`grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end ${className}`}>
+      <Champ id={id} label={chargeId ? 'Confier à un autre référent' : 'Désigner le référent'}>
+        <Selecteur id={id} valeur={nouveau} onChange={setNouveau}>
+          <option value="">Choisir…</option>
+          {candidats.map((c) => <option key={c.id} value={c.id}>{c.nom}{c.id === moi?.id ? ' (vous)' : ''}</option>)}
+        </Selecteur>
+      </Champ>
+      <button
+        type="button" className="cs-btn" disabled={!nouveau || envoi}
+        onClick={async () => {
+          setEnvoi(true)
+          try { if (await onConfier(nouveau)) setNouveau('') } finally { setEnvoi(false) }
+        }}
+      >
+        {chargeId ? 'Confier' : 'Désigner'}
+      </button>
+    </div>
+  )
+}
+
 export function BlocEquipe({ operation, intervenants, moi, comptes, peutModifier, peutChangerReferent, agir, onChangerReferent, onRejoindre, onAjouter, onRetirer }: {
   operation: Operation
   intervenants: Intervenant[]
@@ -50,14 +89,12 @@ export function BlocEquipe({ operation, intervenants, moi, comptes, peutModifier
   onAjouter: (userId: string, role: Exclude<RoleIntervenant, 'charge'>) => Promise<unknown>
   onRetirer: (userId: string) => Promise<unknown>
 }) {
-  const [nouveauReferent, setNouveauReferent] = useState('')
   const [ajoutCompte, setAjoutCompte] = useState('')
   const [ajoutRole, setAjoutRole] = useState<Exclude<RoleIntervenant, 'charge'>>('suivi')
   const nom = (id: string) => comptes.find((c) => c.id === id)?.nom ?? 'Un ancien compte'
   const tries = [...intervenants].sort((a, b) =>
     ROLES_INTERVENANT.indexOf(a.role) - ROLES_INTERVENANT.indexOf(b.role) || nom(a.userId).localeCompare(nom(b.userId), 'fr'))
   const moiIntervenant = !!moi && intervenants.some((i) => i.userId === moi.id)
-  const candidatsReferent = comptes.filter((c) => peutEtreCharge(c) && c.id !== operation.chargeId)
   const candidatsAjout = comptes.filter((c) => c.actif && !intervenants.some((i) => i.userId === c.id))
 
   return (
@@ -97,21 +134,11 @@ export function BlocEquipe({ operation, intervenants, moi, comptes, peutModifier
         </button>
       )}
 
-      {peutChangerReferent && candidatsReferent.length > 0 && (
-        <div className="mt-5 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-          <Champ id="op-referent" label={operation.chargeId ? 'Confier à un autre référent' : 'Désigner le référent'}>
-            <Selecteur id="op-referent" valeur={nouveauReferent} onChange={setNouveauReferent}>
-              <option value="">Choisir…</option>
-              {candidatsReferent.map((c) => <option key={c.id} value={c.id}>{c.nom}{c.id === moi?.id ? ' (vous)' : ''}</option>)}
-            </Selecteur>
-          </Champ>
-          <button
-            type="button" className="cs-btn" disabled={!nouveauReferent}
-            onClick={async () => { if (await agir(() => onChangerReferent(nouveauReferent))) setNouveauReferent('') }}
-          >
-            {operation.chargeId ? 'Confier' : 'Désigner'}
-          </button>
-        </div>
+      {peutChangerReferent && (
+        <ChoixReferent
+          idChamp="op-referent" className="mt-5" chargeId={operation.chargeId} moi={moi} comptes={comptes}
+          onConfier={(chargeId) => agir(() => onChangerReferent(chargeId))}
+        />
       )}
 
       {peutModifier && candidatsAjout.length > 0 && (

@@ -5,6 +5,7 @@ import type {
   Exploitation, Origine, OrigineSaisie, StatutClient, TypeClient,
 } from '@/lib/data/suivi'
 import { PAYS_PAR_DEFAUT, exempleTelephone, paysTelephone, telephoneE164, telephonePourSaisie } from '@/lib/utils/telephone'
+import { aujourdhuiParis } from '@/lib/utils/dates'
 
 // ============================================================
 // Clients, personnes et villes recherchées (v2, sprint 1)
@@ -288,6 +289,27 @@ export function erreurBudget(budget: number | ''): string | null {
   return null
 }
 
+// ─── Saisie : nom affiché, date de signature ──────────────────────────────────
+// Partagés par le bloc Dossier de la fiche et la modification rapide des listes.
+
+/** Nom affiché d'un client (contrainte clients_nom). */
+export function erreurNomClient(nom: string): string | null {
+  const n = nom.trim().length
+  return n < LIMITES_CLIENT.nomMin || n > LIMITES_CLIENT.nom ? `De ${LIMITES_CLIENT.nomMin} à ${LIMITES_CLIENT.nom} caractères.` : null
+}
+
+/**
+ * Date de signature du contrat (« 2026-12-04 » ou vide), contrôlée seulement si elle change : un client
+ * repris de Notion peut ne pas en avoir. Obligatoire sauf pour un client interne, jamais dans le futur.
+ */
+export function erreurDateSignature(
+  saisie: string, initiale: string, typeClient: TypeClient, aujourdhui: string = aujourdhuiParis(),
+): string | null {
+  if (saisie === initiale) return null
+  if (!saisie) return typeClient === 'interne' ? null : 'Obligatoire, sauf pour un client interne.'
+  return saisie > aujourdhui ? 'Pas dans le futur.' : null
+}
+
 export interface SaisieOrigine {
   /** null tant qu'aucune origine n'est choisie ; « inconnue » seulement pour un client repris. */
   origine: Origine | null
@@ -398,12 +420,12 @@ export function sansChargeActif(chargeId: string | null, comptes: Compte[]): boo
 
 /**
  * Prévision de private.peut_modifier_client : compte actif, et admin, chargé du
- * client, ou client sans chargé actif. Les intervenants d'une opération (aussi
- * autorisés par la base) ne sont pas encore lisibles : la table des opérations
- * reste fermée jusqu'au sprint 2.
+ * client, intervenant de l'une de ses opérations (`intervient`, lu par
+ * intervientSurClient ou clientsOuJInterviens, lib/supabase/operations.ts), ou
+ * client sans chargé actif.
  */
-export function peutModifierClient(chargeId: string | null, moi: Compte | null, comptes: Compte[]): boolean {
-  return !!moi && moi.actif && (moi.admin || chargeId === moi.id || sansChargeActif(chargeId, comptes))
+export function peutModifierClient(chargeId: string | null, moi: Compte | null, comptes: Compte[], intervient = false): boolean {
+  return !!moi && moi.actif && (moi.admin || chargeId === moi.id || intervient || sansChargeActif(chargeId, comptes))
 }
 
 /**
@@ -442,6 +464,13 @@ export async function statutsAffiches(): Promise<Map<string, string>> {
   const { data, error } = await createClient().from('clients_liste').select('id, statut_affiche')
   if (error) throw error
   return new Map((data as { id: string; statut_affiche: string }[]).map((l) => [l.id, l.statut_affiche]))
+}
+
+/** Chargé de chaque client : les droits d'une opération en dépendent (peutModifierOperation). */
+export async function chargesDesClients(): Promise<Map<string, string | null>> {
+  const { data, error } = await createClient().from('clients').select('id, charge_id')
+  if (error) throw error
+  return new Map((data as { id: string; charge_id: string | null }[]).map((l) => [l.id, l.charge_id]))
 }
 
 /** Noms des clients, pour choisir un parrain. */

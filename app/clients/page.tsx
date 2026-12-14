@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ChevronDownIcon, PlusIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
-import PastilleStatut from '@/components/clients/PastilleStatut'
+import { CarteClient, ContexteListeClients, PanneauClient, colonnesClients, type ChampClient, type ListeClients } from '@/components/clients/EditionClient'
 import { Alerte, GroupePuces, Puce, SaisieMontant, Selecteur } from '@/components/clients/champs'
 import {
   CRITERES_RECHERCHE_VIDES, PREFIXE_HORS_CATALOGUE, cleRecherche, correspondCriteres, correspondRecherche,
@@ -12,23 +12,23 @@ import {
 } from '@/components/clients/recherche'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
-import { listerClients, nomPersonne, sansChargeActif, statutsAffiches, type Client } from '@/lib/supabase/clients'
+import { listerClients, sansChargeActif, statutsAffiches, type Client } from '@/lib/supabase/clients'
+import { clientsOuJInterviens } from '@/lib/supabase/operations'
 import { listerVilles } from '@/lib/supabase/villes'
 import {
   EXPLOITATIONS_RECHERCHEES, LIBELLES_EXPLOITATION, LIBELLES_STATUT_CLIENT, type StatutClient, type StatutClientDeduit,
 } from '@/lib/data/suivi'
 import type { Ville } from '@/lib/data/villes'
-import { euros } from '@/lib/utils/format'
-import { afficherTelephone } from '@/lib/utils/telephone'
-import { dateLongue } from '@/lib/utils/dates'
-import { BasculeVue, Tableau, useEcranLarge, type Colonne } from '@/components/ui/tableau'
+import { BasculeVue, Tableau, useEcranLarge } from '@/components/ui/tableau'
 import { booleen, parmi, texte, useEtatGarde, type Valider } from '@/lib/hooks/etatGarde'
 import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
 
 // Écran Clients (spécification v2, section 9, écran 4), derrière le drapeau
 // SUIVI_ACTIF : recherche tolérante, statuts, « Mes clients », « Sans chargé »,
 // « À compléter », et critères pour répondre à « j'ai un bien à Troyes à
-// 140 000 €, qui cherche ? ».
+// 140 000 €, qui cherche ? ». Les infos des cartes et des lignes se modifient
+// sur place (components/clients/EditionClient.tsx, docs/v2/modification-rapide) ;
+// le nom du client ouvre sa fiche.
 
 type Portefeuille = 'tous' | 'miens' | 'sans_charge'
 
@@ -53,6 +53,8 @@ interface Donnees {
   moi: Compte | null
   /** Statut affiché de chaque client (vue clients_liste). */
   statuts: Map<string, string>
+  /** Clients sur l'une des opérations desquels j'interviens : je peux les modifier (option 2). */
+  jinterviens: Set<string>
 }
 
 export default function ClientsPage() {
@@ -71,7 +73,10 @@ export default function ClientsPage() {
 
   useEffect(() => {
     Promise.all([chargerEquipe(createClient()), listerClients(), listerVilles(), statutsAffiches()])
-      .then(([equipe, clients, villes, statuts]) => setDonnees({ clients, villes, statuts, ...equipe }))
+      .then(async ([equipe, clients, villes, statuts]) => {
+        const jinterviens = equipe.moi ? await clientsOuJInterviens(equipe.moi.id) : new Set<string>()
+        setDonnees({ clients, villes, statuts, jinterviens, ...equipe })
+      })
       .catch((err) => {
         console.error('Chargement des clients échoué :', err)
         setErreur('Impossible de charger les clients. Vérifiez la connexion, puis rechargez la page.')
@@ -82,7 +87,36 @@ export default function ClientsPage() {
   const comptes = useMemo(() => donnees?.comptes ?? [], [donnees])
   const villes = useMemo(() => donnees?.villes ?? [], [donnees])
   const moi = donnees?.moi ?? null
-  const statutDe = (c: Client) => donnees?.statuts.get(c.id) ?? c.statut
+  const statuts = donnees?.statuts
+  const jinterviens = donnees?.jinterviens
+  const statutDe = useCallback((c: Client) => statuts?.get(c.id) ?? c.statut, [statuts])
+
+  // Modification rapide : clients en cours de modification (gardés affichés malgré les filtres) et panneau ouvert
+  const [epingles, setEpingles] = useState<ReadonlySet<string>>(() => new Set())
+  const [panneau, setPanneau] = useState<{ id: string; champ: ChampClient | null } | null>(null)
+  const epingler = useCallback((id: string, oui: boolean) => setEpingles((e) => {
+    if (e.has(id) === oui) return e
+    const suite = new Set(e)
+    if (oui) suite.add(id)
+    else suite.delete(id)
+    return suite
+  }), [])
+  const liste = useMemo<ListeClients>(() => ({
+    moi, comptes, villes, statutDe,
+    intervient: (c) => !!jinterviens?.has(c.id),
+    majClient: (id, m) => setDonnees((d) => d && {
+      ...d,
+      clients: d.clients.map((c) => (c.id === id ? { ...c, ...(typeof m === 'function' ? m(c) : m) } : c)),
+    }),
+    relireStatuts: () => {
+      statutsAffiches()
+        .then((s) => setDonnees((d) => d && { ...d, statuts: s }))
+        .catch((err) => console.error('Relecture des statuts échouée :', err))
+    },
+    ouvrirPanneau: (c, champ) => setPanneau({ id: c.id, champ }),
+    epingler,
+  }), [moi, comptes, villes, statutDe, jinterviens, epingler])
+  const clientPanneau = panneau ? clients.find((c) => c.id === panneau.id) ?? null : null
 
   // Villes hors catalogue citées par les clients, proposées dans le critère de ville
   const horsCatalogue = useMemo(() => {
@@ -106,13 +140,14 @@ export default function ClientsPage() {
   const estMien = (c: Client) => !!moi && c.chargeId === moi.id
   const estSansCharge = (c: Client) => sansChargeActif(c.chargeId, comptes)
 
-  const filtres = clients.filter((c) =>
+  // Un client qu'on modifie reste affiché jusqu'à la fermeture de sa fenêtre ou de son panneau
+  const filtres = clients.filter((c) => epingles.has(c.id) || panneau?.id === c.id || (
     correspondRecherche(c, recherche)
     && (!statut || statutDe(c) === statut)
     && (portefeuille !== 'miens' || estMien(c))
     && (portefeuille !== 'sans_charge' || estSansCharge(c))
     && (!aCompleter || c.aCompleter)
-    && correspondCriteres(c, criteres, villes))
+    && correspondCriteres(c, criteres, villes)))
 
   // Les 7 statuts de Notion : Sous offre, Sous projet et Standby se déduisent des opérations (vue clients_liste)
   const parStatut = (Object.keys(LIBELLES_STATUT_CLIENT) as (StatutClient | StatutClientDeduit)[])
@@ -139,6 +174,7 @@ export default function ClientsPage() {
   )
 
   return (
+    <ContexteListeClients.Provider value={liste}>
     <div className="max-w-[1180px] mx-auto px-4 md:px-10 py-8">
       <div className="flex items-end justify-between gap-5 flex-wrap">
         <div>
@@ -319,7 +355,8 @@ export default function ClientsPage() {
             cle={(c) => c.id}
             lien={(c) => `/clients/${c.id}`}
             triInitial={{ cle: 'nom', sens: 'asc' }}
-            colonnes={colonnesClients(statutDe, comptes, villes, moi?.id ?? null)}
+            colonnes={colonnesClients(liste)}
+            ouvrirAuClic={false}
           />
         </div>
       )}
@@ -328,12 +365,15 @@ export default function ClientsPage() {
         <ul className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtres.map((c) => (
             <li key={c.id}>
-              <CarteClient client={c} statut={statutDe(c)} comptes={comptes} villes={villes} moiId={moi?.id ?? null} />
+              <CarteClient client={c} />
             </li>
           ))}
         </ul>
       )}
+
+      {clientPanneau && <PanneauClient key={clientPanneau.id} client={clientPanneau} champ={panneau?.champ ?? null} onFermer={() => setPanneau(null)} />}
     </div>
+    </ContexteListeClients.Provider>
   )
 }
 
@@ -354,91 +394,4 @@ function Filtre({ actif, onClick, libelle, nombre }: { actif: boolean; onClick: 
       <span className="text-[11px] font-bold opacity-60 tabular-nums">{nombre}</span>
     </button>
   )
-}
-
-function CarteClient({ client, statut, comptes, villes, moiId }: { client: Client; statut: string; comptes: Compte[]; villes: Ville[]; moiId: string | null }) {
-  const principale = client.personnes[0]
-  const autres = client.personnes.length - 1
-  const charge = comptes.find((c) => c.id === client.chargeId)
-  const sansCharge = sansChargeActif(client.chargeId, comptes)
-  const nomsVilles = [
-    ...villes.filter((v) => client.villeIds.includes(v.id)).map((v) => v.nom),
-    ...client.villesHorsCatalogue,
-  ]
-  const criteres = [
-    client.budget !== null ? euros(client.budget) : null,
-    client.exploitations.length ? client.exploitations.map((e) => LIBELLES_EXPLOITATION[e]).join(', ') : null,
-    client.villeIndifferente ? ['Ville : peu importe', ...nomsVilles].join(', ') : nomsVilles.length ? nomsVilles.join(', ') : null,
-  ].filter(Boolean)
-
-  return (
-    <Link
-      href={`/clients/${client.id}`}
-      className="cs-card flex h-full flex-col gap-2.5 p-[18px] transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:border-[#C8C1B3] hover:shadow-[0_2px_4px_rgba(14,34,64,.05),0_14px_32px_-16px_rgba(14,34,64,.28)]"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="cs-h3 min-w-0 [overflow-wrap:anywhere]">{client.nom}</h2>
-        <PastilleStatut statut={statut} />
-      </div>
-
-      {principale ? (
-        <p className="text-[13px] leading-snug" style={{ color: 'var(--cs-ink)' }}>
-          {nomPersonne(principale) || 'Personne sans nom'}
-          {principale.telephone && <span className="tabular-nums" style={{ color: 'var(--cs-mist)' }}> · {afficherTelephone(principale.telephone)}</span>}
-          {autres > 0 && <span style={{ color: 'var(--cs-mist)' }}> · +{autres} personne{autres > 1 ? 's' : ''}</span>}
-        </p>
-      ) : (
-        <p className="cs-hint">Aucune personne enregistrée</p>
-      )}
-
-      <p className="text-[12.5px]" style={{ color: 'var(--cs-mist)' }}>
-        {sansCharge ? (
-          <span className="font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>
-            Sans chargé{charge ? ` (${charge.nom}, compte inactif)` : ''}
-          </span>
-        ) : (
-          <>Chargé : <span className="font-semibold" style={{ color: 'var(--cs-ink)' }}>{charge?.nom}{charge?.id === moiId ? ' (vous)' : ''}</span></>
-        )}
-      </p>
-
-      <p className="mt-auto text-[12.5px] leading-snug" style={{ color: criteres.length ? 'var(--cs-ink)' : 'var(--cs-mist)' }}>
-        {criteres.length ? criteres.join(' · ') : 'Critères à renseigner'}
-      </p>
-
-      {client.aCompleter && (
-        <span className="cs-pill w-fit" style={{ backgroundColor: 'var(--cs-gold-wash)', color: 'var(--cs-gold-deep)' }}>
-          <i aria-hidden="true" />
-          À compléter
-        </span>
-      )}
-    </Link>
-  )
-}
-
-function colonnesClients(statutDe: (c: Client) => string, comptes: Compte[], villes: Ville[], moiId: string | null): Colonne<Client>[] {
-  const nomCharge = (c: Client) => (sansChargeActif(c.chargeId, comptes) ? null : comptes.find((x) => x.id === c.chargeId)?.nom ?? null)
-  const nomsVilles = (c: Client) => [...villes.filter((v) => c.villeIds.includes(v.id)).map((v) => v.nom), ...c.villesHorsCatalogue].join(', ')
-  return [
-    { cle: 'nom', libelle: 'Client', tri: (c) => c.nom, rendu: (c) => <span className="[overflow-wrap:anywhere]">{c.nom}</span> },
-    { cle: 'statut', libelle: 'Statut', tri: (c) => LIBELLES_STATUT_CLIENT[statutDe(c) as StatutClient] ?? statutDe(c), rendu: (c) => <PastilleStatut statut={statutDe(c)} />, largeur: 'w-[140px]' },
-    {
-      cle: 'personne', libelle: 'Personne', tri: (c) => (c.personnes[0] ? nomPersonne(c.personnes[0]) || null : null),
-      rendu: (c) => c.personnes[0] ? (
-        <span>
-          {nomPersonne(c.personnes[0]) || 'Sans nom'}
-          {c.personnes[0].telephone && <span className="block text-[12px] tabular-nums" style={{ color: 'var(--cs-mist)' }}>{afficherTelephone(c.personnes[0].telephone)}</span>}
-        </span>
-      ) : <span style={{ color: 'var(--cs-mist)' }}>Aucune</span>,
-    },
-    {
-      cle: 'charge', libelle: 'Chargé', tri: (c) => nomCharge(c) || null,
-      rendu: (c) => nomCharge(c)
-        ? <span>{nomCharge(c)}{c.chargeId === moiId ? ' (vous)' : ''}</span>
-        : <span className="font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>Sans chargé</span>,
-    },
-    { cle: 'budget', libelle: 'Budget', tri: (c) => c.budget, rendu: (c) => (c.budget !== null ? euros(c.budget) : '—'), droite: true },
-    { cle: 'exploitation', libelle: 'Exploitation', tri: (c) => c.exploitations.map((e) => LIBELLES_EXPLOITATION[e]).join(', ') || null, rendu: (c) => c.exploitations.map((e) => LIBELLES_EXPLOITATION[e]).join(', ') || '—' },
-    { cle: 'villes', libelle: 'Villes', tri: (c) => (c.villeIndifferente ? 'Peu importe' : nomsVilles(c) || null), rendu: (c) => (c.villeIndifferente ? 'Peu importe' : nomsVilles(c) || '—') },
-    { cle: 'signature', libelle: 'Signature', tri: (c) => c.dateSignature, rendu: (c) => (c.dateSignature ? dateLongue(c.dateSignature) : '—'), droite: true },
-  ]
 }

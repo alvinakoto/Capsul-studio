@@ -22,12 +22,17 @@ function basculer<T>(liste: T[], valeur: T): T[] {
   return liste.includes(valeur) ? liste.filter((v) => v !== valeur) : [...liste, valeur]
 }
 
-export default function CriteresClient({ id, valeur, onChange, villes, forcerErreurs = false }: {
+export type PartieCriteres = 'budget' | 'exploitations' | 'villes'
+const TOUTES_LES_PARTIES: PartieCriteres[] = ['budget', 'exploitations', 'villes']
+
+export default function CriteresClient({ id, valeur, onChange, villes, forcerErreurs = false, parties = TOUTES_LES_PARTIES }: {
   id: string
   valeur: SaisieCriteres
   onChange: (valeur: SaisieCriteres) => void
   villes: Ville[]
   forcerErreurs?: boolean
+  /** Parties affichées (modification rapide d'une colonne du tableau des clients) ; toutes par défaut. */
+  parties?: PartieCriteres[]
 }) {
   const [horsCatalogue, setHorsCatalogue] = useState('')
   const [messageVille, setMessageVille] = useState<string | null>(null)
@@ -69,7 +74,7 @@ export default function CriteresClient({ id, valeur, onChange, villes, forcerErr
 
   return (
     <div className="grid gap-5">
-      <Champ
+      {parties.includes('budget') && <Champ
         id={`${id}-budget`} label="Budget" aide={aideBudget} erreur={erreur}
         className="sm:max-w-[280px]"
       >
@@ -80,9 +85,9 @@ export default function CriteresClient({ id, valeur, onChange, villes, forcerErr
             setBudgetModifie(true)
           }}
         />
-      </Champ>
+      </Champ>}
 
-      <GroupePuces id={`${id}-exploitations`} legende="Exploitations recherchées" aide={AIDE_EXPLOITATIONS}>
+      {parties.includes('exploitations') && <GroupePuces id={`${id}-exploitations`} legende="Exploitations recherchées" aide={AIDE_EXPLOITATIONS}>
         {EXPLOITATIONS_RECHERCHEES.map((e: Exploitation) => (
           <Puce
             key={e} actif={valeur.exploitations.includes(e)}
@@ -95,8 +100,9 @@ export default function CriteresClient({ id, valeur, onChange, villes, forcerErr
             {LIBELLES_EXPLOITATION[e]}
           </Puce>
         ))}
-      </GroupePuces>
+      </GroupePuces>}
 
+      {parties.includes('villes') && <>
       <GroupePuces
         id={`${id}-villes`} legende="Villes recherchées"
         aide={valeur.villeIndifferente ? 'Peu importe : le client est proposé pour toutes les villes.' : 'Villes du catalogue.'}
@@ -154,6 +160,7 @@ export default function CriteresClient({ id, valeur, onChange, villes, forcerErr
           {messageVille ?? 'Une ville qui n’est pas au catalogue : tapez son nom, puis Ajouter.'}
         </p>
       </div>
+      </>}
     </div>
   )
 }

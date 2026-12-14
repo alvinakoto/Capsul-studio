@@ -70,7 +70,10 @@ export default function ChampsPersonne({ id, valeur, onChange, forcerErreurs = f
   })
 
   return (
-    <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+    // Deux colonnes dès que la place le permet (requête de conteneur, pas d'écran) : la fenêtre étroite de la
+    // modification rapide reste sur une colonne, la fiche et le formulaire de création passent à deux
+    <div className="@container">
+    <div className="grid grid-cols-1 gap-x-4 gap-y-3 @md:grid-cols-2">
       <Champ id={`${id}-prenom`} label="Prénom" erreur={erreur('prenom')}>
         <input
           {...proprietes('prenom')}
@@ -103,6 +106,7 @@ export default function ChampsPersonne({ id, valeur, onChange, forcerErreurs = f
           placeholder="prenom.nom@exemple.fr"
         />
       </Champ>
+    </div>
     </div>
   )
 }

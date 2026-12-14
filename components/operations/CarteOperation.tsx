@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { ClockIcon, ListChecksIcon } from 'lucide-react'
+import { CarteOperationModifiable, useListeOperations } from './EditionOperation'
 import { PastilleEtape, PastilleStatutOperation } from './PastilleEtape'
 import type { Compte } from '@/lib/supabase/charge'
 import {
@@ -10,7 +11,8 @@ import { libelleTypeBien } from '@/lib/data/typesBien'
 // Carte d'une opération (spécification v2, section 9, écran 2) : adresse, ville,
 // client, initiales du référent, prochaine échéance, tâches ouvertes et en
 // retard, dernière activité, badges Standby et Projet supp. Les données viennent
-// toutes de la vue operations_tableau, en une requête.
+// toutes de la vue operations_tableau, en une requête. Dans la page des opérations
+// (ContexteListeOperations), ses infos se modifient sur place.
 
 export default function CarteOperation({ operation: o, comptes, avecEtape = false, avecClient = true }: {
   operation: LigneTableau
@@ -20,6 +22,9 @@ export default function CarteOperation({ operation: o, comptes, avecEtape = fals
   /** Nom du client (inutile sur la fiche du client). */
   avecClient?: boolean
 }) {
+  // Dans la page des opérations, les infos se modifient sur place (EditionOperation.tsx) ; ailleurs, la carte est un lien
+  const liste = useListeOperations()
+  if (liste) return <CarteOperationModifiable o={o} avecEtape={avecEtape} avecClient={avecClient} />
   const referent = comptes.find((c) => c.id === o.chargeId) ?? null
   const echeance = prochaineEcheance(o)
   const activite = texteDerniereActivite(o.derniereActivite)

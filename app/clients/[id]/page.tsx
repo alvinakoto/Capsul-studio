@@ -10,6 +10,7 @@ import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
 import { chargerClient, listerNomsClients, statutsAffiches, type Client } from '@/lib/supabase/clients'
 import { listerPartenaires, type Partenaire } from '@/lib/supabase/partenaires'
+import { intervientSurClient } from '@/lib/supabase/operations'
 import { listerVilles } from '@/lib/supabase/villes'
 import type { Ville } from '@/lib/data/villes'
 
@@ -23,6 +24,8 @@ interface Donnees {
   partenaires: Partenaire[]
   clients: { id: string; nom: string }[]
   statutAffiche: string | null
+  /** Intervenant de l'une de ses opérations : il peut modifier le client (option 2). */
+  intervient: boolean
 }
 
 export default function ClientPage() {
@@ -41,8 +44,10 @@ export default function ClientPage() {
 
   useEffect(() => {
     Promise.all([chargerClient(id), chargerEquipe(createClient()), listerVilles(), listerPartenaires(), listerNomsClients(), statutsAffiches()])
-      .then(([client, equipe, villes, partenaires, clients, statuts]) =>
-        setDonnees({ client, ...equipe, villes, partenaires, clients, statutAffiche: statuts.get(id) ?? null }))
+      .then(async ([client, equipe, villes, partenaires, clients, statuts]) => {
+        const intervient = client && equipe.moi ? await intervientSurClient(client.id, equipe.moi.id) : false
+        setDonnees({ client, ...equipe, villes, partenaires, clients, statutAffiche: statuts.get(id) ?? null, intervient })
+      })
       .catch((err) => {
         console.error('Chargement du client échoué :', err)
         setErreur('Impossible de charger ce client. Vérifiez la connexion, puis rechargez la page.')
@@ -89,6 +94,7 @@ export default function ClientPage() {
       parrains={donnees.clients.filter((c) => c.id !== donnees.client?.id)}
       cree={cree}
       statutDeduit={donnees.statutAffiche && donnees.statutAffiche !== donnees.client.statut ? donnees.statutAffiche : null}
+      intervient={donnees.intervient}
       suivi={({ peutModifier, onStatut }) => donnees.client && (
         <SuiviClient
           client={donnees.client} moi={donnees.moi} comptes={donnees.comptes} villes={donnees.villes}

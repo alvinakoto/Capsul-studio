@@ -5,7 +5,8 @@
 //   3. Normalisation des téléphones au format E.164 exigé par la base, et affichage.
 //   4. Recherche tolérante de l'écran Clients (accents, casse, ordre des mots, téléphone).
 //   5. Traduction en français des erreurs de la base (erreurs nommées, 23505, 23514, RLS, réseau).
-//   6. Comptes proposés comme chargé d'un client (actifs, fonction « charge »).
+//   6. Comptes proposés comme chargé d'un client (actifs, fonction « charge »), droits prévus sur un client.
+//   7. Modification rapide : contrôles du nom affiché et de la date de signature.
 // Lit les fichiers de supabase/migrations par leur nom (*_v2_squelette.sql…) : aucun accès à la base.
 
 import { readFileSync, readdirSync } from 'fs'
@@ -22,7 +23,8 @@ import {
   telephoneE164, telephonePourSaisie,
 } from '../lib/utils/telephone'
 import {
-  EMAIL_VALIDE, erreursPersonne, messageErreurClient, nomClientSuggere, normaliserEmail, personneVersColonnes, PERSONNE_VIDE, type Client,
+  EMAIL_VALIDE, erreurDateSignature, erreurNomClient, erreursPersonne, messageErreurClient, nomClientSuggere, normaliserEmail,
+  personneVersColonnes, peutModifierClient, PERSONNE_VIDE, type Client,
 } from '../lib/supabase/clients'
 import { EcritureRefusee } from '../lib/supabase/ecriture'
 import { peutEtreCharge, type Compte } from '../lib/supabase/charge'
@@ -268,7 +270,23 @@ const partenaires = table(squelette, 'public.partenaires')
   ]
   verifier('Chargés proposés : fonction « charge » et compte actif',
     equipe.filter(peutEtreCharge).map((c) => c.nom), ['Chargé', 'Direction et chargé'])
+
+  // Droits prévus sur un client (private.peut_modifier_client) : l'intervenant d'une de ses opérations le modifie
+  const [charge, , , deco] = equipe
+  verifier('Client d’un collègue : lecture seule', peutModifierClient('Chargé', deco, equipe), false)
+  verifier('Intervenant d’une de ses opérations : modifie', peutModifierClient('Chargé', deco, equipe, true), true)
+  verifier('Son chargé : modifie', peutModifierClient('Chargé', charge, equipe), true)
+  verifier('Chargé désactivé : tout membre actif', peutModifierClient('Chargé désactivé', deco, equipe), true)
 }
+
+// ─── Modification rapide : nom affiché et date de signature ──────────────────
+verifier('Nom affiché : trop court, trop long, correct', [erreurNomClient(' H '), erreurNomClient('x'.repeat(121)), erreurNomClient('Hugo et Katelyne')],
+  ['De 2 à 120 caractères.', 'De 2 à 120 caractères.', null])
+verifier('Date de signature inchangée : jamais contrôlée (client repris sans date)', erreurDateSignature('', '', 'particulier', '2026-12-14'), null)
+verifier('Date de signature vidée : obligatoire', erreurDateSignature('', '2026-11-02', 'particulier', '2026-12-14'), 'Obligatoire, sauf pour un client interne.')
+verifier('Date de signature vidée : permise pour un client interne', erreurDateSignature('', '2026-11-02', 'interne', '2026-12-14'), null)
+verifier('Date de signature dans le futur', erreurDateSignature('2026-12-15', '', 'particulier', '2026-12-14'), 'Pas dans le futur.')
+verifier('Date de signature d’aujourd’hui', erreurDateSignature('2026-12-14', '', 'particulier', '2026-12-14'), null)
 
 if (echecs > 0) {
   console.error(`\n${echecs} échec(s) sur ${verifications} vérifications`)
