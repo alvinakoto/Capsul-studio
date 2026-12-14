@@ -193,6 +193,11 @@ verifier('Partenaire ajouté', texte('partenaire_ajoute', { partenaire_id: 'vane
   'Partenaire ajouté : VANETYS (Courtier)')
 verifier('Fiche liée', texte('fiche_liee', { fiche_id: 'fiche1', ancien_client: null }), { titre: 'Fiche liée : 12 rue de l’Essai', details: [] })
 verifier('Compte disparu', texte('charge', { charge: ['zz', null] }).titre, 'Référent : un ancien compte → personne')
+verifier('Opération reprise de Notion : sans détail', texte('import_notion', { notion_ref: 'suivi_projets:x', base: 'suivi_projets' }, null),
+  { titre: 'Repris de Notion', details: [] })
+verifier('Interaction client reprise : type, texte et auteur dans Notion',
+  texteEvenement({ evenement: 'import_notion', auteurId: null, donnees: { type: 'Appel client', cree_par: 'Lucas ULMANN' }, contenu: 'Appel du 3 mars\n\nIl cherche un T3.' }, ctx),
+  { titre: 'Repris de Notion : Appel client', details: ['Appel du 3 mars', 'Il cherche un T3.', 'Saisi dans Notion par Lucas ULMANN'] })
 verifier('Date courte', dateCourte('2026-03-26'), '26/03/2026')
 
 // ─── 5. Liens, initiales, droits, erreurs ─────────────────────────────────────

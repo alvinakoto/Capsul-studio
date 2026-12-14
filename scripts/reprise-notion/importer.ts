@@ -1,7 +1,9 @@
-// Import des clients dans Studio, reprise à blanc n°1 (spécification v2, section 10) : clients, personnes (contacts)
-// et villes recherchées, depuis une lecture de Notion enregistrée dans reprise.notion_brut, le rapprochement et
-// ses décisions. Rien d'autre : ni opération (reprise à blanc n°2), ni fichier (répétition générale), ni événement,
-// tâche, notification ou mail (mode reprise, contrôlé).
+// Import de Notion dans Studio (spécification v2, section 10), depuis une lecture enregistrée dans
+// reprise.notion_brut, le rapprochement et ses décisions :
+//   - reprise à blanc n°1 : clients, personnes (contacts) et villes recherchées ;
+//   - reprise à blanc n°2 : opérations, intervenants, et un événement « Repris de Notion » par opération et par
+//     interaction client dans le fil.
+// Rien d'autre : ni fichier (répétition générale), ni tâche, notification ou mail (mode reprise, contrôlé).
 //
 //   npx tsx scripts/reprise-notion/importer.ts --cible recette                    simulation, dernière lecture
 //   npx tsx scripts/reprise-notion/importer.ts <dossier de lecture> --cible recette
@@ -9,12 +11,13 @@
 //   options : --decisions <decisions.csv>  (défaut : decisions.csv du dossier de la lecture)
 //             --membres <membres.json>     (défaut : scripts/reprise-notion/donnees/membres.json)
 //             --charge-a-completer operation_recente | aucun   (défaut : operation_recente)
+//             --clients-seuls              (sans les opérations : reprise à blanc n°1)
 //
 // Une seule transaction : un contrôle qui échoue annule tout. Sans --appliquer, tout est écrit puis annulé, et le
 // rapport dit ce qui aurait été fait. Rejouable : chaque page pointe vers son client dans reprise.correspondances,
 // avec l'empreinte des colonnes écrites ; un second passage sur les mêmes données ne change rien, et une ligne
 // modifiée dans Studio depuis le passage précédent n'est jamais écrasée (anomalie « conflit »).
-// Rapport dans le dossier de la lecture (ignoré par git : noms de clients) : import-clients.md et .json.
+// Rapport dans le dossier de la lecture (ignoré par git : noms de clients) : import.md et import.json.
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -22,16 +25,19 @@ import postgres from 'postgres'
 import { BASES, type CodeBase } from './bases'
 import { canonique, chargerEnv, derniereLecture, DONNEES, ecrireJson, lireJson, lireJsonl, RACINE, sha256, variable } from './commun'
 import { planifierClients, type AnomaliePrevue, type ClientPrevu, type LigneClient, type LigneContact, type OptionsPlan, type PlanClients } from './import-clients'
+import { COLONNES_SOMMEES, planifierOperations, type LigneOperation, type OperationPrevue, type PlanOperations } from './import-operations'
 import { lireMembres, resoudreMembres, type Membres } from './membres'
 import type { PageLue } from './pages'
-import { BASES_RAPPROCHEES, lireDecisions, rapprocher, type Rapprochement } from './rapprochement'
+import { BASES_RAPPROCHEES, lireDecisions, rapprocher, type Decision, type Rapprochement } from './rapprochement'
 import type { CompteStudio, VilleCatalogue } from './regles'
 
 /** Projets Supabase : la base visée doit correspondre à --cible. */
 export const PROJETS: Record<string, string> = { recette: 'buxmelcpkbtecpautiwp', production: 'atgedsxwrbatrntupuwe' }
 
 /** Étiquette des anomalies écrites par cet import (reprise.anomalies.donnees.etape), remplacées à chaque passage. */
-export const ETAPE = 'import_clients'
+export const ETAPE = 'import'
+/** Étiquettes des passages précédents, remplacées elles aussi. */
+const ETAPES_REMPLACEES = [ETAPE, 'import_clients']
 
 export interface Compteurs { crees: number; modifies: number; inchanges: number; conflits: number }
 export interface ControleImport { nom: string; attendu: number; trouve: number; ok: boolean }
@@ -50,6 +56,10 @@ export interface BilanImport {
   plan: PlanClients | null
   /** Client Studio de chaque dossier (créé, modifié, inchangé ou en conflit). */
   clientsDesDossiers: Record<string, string>
+  operations: Compteurs
+  intervenants: { ajoutes: number; retires: number }
+  evenements: { crees: number; modifies: number }
+  planOperations: PlanOperations | null
 }
 
 // ─── Empreintes : une seule normalisation, pour les valeurs prévues comme pour celles relues en base ─────────────
@@ -71,6 +81,43 @@ export function empreinteClient(c: ColonnesClient, villes: string[]): string {
 export function empreinteContact(k: LigneContact): string {
   return sha256(canonique({ prenom: k.prenom ?? null, nom: k.nom ?? null, email: k.email ?? null, telephone: k.telephone ?? null, est_principal: k.est_principal }))
 }
+
+type Montant = number | string | null
+type ColonnesOperation = Omit<LigneOperation, 'created_at' | 'prix_affiche' | 'prix_achat' | 'budget_travaux' | 'budget_decoration' | 'honoraires_achat_factures'> & {
+  prix_affiche: Montant; prix_achat: Montant; budget_travaux: Montant; budget_decoration: Montant; honoraires_achat_factures: Montant
+}
+
+/** Empreinte d'une opération : colonnes écrites, client et intervenants (« user:role », référent exclu). */
+export function empreinteOperation(o: ColonnesOperation, clientId: string, intervenants: string[]): string {
+  return sha256(canonique({
+    client_id: clientId, adresse: o.adresse, ville_id: o.ville_id ?? null, ville_autre: o.ville_autre ?? null, type_bien: o.type_bien ?? null,
+    nature: o.nature, projet_supp: o.projet_supp, etape: o.etape, statut: o.statut, motif_abandon: o.motif_abandon ?? null,
+    charge_id: o.charge_id ?? null, charge_historique: o.charge_historique ?? null, intervenants_historiques: [...(o.intervenants_historiques ?? [])],
+    date_offre_validee: o.date_offre_validee ?? null, date_compromis: o.date_compromis ?? null, date_limite_pret: o.date_limite_pret ?? null,
+    date_acte_prevue: o.date_acte_prevue ?? null, date_acte: o.date_acte ?? null,
+    prix_affiche: deux(o.prix_affiche), prix_achat: deux(o.prix_achat), budget_travaux: deux(o.budget_travaux),
+    budget_decoration: deux(o.budget_decoration), honoraires_achat_factures: deux(o.honoraires_achat_factures),
+    notion_id: o.notion_id, import_notion: o.import_notion ?? null, intervenants: [...intervenants].sort(),
+  }))
+}
+const intervenantsDuPlan = (o: OperationPrevue) => o.intervenants.map((i) => `${i.user_id}:${i.role}`)
+
+interface OperationEnBase extends ColonnesOperation { id: string; client_id: string; intervenants: string[] }
+
+const colonnesOperation = (tx: postgres.TransactionSql, ids: string[]) => tx<OperationEnBase[]>`
+  select o.id::text, o.client_id::text, o.adresse, o.ville_id::text, o.ville_autre, o.type_bien, o.nature, o.projet_supp, o.etape,
+         o.statut, o.motif_abandon, o.charge_id::text, o.charge_historique, o.intervenants_historiques,
+         o.date_offre_validee::text, o.date_compromis::text, o.date_limite_pret::text, o.date_acte_prevue::text, o.date_acte::text,
+         o.prix_affiche::text as prix_affiche, o.prix_achat::text as prix_achat, o.budget_travaux::text as budget_travaux,
+         o.budget_decoration::text as budget_decoration, o.honoraires_achat_factures::text as honoraires_achat_factures,
+         o.notion_id, o.import_notion,
+         coalesce((select pg_catalog.array_agg(m.user_id::text || ':' || m.role order by m.user_id::text)
+                     from public.operation_membres m where m.operation_id = o.id and m.role <> 'charge'), '{}') as intervenants
+    from public.operations o where o.id = any(${ids}::uuid[])`
+
+/** Jour de Paris (AAAA-MM-JJ). */
+export const jourDeParis = (date = new Date()) =>
+  new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
 
 interface ClientEnBase extends ColonnesClient { id: string; villes: string[] }
 interface ContactEnBase extends LigneContact { id: string; client_id: string }
@@ -100,6 +147,12 @@ export async function importerClients(url: string, entree: {
   cible: string
   options: OptionsPlan
   appliquer: boolean
+  /** Décisions de decisions.csv (« valeur » : prix obtenu d'une opération). */
+  decisions?: Decision[]
+  /** Reprise à blanc n°2 : opérations, intervenants et fil en plus des clients. */
+  avecOperations?: boolean
+  /** Jour de l'import (AAAA-MM-JJ) : acte passé réel, acte à venir prévu. Défaut : aujourd'hui à Paris. */
+  jour?: string
 }): Promise<BilanImport> {
   const { pages, rapprochement: r, membres, cible, options, appliquer } = entree
   const bilan: BilanImport = {
@@ -107,6 +160,8 @@ export async function importerClients(url: string, entree: {
     clients: { crees: 0, modifies: 0, inchanges: 0, conflits: 0 },
     contacts: { crees: 0, modifies: 0, inchanges: 0, conflits: 0 },
     villes: { ajoutees: 0, retirees: 0 }, correspondances: 0, controles: [], anomalies: [], plan: null, clientsDesDossiers: {},
+    operations: { crees: 0, modifies: 0, inchanges: 0, conflits: 0 }, intervenants: { ajoutes: 0, retires: 0 },
+    evenements: { crees: 0, modifies: 0 }, planOperations: null,
   }
   const sql = postgres(url, { max: 1, onnotice: () => {}, connection: { application_name: 'reprise-notion-import' } })
   const bloquer = () => bilan.anomalies.some((a) => a.gravite === 'bloquante')
@@ -117,13 +172,21 @@ export async function importerClients(url: string, entree: {
       await tx`set local statement_timeout = '120s'`
 
       // 1. Comptes et catalogue de la base visée, puis le plan
-      const comptes = await tx<CompteStudio[]>`select id::text, email, actif, coalesce(fonctions, '{}') as fonctions from public.users`
+      const comptes = await tx<CompteStudio[]>`select id::text, email, actif, coalesce(fonctions, '{}') as fonctions, full_name as nom from public.users`
       const catalogue = await tx<VilleCatalogue[]>`select id::text, slug, nom from public.villes`
       const { personnes, problemes } = resoudreMembres(membres, cible, comptes)
       for (const p of problemes) bilan.anomalies.push({ base: null, page_id: null, gravite: 'bloquante', code: p.code, message: p.message, donnees: { personne: p.notionId } })
       const plan = planifierClients(r, pages, personnes, catalogue, options)
       bilan.plan = plan
       bilan.anomalies.push(...plan.anomalies)
+      const planOps = entree.avecOperations
+        ? planifierOperations(r, pages, personnes, catalogue, entree.decisions ?? [], {
+          jour: entree.jour ?? jourDeParis(),
+          exploitationsDuDossier: new Map(plan.clients.map((c) => [c.dossier, c.client.exploitations_recherchees])),
+        })
+        : null
+      bilan.planOperations = planOps
+      if (planOps) bilan.anomalies.push(...planOps.anomalies)
       for (const c of r.controles) {
         if (c.ecart !== 0) bilan.anomalies.push({ base: null, page_id: null, gravite: 'bloquante', code: 'rapprochement_incomplet', message: `${c.base} : ${c.pages} pages, ${c.rattachees} rattachées, ${c.ecartees} écartées` })
       }
@@ -138,6 +201,10 @@ export async function importerClients(url: string, entree: {
           if (!enBase.has(k)) bilan.anomalies.push({ ...p, gravite: 'bloquante', code: 'page_non_enregistree', message: 'Page absente de reprise.notion_brut : enregistrer la lecture (lire.ts) avant l\'import' })
           else if (enBase.get(k) !== lecture.get(k)) bilan.anomalies.push({ ...p, gravite: 'bloquante', code: 'lecture_differente', message: 'La base garde une autre version de cette page : importer depuis la lecture enregistrée' })
         }
+      }
+      for (const i of planOps?.interactions ?? []) {
+        const k = `interactions:${i.page_id}`
+        if (enBase.get(k) !== lecture.get(k)) bilan.anomalies.push({ base: 'interactions', page_id: i.page_id, gravite: 'bloquante', code: enBase.has(k) ? 'lecture_differente' : 'page_non_enregistree', message: 'Interaction absente de reprise.notion_brut ou dans une autre version : importer depuis la lecture enregistrée' })
       }
       if (bloquer()) throw new Annulation()
 
@@ -197,9 +264,11 @@ export async function importerClients(url: string, entree: {
       bilan.clients.crees = nouveaux.length
       for (const [d, id] of idDuDossier) bilan.clientsDesDossiers[d] = id
 
-      const avant = (await tx<{ activites: number; taches: number; notifications: number; emails: number }[]>`
-        select (select count(*) from public.activites)::int as activites, (select count(*) from public.taches)::int as taches,
+      const compterEffets = async () => (await tx<{ activites: number; taches: number; notifications: number; emails: number }[]>`
+        select (select count(*) from public.activites where evenement is distinct from 'import_notion')::int as activites,
+               (select count(*) from public.taches)::int as taches,
                (select count(*) from public.notifications)::int as notifications, (select count(*) from public.emails)::int as emails`)[0]
+      const avant = await compterEffets()
 
       if (nouveaux.length) {
         const lignes = nouveaux.map((c) => ({ id: idDuDossier.get(c.dossier), ...c.client }))
@@ -343,6 +412,164 @@ export async function importerClients(url: string, entree: {
       }
       bilan.correspondances = aEcrire.length
 
+      // 6 bis. Opérations, intervenants et fil (reprise à blanc n°2)
+      const opsEnConflit = new Map<string, string>()   // page → empreinte de référence, gardée telle quelle
+      const idDeLOperation = new Map<string, string>()
+      if (planOps) {
+        const corrOps = await tx<{ base: string; page_id: string; table_cible: string; cible_id: string; empreinte: string }[]>`
+          select base, page_id::text, table_cible, cible_id, empreinte from reprise.correspondances
+           where table_cible in ('operations', 'activites') and rang = 0`
+        const opDeLaPage = new Map(corrOps.filter((c) => c.table_cible === 'operations').map((c) => [c.page_id, c]))
+        const evDeLaPage = new Map(corrOps.filter((c) => c.table_cible === 'activites').map((c) => [`${c.base}:${c.page_id}`, c]))
+        const pagesDuPlanOps = new Set(planOps.operations.map((o) => o.page_id))
+        for (const [page, c] of opDeLaPage) {
+          if (!pagesDuPlanOps.has(page)) bilan.anomalies.push({ base: 'suivi_projets', page_id: page, gravite: 'bloquante', code: 'operation_importee_hors_plan', message: 'Opération déjà importée, écartée depuis : retirer l\'import puis le relancer', donnees: { operation: c.cible_id } })
+        }
+        if (bloquer()) throw new Annulation()
+
+        const existantes = new Map((await colonnesOperation(tx, [...opDeLaPage.values()].map((c) => c.cible_id))).map((l) => [l.id, l]))
+        const nouvelles: OperationPrevue[] = []
+        const aModifierOps: OperationPrevue[] = []
+        for (const o of planOps.operations) {
+          const clientId = idDuDossier.get(o.dossier)
+          if (!clientId) { bilan.anomalies.push({ base: 'suivi_projets', page_id: o.page_id, gravite: 'bloquante', code: 'client_introuvable', message: 'Le client de cette opération n\'est pas dans l\'import' }); continue }
+          const c = opDeLaPage.get(o.page_id)
+          if (!c) { idDeLOperation.set(o.page_id, randomUUID()); nouvelles.push(o); continue }
+          idDeLOperation.set(o.page_id, c.cible_id)
+          const ligne = existantes.get(c.cible_id)
+          if (!ligne) { bilan.anomalies.push({ base: 'suivi_projets', page_id: o.page_id, gravite: 'bloquante', code: 'operation_disparue', message: `Opération importée introuvable dans la base : ${o.operation.adresse}` }); continue }
+          if (empreinteOperation(ligne, ligne.client_id, ligne.intervenants) !== c.empreinte) {
+            opsEnConflit.set(o.page_id, c.empreinte)
+            bilan.operations.conflits++
+            bilan.anomalies.push({ base: 'suivi_projets', page_id: o.page_id, gravite: 'a_verifier', code: 'conflit', message: `Opération modifiée dans Studio depuis le dernier import, laissée telle quelle : ${o.operation.adresse}`, donnees: { operation: c.cible_id } })
+            continue
+          }
+          if (empreinteOperation(o.operation, clientId, intervenantsDuPlan(o)) === c.empreinte) bilan.operations.inchanges++
+          else { aModifierOps.push(o); bilan.operations.modifies++ }
+        }
+        if (bloquer()) throw new Annulation()
+        bilan.operations.crees = nouvelles.length
+
+        if (nouvelles.length) {
+          const lignes = nouvelles.map((o) => ({ id: idDeLOperation.get(o.page_id), client_id: idDuDossier.get(o.dossier), ...o.operation }))
+          await tx`
+            insert into public.operations (id, client_id, adresse, ville_id, ville_autre, type_bien, nature, projet_supp, etape, statut,
+              motif_abandon, charge_id, charge_historique, intervenants_historiques, date_offre_validee, date_compromis, date_limite_pret,
+              date_acte_prevue, date_acte, prix_affiche, prix_achat, budget_travaux, budget_decoration, honoraires_achat_factures,
+              notion_id, import_notion, created_at)
+            select x.id, x.client_id, x.adresse, x.ville_id, x.ville_autre, x.type_bien, x.nature, x.projet_supp, x.etape, x.statut,
+                   x.motif_abandon, x.charge_id, x.charge_historique, x.intervenants_historiques, x.date_offre_validee, x.date_compromis,
+                   x.date_limite_pret, x.date_acte_prevue, x.date_acte, x.prix_affiche, x.prix_achat, x.budget_travaux, x.budget_decoration,
+                   x.honoraires_achat_factures, x.notion_id, x.import_notion, x.created_at
+              from pg_catalog.jsonb_to_recordset(${tx.json(lignes as unknown as postgres.JSONValue)}::jsonb) as x(
+                id uuid, client_id uuid, adresse text, ville_id uuid, ville_autre text, type_bien text, nature text, projet_supp boolean,
+                etape text, statut text, motif_abandon text, charge_id uuid, charge_historique text, intervenants_historiques text[],
+                date_offre_validee date, date_compromis date, date_limite_pret date, date_acte_prevue date, date_acte date,
+                prix_affiche numeric, prix_achat numeric, budget_travaux numeric, budget_decoration numeric,
+                honoraires_achat_factures numeric, notion_id text, import_notion jsonb, created_at timestamptz)`
+        }
+        for (const o of aModifierOps) {
+          const l = o.operation
+          await tx`
+            update public.operations set client_id = ${idDuDossier.get(o.dossier)!}::uuid, adresse = ${l.adresse}, ville_id = ${l.ville_id}::uuid,
+                   ville_autre = ${l.ville_autre}, type_bien = ${l.type_bien}, nature = ${l.nature}, projet_supp = ${l.projet_supp},
+                   etape = ${l.etape}, statut = ${l.statut}, motif_abandon = ${l.motif_abandon}, charge_id = ${l.charge_id}::uuid,
+                   charge_historique = ${l.charge_historique}, intervenants_historiques = ${l.intervenants_historiques}::text[],
+                   date_offre_validee = ${l.date_offre_validee}::date, date_compromis = ${l.date_compromis}::date,
+                   date_limite_pret = ${l.date_limite_pret}::date, date_acte_prevue = ${l.date_acte_prevue}::date, date_acte = ${l.date_acte}::date,
+                   prix_affiche = ${l.prix_affiche}::numeric, prix_achat = ${l.prix_achat}::numeric, budget_travaux = ${l.budget_travaux}::numeric,
+                   budget_decoration = ${l.budget_decoration}::numeric, honoraires_achat_factures = ${l.honoraires_achat_factures}::numeric,
+                   notion_id = ${l.notion_id}, import_notion = ${tx.json(l.import_notion as postgres.JSONValue)}::jsonb
+             where id = ${idDeLOperation.get(o.page_id)!}::uuid`
+        }
+
+        // Intervenants : ceux de la colonne Notion, référent exclu (le trigger c_operations_apres l'ajoute en « charge »)
+        const voulus = [...nouvelles, ...aModifierOps].flatMap((o) => o.intervenants.map((i) => ({ operation_id: idDeLOperation.get(o.page_id)!, user_id: i.user_id, role: i.role })))
+        const modifiees = aModifierOps.map((o) => idDeLOperation.get(o.page_id)!)
+        if (modifiees.length) {
+          const retires = await tx`
+            delete from public.operation_membres m where m.operation_id = any(${modifiees}::uuid[]) and m.role <> 'charge'
+               and not exists (select 1 from pg_catalog.jsonb_to_recordset(${tx.json(voulus as unknown as postgres.JSONValue)}::jsonb)
+                                 as x(operation_id uuid, user_id uuid, role text)
+                                where x.operation_id = m.operation_id and x.user_id = m.user_id)`
+          bilan.intervenants.retires = retires.count
+        }
+        if (voulus.length) {
+          const ajoutes = await tx`
+            insert into public.operation_membres (operation_id, user_id, role)
+            select x.operation_id, x.user_id, x.role
+              from pg_catalog.jsonb_to_recordset(${tx.json(voulus as unknown as postgres.JSONValue)}::jsonb) as x(operation_id uuid, user_id uuid, role text)
+            on conflict (operation_id, user_id) do update set role = excluded.role
+             where public.operation_membres.role is distinct from excluded.role`
+          bilan.intervenants.ajoutes = ajoutes.count
+        }
+
+        // Fil : un événement « Repris de Notion » par opération (daté de sa création) et par interaction client
+        const evenements = [
+          ...planOps.operations.filter((o) => !opsEnConflit.has(o.page_id) && idDeLOperation.has(o.page_id)).map((o) => ({
+            client_id: idDuDossier.get(o.dossier)!, operation_id: idDeLOperation.get(o.page_id)! as string | null, contenu: null as string | null,
+            donnees: { notion_ref: o.notion_ref, base: 'suivi_projets', page_id: o.page_id } as Record<string, unknown>, created_at: o.operation.created_at,
+          })),
+          ...planOps.interactions.filter((i) => idDuDossier.has(i.dossier)).map((i) => ({
+            client_id: idDuDossier.get(i.dossier)!, operation_id: null as string | null, contenu: i.contenu, donnees: i.donnees, created_at: i.created_at,
+          })),
+        ]
+        if (evenements.length) {
+          const crees = await tx`
+            insert into public.activites (client_id, operation_id, type, evenement, contenu, donnees, created_at)
+            select x.client_id, x.operation_id, 'evenement', 'import_notion', x.contenu, x.donnees, x.created_at
+              from pg_catalog.jsonb_to_recordset(${tx.json(evenements as unknown as postgres.JSONValue)}::jsonb) as x(
+                client_id uuid, operation_id uuid, contenu text, donnees jsonb, created_at timestamptz)
+            on conflict ((donnees->>'notion_ref')) where evenement = 'import_notion' do nothing`
+          bilan.evenements.crees = crees.count
+          // Interaction dont le client ou le texte a changé depuis l'import précédent
+          const interactions = evenements.filter((e) => e.operation_id === null)
+          if (interactions.length) {
+            const majs = await tx`
+              update public.activites a set client_id = x.client_id, contenu = x.contenu, donnees = x.donnees
+                from pg_catalog.jsonb_to_recordset(${tx.json(interactions as unknown as postgres.JSONValue)}::jsonb) as x(client_id uuid, contenu text, donnees jsonb)
+               where a.evenement = 'import_notion' and a.operation_id is null and a.donnees->>'notion_ref' = x.donnees->>'notion_ref'
+                 and (a.client_id is distinct from x.client_id or a.contenu is distinct from x.contenu or a.donnees is distinct from x.donnees)`
+            bilan.evenements.modifies = majs.count
+          }
+        }
+
+        // Correspondances des opérations et de leurs événements, avec l'empreinte des lignes relues
+        const relues = new Map((await colonnesOperation(tx, planOps.operations.filter((o) => !opsEnConflit.has(o.page_id) && idDeLOperation.has(o.page_id)).map((o) => idDeLOperation.get(o.page_id)!))).map((l) => [l.id, l]))
+        const refs = evenements.map((e) => e.donnees.notion_ref as string)
+        const evRelus = new Map((await tx<{ id: string; ref: string; client_id: string; contenu: string | null; donnees: Record<string, unknown> }[]>`
+          select id::text, donnees->>'notion_ref' as ref, client_id::text, contenu, donnees from public.activites
+           where evenement = 'import_notion' and donnees->>'notion_ref' = any(${refs})`).map((l) => [l.ref, l]))
+        const aEcrireOps: typeof aEcrire = []
+        const relierEvenement = (base: string, pageId: string, ref: string) => {
+          const ev = evRelus.get(ref)
+          if (!ev) return
+          const e = sha256(canonique({ client_id: ev.client_id, contenu: ev.contenu, donnees: ev.donnees }))
+          const avantE = evDeLaPage.get(`${base}:${pageId}`)
+          if (!avantE || avantE.cible_id !== ev.id || avantE.empreinte !== e) aEcrireOps.push({ base, page_id: pageId, rang: 0, table_cible: 'activites', cible_id: ev.id, empreinte: e })
+        }
+        for (const o of planOps.operations) {
+          const id = idDeLOperation.get(o.page_id)
+          if (!id || opsEnConflit.has(o.page_id)) continue
+          const l = relues.get(id)!
+          const e = empreinteOperation(l, l.client_id, l.intervenants)
+          const avantO = opDeLaPage.get(o.page_id)
+          if (!avantO || avantO.cible_id !== id || avantO.empreinte !== e) aEcrireOps.push({ base: 'suivi_projets', page_id: o.page_id, rang: 0, table_cible: 'operations', cible_id: id, empreinte: e })
+          relierEvenement('suivi_projets', o.page_id, o.notion_ref)
+        }
+        for (const i of planOps.interactions) relierEvenement('interactions', i.page_id, i.notion_ref)
+        if (aEcrireOps.length) {
+          await tx`
+            insert into reprise.correspondances (base, page_id, rang, table_cible, cible_id, empreinte)
+            select x.base, x.page_id, x.rang, x.table_cible, x.cible_id, x.empreinte
+              from pg_catalog.jsonb_to_recordset(${tx.json(aEcrireOps as unknown as postgres.JSONValue)}::jsonb) as x(
+                base text, page_id uuid, rang smallint, table_cible text, cible_id text, empreinte text)
+            on conflict (base, page_id, rang, table_cible) do update set
+              cible_id = excluded.cible_id, empreinte = excluded.empreinte, importe_le = pg_catalog.now()`
+        }
+        bilan.correspondances += aEcrireOps.length
+      }
+
       // 7. Contrôles chiffrés : un écart annule tout
       const controle = (nom: string, attendu: number, trouve: number) => bilan.controles.push({ nom, attendu, trouve, ok: attendu === trouve })
       const parBase = new Map((await tx<{ base: string; n: number }[]>`
@@ -357,17 +584,78 @@ export async function importerClients(url: string, entree: {
                  where (select count(*) from public.contacts k where k.client_id = i.id and k.est_principal) <> 1)::int as sans_principale`)[0]
       controle('Clients importés', plan.clients.length, etat.clients)
       controle('Clients sans exactement une personne principale', 0, etat.sans_principale)
-      const apres = (await tx<typeof avant[]>`
-        select (select count(*) from public.activites)::int as activites, (select count(*) from public.taches)::int as taches,
-               (select count(*) from public.notifications)::int as notifications, (select count(*) from public.emails)::int as emails`)[0]
-      controle('Événements créés', 0, apres.activites - avant.activites)
+      if (planOps) {
+        const suivi = r.controles.find((c) => c.base === 'suivi_projets')
+        const enBaseOps = await tx<{ id: string; client_id: string; etape: string; statut: string; referent_actif: boolean | null; cree_le: string; proprietes: Record<string, { number?: number | null }>; montants: Record<string, string | null> }[]>`
+          with importees as (select distinct cible_id::uuid as id from reprise.correspondances where table_cible = 'operations')
+          select o.id::text, o.client_id::text, o.etape, o.statut, u.actif as referent_actif, o.import_notion->>'cree_le' as cree_le,
+                 o.import_notion->'proprietes' as proprietes,
+                 pg_catalog.jsonb_build_object('prix_affiche', o.prix_affiche::text, 'prix_achat', o.prix_achat::text,
+                   'budget_travaux', o.budget_travaux::text, 'budget_decoration', o.budget_decoration::text,
+                   'honoraires_achat_factures', o.honoraires_achat_factures::text) as montants
+            from public.operations o join importees i on i.id = o.id left join public.users u on u.id = o.charge_id`
+        controle('Opérations importées', planOps.operations.length, enBaseOps.length)
+        controle('Pages de « Suivi Projets Client - Capsul » reliées à une opération', suivi?.rattachees ?? 0, enBaseOps.length)
+        // Étape × statut et sommes : sur les opérations écrites par cet import (une opération en conflit garde ses valeurs)
+        const enConflit = new Set([...opsEnConflit.keys()].map((p) => idDeLOperation.get(p)))
+        const prevues = planOps.operations.filter((o) => !opsEnConflit.has(o.page_id))
+        const ecrites = enBaseOps.filter((o) => !enConflit.has(o.id))
+        const compter = (cles: string[]) => cles.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map<string, number>())
+        const croiseAttendu = compter(prevues.map((o) => `${o.operation.etape} / ${o.operation.statut}`))
+        const croiseTrouve = compter(ecrites.map((o) => `${o.etape} / ${o.statut}`))
+        for (const k of [...new Set([...croiseAttendu.keys(), ...croiseTrouve.keys()])].sort()) controle(`Étape / statut ${k}`, croiseAttendu.get(k) ?? 0, croiseTrouve.get(k) ?? 0)
+        const sommer = (lignes: { annee: string; valeurs: Record<string, number | null> }[]) => {
+          const t = new Map<string, number>()
+          for (const l of lignes) for (const [k, v] of Object.entries(l.valeurs)) if (v !== null && v !== undefined) t.set(`${l.annee} ${k}`, (t.get(`${l.annee} ${k}`) ?? 0) + Number(v))
+          return t
+        }
+        const brut = (p: Record<string, { number?: number | null } | undefined> | null, nom: string) => {
+          const n = p?.[nom]?.number
+          return typeof n === 'number' ? n : null
+        }
+        const colonnesNotion = [...Object.values(COLONNES_SOMMEES), 'Montant négocié']
+        const colonnes = [...Object.keys(COLONNES_SOMMEES), 'prix_achat'] as (keyof typeof COLONNES_SOMMEES | 'prix_achat')[]
+        const attendues = sommer(prevues.map((o) => ({
+          annee: o.operation.created_at.slice(0, 4),
+          valeurs: {
+            ...Object.fromEntries(colonnes.map((c) => [c, o.operation[c]])),
+            ...Object.fromEntries(colonnesNotion.map((n) => [`notion:${n}`, brut(o.operation.import_notion.proprietes as Record<string, { number?: number | null }>, n)])),
+          },
+        })))
+        const trouvees = sommer(ecrites.map((o) => ({
+          annee: (o.cree_le ?? '').slice(0, 4),
+          valeurs: {
+            ...Object.fromEntries(colonnes.map((c) => [c, o.montants[c] === null || o.montants[c] === undefined ? null : Number(o.montants[c])])),
+            ...Object.fromEntries(colonnesNotion.map((n) => [`notion:${n}`, brut(o.proprietes, n)])),
+          },
+        })))
+        const ecarts = [...new Set([...attendues.keys(), ...trouvees.keys()])].filter((k) => Math.round(attendues.get(k) ?? 0) !== Math.round(trouvees.get(k) ?? 0))
+        controle('Sommes par année et par colonne différentes de Notion (à l\'euro près)', 0, ecarts.length)
+        for (const c of colonnes) {
+          const total = (m: Map<string, number>) => Math.round([...m].filter(([k]) => k.endsWith(` ${c}`)).reduce((n, [, v]) => n + v, 0))
+          controle(`Somme de ${c}`, total(attendues), total(trouvees))
+        }
+        controle('Opérations en cours ou en standby sans référent actif', 0, enBaseOps.filter((o) => (o.statut === 'en_cours' || o.statut === 'standby') && !o.referent_actif).length)
+        const clientAttendu = new Map(planOps.operations.filter((o) => idDeLOperation.has(o.page_id)).map((o) => [idDeLOperation.get(o.page_id)!, idDuDossier.get(o.dossier)]))
+        controle('Opérations portées par un autre client que celui de leur dossier', 0, enBaseOps.filter((o) => clientAttendu.get(o.id) !== o.client_id).length)
+        const permis = new Map(prevues.filter((o) => idDeLOperation.has(o.page_id)).map((o) => [idDeLOperation.get(o.page_id)!, new Set([...(o.operation.charge_id ? [o.operation.charge_id] : []), ...o.intervenants.map((i) => i.user_id)])]))
+        const membres = await tx<{ operation_id: string; user_id: string }[]>`
+          select operation_id::text, user_id::text from public.operation_membres where operation_id = any(${[...permis.keys()]}::uuid[])`
+        controle('Intervenants absents de la colonne « Personne assignées »', 0, membres.filter((m) => !permis.get(m.operation_id)?.has(m.user_id)).length)
+        const refsDuPlan = [...planOps.operations.map((o) => o.notion_ref), ...planOps.interactions.map((i) => i.notion_ref)]
+        const reprises = (await tx<{ n: number }[]>`
+          select count(*)::int as n from public.activites where evenement = 'import_notion' and donnees->>'notion_ref' = any(${refsDuPlan})`)[0].n
+        controle('Événements « Repris de Notion »', refsDuPlan.length, reprises)
+      }
+      const apres = await compterEffets()
+      controle('Événements créés, hors « Repris de Notion »', 0, apres.activites - avant.activites)
       controle('Tâches créées', 0, apres.taches - avant.taches)
       controle('Notifications créées', 0, apres.notifications - avant.notifications)
       controle('Mails créés', 0, apres.emails - avant.emails)
       if (bilan.controles.some((c) => !c.ok)) throw new Annulation()
 
       // 8. Anomalies de cet import, à la place de celles du passage précédent
-      await tx`delete from reprise.anomalies where donnees->>'etape' = ${ETAPE}`
+      await tx`delete from reprise.anomalies where donnees->>'etape' = any(${ETAPES_REMPLACEES})`
       const anomalies = bilan.anomalies.map((a) => ({ base: a.base, page_id: a.page_id, gravite: a.gravite, code: a.code, message: a.message, donnees: { ...(a.donnees ?? {}), etape: ETAPE } }))
       if (anomalies.length) {
         await tx`
@@ -394,21 +682,28 @@ export async function importerClients(url: string, entree: {
  * pas de correspondance. Refusé si un client importé est déjà relié ailleurs (opération, fiche, parrainage) : la
  * base refuse la suppression et rien n'est retiré.
  */
-export async function retirerImport(url: string, { appliquer }: { appliquer: boolean }): Promise<{ clients: number; contacts: number; villes: number; correspondances: number; applique: boolean }> {
+export async function retirerImport(url: string, { appliquer }: { appliquer: boolean }): Promise<{ clients: number; contacts: number; villes: number; operations: number; evenements: number; correspondances: number; applique: boolean }> {
   const sql = postgres(url, { max: 1, onnotice: () => {}, connection: { application_name: 'reprise-notion-retrait' } })
-  let resultat = { clients: 0, contacts: 0, villes: 0, correspondances: 0, applique: false }
+  let resultat = { clients: 0, contacts: 0, villes: 0, operations: 0, evenements: 0, correspondances: 0, applique: false }
   try {
     await sql.begin(async (tx) => {
       await tx`set local capsul.reprise = 'on'`
       await tx`set local lock_timeout = '5s'`
       const ids = (await tx<{ id: string }[]>`select distinct cible_id as id from reprise.correspondances where table_cible = 'clients'`).map((l) => l.id)
+      const ops = (await tx<{ id: string }[]>`select distinct cible_id as id from reprise.correspondances where table_cible = 'operations'`).map((l) => l.id)
       const compte = (await tx<{ contacts: number; villes: number }[]>`
         select (select count(*) from public.contacts where client_id = any(${ids}::uuid[]))::int as contacts,
                (select count(*) from public.client_villes where client_id = any(${ids}::uuid[]))::int as villes`)[0]
+      // Événements repris (opérations et interactions), intervenants et opérations, puis les clients
+      const evenements = await tx`
+        delete from public.activites where evenement = 'import_notion'
+           and (operation_id = any(${ops}::uuid[]) or (operation_id is null and client_id = any(${ids}::uuid[])))`
+      await tx`delete from public.operation_membres where operation_id = any(${ops}::uuid[])`
+      const operations = await tx`delete from public.operations where id = any(${ops}::uuid[])`
       const clients = await tx`delete from public.clients where id = any(${ids}::uuid[])`
-      const corresp = await tx`delete from reprise.correspondances where table_cible in ('clients', 'contacts')`
-      await tx`delete from reprise.anomalies where donnees->>'etape' = ${ETAPE}`
-      resultat = { clients: clients.count, contacts: compte.contacts, villes: compte.villes, correspondances: corresp.count, applique: false }
+      const corresp = await tx`delete from reprise.correspondances where table_cible in ('clients', 'contacts', 'operations', 'activites')`
+      await tx`delete from reprise.anomalies where donnees->>'etape' = any(${ETAPES_REMPLACEES})`
+      resultat = { clients: clients.count, contacts: compte.contacts, villes: compte.villes, operations: operations.count, evenements: evenements.count, correspondances: corresp.count, applique: false }
       if (!appliquer) throw new Annulation()
       resultat.applique = true
     })
@@ -434,12 +729,17 @@ const cellule = (t: string) => t.replace(/\|/g, '\\|').replace(/\n/g, ' ')
 export function rapportImport(b: BilanImport, { cible, lecture, decisions }: { cible: string; lecture: string; decisions: string | null }): string {
   const l: string[] = []
   const etat = b.applique ? 'écrit dans la base' : b.arrete ? 'arrêté, rien n\'est écrit' : 'simulation, rien n\'est écrit'
-  l.push(`# Import des clients, ${etat}`, '')
+  l.push(`# Import de Notion${b.planOperations ? ' (clients et opérations)' : ' (clients)'}, ${etat}`, '')
   l.push(`Base « ${cible} », lecture de Notion du ${lecture}, ${decisions ? `décisions : ${decisions}` : 'sans decisions.csv (choix par défaut)'}.`, '')
   l.push('## Bilan', '', '| | Créés | Modifiés | Inchangés | Conflits |', '|---|---|---|---|---|')
   l.push(`| Clients | ${b.clients.crees} | ${b.clients.modifies} | ${b.clients.inchanges} | ${b.clients.conflits} |`)
-  l.push(`| Personnes | ${b.contacts.crees} | ${b.contacts.modifies} | ${b.contacts.inchanges} | ${b.contacts.conflits} |`, '')
-  l.push(`Villes recherchées : ${b.villes.ajoutees} ajoutées, ${b.villes.retirees} retirées. Correspondances écrites : ${b.correspondances}.`, '')
+  l.push(`| Personnes | ${b.contacts.crees} | ${b.contacts.modifies} | ${b.contacts.inchanges} | ${b.contacts.conflits} |`)
+  if (b.planOperations) l.push(`| Opérations | ${b.operations.crees} | ${b.operations.modifies} | ${b.operations.inchanges} | ${b.operations.conflits} |`)
+  l.push('', `Villes recherchées : ${b.villes.ajoutees} ajoutées, ${b.villes.retirees} retirées. Correspondances écrites : ${b.correspondances}.`)
+  if (b.planOperations) {
+    l.push(`Intervenants : ${b.intervenants.ajoutes} ajoutés ou changés de rôle, ${b.intervenants.retires} retirés (le référent est ajouté par la base). Événements « Repris de Notion » : ${b.evenements.crees} créés, ${b.evenements.modifies} mis à jour.`)
+  }
+  l.push('')
   if (b.controles.length) {
     l.push('## Contrôles', '', '| Contrôle | Attendu | Trouvé | |', '|---|---|---|---|')
     for (const c of b.controles) l.push(`| ${c.nom} | ${c.attendu} | ${c.trouve} | ${c.ok ? 'ok' : '**écart**'} |`)
@@ -457,6 +757,21 @@ export function rapportImport(b: BilanImport, { cible, lecture, decisions }: { c
     }
     l.push('', `### Clients « à compléter » : ${clients.filter((c) => c.client.a_completer).length}`, '')
     for (const c of clients.filter((x) => x.client.a_completer)) l.push(`- ${c.client.nom} (${c.pages.length} opération${c.pages.length > 1 ? 's' : ''})`)
+    l.push('')
+  }
+  const po = b.planOperations
+  if (po) {
+    const enCours = po.operations.filter((o) => o.operation.statut === 'en_cours' || o.operation.statut === 'standby').length
+    l.push('## Opérations', '', `${po.operations.length} opérations, dont ${enCours} en cours ou en standby. Interactions client reprises : ${po.interactions.length}.`, '')
+    l.push('| Étape / statut | Opérations |', '|---|---|')
+    for (const [k, n] of Object.entries(po.croise).sort()) l.push(`| ${k.replace('/', ' / ')} | ${n} |`)
+    l.push('')
+    const parDefaut = b.anomalies.filter((a) => a.code === 'referent_par_defaut').length
+    if (parDefaut) l.push(`Référent par défaut (direction, à réattribuer) : ${parDefaut} opération${parDefaut > 1 ? 's' : ''}.`)
+    l.push(`Fichiers listés dans Notion, laissés à la répétition générale (stockage privé) : ${po.fichiersNonRepris}.`)
+    if (po.interactionsEcartees.length) {
+      l.push(`Interactions non reprises : ${po.interactionsEcartees.map((i) => `${i.titre || i.page_id} (${i.motif === 'sans_client' ? 'sans client' : 'client non repris'})`).join(', ')}.`)
+    }
     l.push('')
   }
   l.push('## Anomalies', '')
@@ -480,6 +795,7 @@ async function principal() {
   let fichierMembres = join(DONNEES, 'membres.json')
   let cible: string | null = null
   let appliquer = false
+  let clientsSeuls = false
   let chargeACompleter: OptionsPlan['chargeDesClientsACompleter'] = 'operation_recente'
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
@@ -487,6 +803,7 @@ async function principal() {
     else if (a === '--membres') fichierMembres = args[++i] ?? fichierMembres
     else if (a === '--cible') cible = args[++i] ?? null
     else if (a === '--appliquer') appliquer = true
+    else if (a === '--clients-seuls') clientsSeuls = true
     else if (a === '--charge-a-completer') {
       const v = args[++i]
       if (v !== 'operation_recente' && v !== 'aucun') { console.error('--charge-a-completer : operation_recente ou aucun'); process.exit(2) }
@@ -513,22 +830,32 @@ async function principal() {
   const decisions = fichierDecisions ? lireDecisions(readFileSync(fichierDecisions, 'utf8')) : []
   const r = rapprocher(pages, decisions)
   const membres = lireMembres(readFileSync(fichierMembres, 'utf8'))
-  const b = await importerClients(url, { pages, rapprochement: r, membres, cible, options: { chargeDesClientsACompleter: chargeACompleter }, appliquer })
+  const b = await importerClients(url, {
+    pages, rapprochement: r, membres, cible, options: { chargeDesClientsACompleter: chargeACompleter }, appliquer, decisions, avecOperations: !clientsSeuls,
+  })
 
   const nomDecisions = fichierDecisions ? relative(dossier, fichierDecisions) || fichierDecisions : null
-  writeFileSync(join(dossier, 'import-clients.md'), rapportImport(b, { cible, lecture, decisions: nomDecisions }), 'utf8')
-  ecrireJson(join(dossier, 'import-clients.json'), { ...b, plan: b.plan?.clients.map((c) => ({ dossier: c.dossier, client: b.clientsDesDossiers[c.dossier] ?? null, pages: c.pages })) ?? null })
+  writeFileSync(join(dossier, 'import.md'), rapportImport(b, { cible, lecture, decisions: nomDecisions }), 'utf8')
+  ecrireJson(join(dossier, 'import.json'), {
+    ...b,
+    plan: b.plan?.clients.map((c) => ({ dossier: c.dossier, client: b.clientsDesDossiers[c.dossier] ?? null, pages: c.pages })) ?? null,
+    planOperations: b.planOperations ? { croise: b.planOperations.croise, sommes: b.planOperations.sommes, operations: b.planOperations.operations.map((o) => ({ page_id: o.page_id, dossier: o.dossier })) } : null,
+  })
 
   const etat = b.applique ? 'Import écrit dans la base' : b.arrete ? 'Import arrêté, rien n\'est écrit' : 'Simulation, rien n\'est écrit'
   console.log(`${etat} (« ${cible} », lecture du ${lecture}, ${decisions.length} décision(s)).`)
   console.log(`Clients : ${b.clients.crees} créés, ${b.clients.modifies} modifiés, ${b.clients.inchanges} inchangés, ${b.clients.conflits} en conflit`)
   console.log(`Personnes : ${b.contacts.crees} créées, ${b.contacts.modifies} modifiées, ${b.contacts.inchanges} inchangées, ${b.contacts.conflits} en conflit`)
   console.log(`Villes recherchées : ${b.villes.ajoutees} ajoutées, ${b.villes.retirees} retirées ; correspondances écrites : ${b.correspondances}`)
+  if (b.planOperations) {
+    console.log(`Opérations : ${b.operations.crees} créées, ${b.operations.modifies} modifiées, ${b.operations.inchanges} inchangées, ${b.operations.conflits} en conflit`)
+    console.log(`Intervenants : ${b.intervenants.ajoutes} ajoutés ou changés, ${b.intervenants.retires} retirés ; événements « Repris de Notion » : ${b.evenements.crees} créés, ${b.evenements.modifies} mis à jour`)
+  }
   const parGravite = (g: AnomaliePrevue['gravite']) => b.anomalies.filter((a) => a.gravite === g).length
   console.log(`Anomalies : ${parGravite('bloquante')} bloquantes, ${parGravite('a_verifier')} à vérifier, ${parGravite('info')} pour information`)
   for (const c of b.controles) if (!c.ok) console.log(`Contrôle en écart : ${c.nom} (attendu ${c.attendu}, trouvé ${c.trouve})`)
   for (const a of b.anomalies.filter((x) => x.gravite === 'bloquante').slice(0, 10)) console.log(`Bloquante : ${a.code}`)
-  console.log(`Rapport : ${relative(RACINE, join(dossier, 'import-clients.md'))}`)
+  console.log(`Rapport : ${relative(RACINE, join(dossier, 'import.md'))}`)
   if (b.arrete) process.exit(1)
 }
 

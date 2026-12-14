@@ -17,13 +17,15 @@ import { inventorier, enMarkdown, statistique } from '../scripts/reprise-notion/
 import { clientNotion, ErreurNotion, VERSION_NOTION, type ClientNotion, type ObjetNotion } from '../scripts/reprise-notion/notion'
 import { comparerSchema, lirePage, type PageLue } from '../scripts/reprise-notion/pages'
 import {
-  adressesDuChamp, cleDeNom, comparerNoms, ecartDeLettres, personnesDuNom, premierChargeActif, prenomEtNom, repartirAdresses,
-  similariteTrigrammes, statutClient, statutOperation, villeDuCatalogue, type CompteStudio,
+  adressesDuChamp, cleDeNom, comparerNoms, ecartDeLettres, etapeEtStatut, natureDesEtiquettes, personnesDuNom, premierChargeActif,
+  prenomEtNom, prixObtenu, repartirAdresses, similariteTrigrammes, statutClient, statutOperation, typeBien, villeDeLOperation,
+  villeDuCatalogue, type CompteStudio,
 } from '../scripts/reprise-notion/regles'
 import { lireDecisions, rapprocher, type Decision, type PageSource } from '../scripts/reprise-notion/rapprochement'
 import { bilan, decisionsARemplir, enMarkdown as rapportRapprochement } from '../scripts/reprise-notion/rapprocher'
 import { canonique, sha256 } from '../scripts/reprise-notion/commun'
 import { planifierClients } from '../scripts/reprise-notion/import-clients'
+import { planifierOperations } from '../scripts/reprise-notion/import-operations'
 import { importerClients, rapportImport, retirerImport } from '../scripts/reprise-notion/importer'
 import { lireMembres, resoudreMembres, type Membres } from '../scripts/reprise-notion/membres'
 
@@ -372,7 +374,9 @@ const COMPTES_SCENARIO: CompteStudio[] = [
 /** Pages de l'import : identifiants en 1000…NN (CR 0N, CC 1N, opérations 2N, campagne 3N). */
 const PAGE = (n: number) => `10000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
 
-function scenarioImport(modifier: (n: number, p: Record<string, unknown>) => void = () => {}): PageLue[] {
+type PageScenario = [number, PageLue['base'], string, Record<string, unknown>]
+
+function scenarioImport(modifier: (n: number, p: Record<string, unknown>) => void = () => {}, enPlus: PageScenario[] = []): PageLue[] {
   const titre = (t: string) => ({ type: 'title', title: [{ plain_text: t }] })
   const personnes = (...ids: string[]) => ({ type: 'people', people: ids.map((id) => ({ object: 'user', id })) })
   const statut = (nom: string | null) => ({ type: 'status', status: nom ? { name: nom } : null })
@@ -406,7 +410,7 @@ function scenarioImport(modifier: (n: number, p: Record<string, unknown>) => voi
     [31, 'campagne_partenaires_2025', '2025-10-01', { 'Prénom et nom': titre('J. Dupont'), 'E-mail': { type: 'email', email: 'jean@x.fr' },
       'Assurance prêt': statut('Intéressé'), 'Fiscalité': statut('Non'), 'État': statut('Contacté') }],
   ]
-  return brut.map(([n, base, date, proprietes]) => {
+  return [...brut, ...enPlus].map(([n, base, date, proprietes]) => {
     modifier(n, proprietes)
     return {
       base, page_id: PAGE(n), titre: null, proprietes, fichiers: [], contenu: null, cree_le: `${date}T09:00:00.000Z`,
@@ -480,6 +484,121 @@ function testsImport() {
   ])
   const inconnue = planifierClients(r, pages, new Map([...personnes].filter(([id]) => id !== NOTION.florian)), villes, { chargeDesClientsACompleter: 'aucun' })
   verifier('Plan : une personne Notion absente de membres.json est bloquante', inconnue.anomalies.filter((a) => a.gravite === 'bloquante').map((a) => a.code), ['personne_notion_inconnue'])
+}
+
+// ─── Import des opérations ─────────────────────────────────────────────────────────────────────────────────
+
+const COMPTE_ENZO = 'b0000000-0000-4000-8000-000000000004'
+const MEMBRES_OPERATIONS: Membres = { ...MEMBRES_SCENARIO, [NOTION.enzo]: { nom: 'Enzo', comptes: { banc: 'enzo.test@capsul-france.com' } } }
+const COMPTES_OPERATIONS: CompteStudio[] = [...COMPTES_SCENARIO, { id: COMPTE_ENZO, email: 'enzo.test@capsul-france.com', actif: true, fonctions: ['deco'] }]
+
+/** Le scénario de l'import des clients, avec des opérations complètes, une opération en plus et deux interactions. */
+function scenarioOperations(modifier: (n: number, p: Record<string, unknown>) => void = () => {}): PageLue[] {
+  const titre = (t: string) => ({ type: 'title', title: [{ plain_text: t }] })
+  const statut = (nom: string) => ({ type: 'status', status: { name: nom } })
+  const date = (d: string | null) => ({ type: 'date', date: d ? { start: d } : null })
+  const nombre = (n: number | null) => ({ type: 'number', number: n })
+  const choix = (nom: string | null) => ({ type: 'select', select: nom ? { name: nom } : null })
+  const etiquettes = (...noms: string[]) => ({ type: 'multi_select', multi_select: noms.map((name) => ({ name })) })
+  const personnes = (...ids: string[]) => ({ type: 'people', people: ids.map((id) => ({ object: 'user', id })) })
+  const complements: Record<number, Record<string, unknown>> = {
+    21: { 'Adresse du projet': titre('12 rue de Vesle, Reims'), 'Ville': choix('Reims'), 'Type': choix('T2'), 'Étiquettes': etiquettes('Projet Immo'),
+      'Prix d\'achat': nombre(200000), 'Montant négocié': nombre(4000), 'Budget Travaux': nombre(30000), 'Budget Décoration': nombre(5000),
+      'Honoraires CAPSUL achat': nombre(16560), 'Date offre validée': date('2025-03-10'), 'Date signature compromis': date('2025-04-02'),
+      'Date limite obtention prêt': date('2025-05-15'), 'Date acte authentique': date('2027-01-20'), 'Personne assignées': personnes(NOTION.florian, NOTION.enzo) },
+    22: { 'Adresse du projet': titre('5 avenue de Paris, Reims'), 'Ville': choix('Autre'), 'Type': choix('Studio'), 'Étiquettes': etiquettes('Projet supp.'),
+      'Prix d\'achat': nombre(80000), 'Montant négocié': nombre(50000), 'Budget Travaux': nombre(0), 'Budget Décoration': nombre(null),
+      'Honoraires CAPSUL achat': nombre(0), 'Date offre validée': date(null), 'Date signature compromis': date('2024-06-10'),
+      'Date limite obtention prêt': date(null), 'Date acte authentique': date('2024-09-01') },
+    23: { 'Adresse du projet': titre('8 rue du Moulin, Albi'), 'Ville': choix('Albi'), 'Type': choix('Lot de deux appartements'),
+      'Étiquettes': etiquettes('Projet Marchand'), 'Prix d\'achat': nombre(null), 'Montant négocié': nombre(null), 'Budget Travaux': nombre(null),
+      'Budget Décoration': nombre(null), 'Honoraires CAPSUL achat': nombre(null), 'Date offre validée': date(null), 'Date signature compromis': date(null),
+      'Date limite obtention prêt': date(null), 'Date acte authentique': date(null) },
+  }
+  const enPlus: PageScenario[] = [
+    [24, 'suivi_projets', '2025-05-20', { 'Client': { type: 'rich_text', rich_text: [{ plain_text: 'Paul Martin' }] }, 'Adresse du projet': titre('3 rue Fictive, Troyes'),
+      'État': statut('En ccours'), 'Etape': statut('Travaux'), 'Ville': choix('Troyes'), 'Type': choix('Maison'), 'Étiquettes': etiquettes('Projet Immo'),
+      'Prix d\'achat': nombre(150000), 'Montant négocié': nombre(0), 'Budget Travaux': nombre(40000), 'Budget Décoration': nombre(8000),
+      'Honoraires CAPSUL achat': nombre(12420), 'Date offre validée': date(null), 'Date signature compromis': date(null),
+      'Date limite obtention prêt': date(null), 'Date acte authentique': date('2025-08-01'), 'Personne assignées': personnes(NOTION.enzo, NOTION.ancien) }],
+    [41, 'interactions', '2025-03-03', { 'Nom': titre('Appel du 3 mars'), 'Date': date('2025-03-03'), 'Client': { type: 'relation', relation: [{ id: PAGE(12) }] },
+      'Type': choix('Appel client'), 'Créé par': { type: 'created_by', created_by: { object: 'user', id: NOTION.lucas } } }],
+    [42, 'interactions', '2025-03-04', { 'Nom': titre('Note sans client'), 'Date': date('2025-03-04'), 'Client': { type: 'relation', relation: [] },
+      'Type': choix('Demande du client'), 'Créé par': { type: 'created_by', created_by: { object: 'user', id: NOTION.lucas } } }],
+  ]
+  const pages = scenarioImport((n, p) => { Object.assign(p, complements[n] ?? {}); modifier(n, p) }, enPlus)
+  return pages.map((p) => (p.page_id === PAGE(41) ? { ...p, contenu: 'Il cherche maintenant un T3.' } : p))
+}
+
+function testsOperationsRegles() {
+  const dates = (offre: string | null, compromis: string | null, acte: string | null) => ({ offre, compromis, acte })
+  verifier('Étape et statut d\'une opération (table Étape × État de la section 10)', [
+    etapeEtStatut('Terminé', 'Terminé', dates(null, null, null)), etapeEtStatut('Terminé', 'Compromis', dates(null, null, null))?.aVerifier,
+    etapeEtStatut('Archivé', 'Terminé', dates(null, '2025-01-01', '2025-03-01')), etapeEtStatut('Archivé', 'Travaux', dates(null, null, null))?.statut,
+    etapeEtStatut('En ccours', 'Terminé', dates(null, null, null))?.aVerifier, etapeEtStatut('En ccours', 'Standby', dates('2025-01-01', '2025-02-01', null)),
+    etapeEtStatut(null, 'Compromis', dates(null, null, null)), etapeEtStatut('En ccours', 'Inconnue', dates(null, null, null)), etapeEtStatut('Suspendu', 'Compromis', dates(null, null, null)),
+  ], [
+    { etape: 'terminee', statut: 'terminee', motif_abandon: null, aVerifier: null }, 'etat_termine_etape_autre',
+    { etape: 'acte_authentique', statut: 'abandonnee', motif_abandon: 'archive_notion', aVerifier: 'archive_et_termine' }, 'abandonnee',
+    'etape_terminee_etat_en_cours', { etape: 'compromis', statut: 'standby', motif_abandon: null, aVerifier: 'standby_etape_deduite' },
+    { etape: 'compromis', statut: 'en_cours', motif_abandon: null, aVerifier: null }, null, null,
+  ])
+  verifier('Type de bien, étiquettes et prix obtenu', [
+    typeBien('Studio'), typeBien('T2'), typeBien('Lot de deux appartements'), typeBien(''), typeBien('Péniche'),
+    natureDesEtiquettes(['Projet Immo']), natureDesEtiquettes(['Projet supp.']), natureDesEtiquettes(['Projet Marchand', 'Projet Immo']), natureDesEtiquettes(['Autre']).inconnues,
+    prixObtenu(200000, 4000), prixObtenu(200000, -4000), prixObtenu(200000, null), prixObtenu(200000, 0), prixObtenu(200000, 150000), prixObtenu(null, 5000),
+  ], [
+    'studio', 'T2', 'lot', null, undefined,
+    { nature: 'locatif', projet_supp: false, inconnues: [] }, { nature: 'locatif', projet_supp: true, inconnues: [] }, { nature: 'marchand', projet_supp: false, inconnues: [] }, ['Autre'],
+    { prix: 196000, anomalie: null }, { prix: 196000, anomalie: null }, { prix: null, anomalie: null }, { prix: 200000, anomalie: null },
+    { prix: null, anomalie: 'remise_trop_grande' }, { prix: null, anomalie: 'remise_sans_prix' },
+  ])
+  const catalogue = [{ id: 'v-reims', slug: 'reims', nom: 'Reims' }, { id: 'v-paris', slug: 'paris', nom: 'Paris' }, { id: 'v-chalons', slug: 'chalons-en-champagne', nom: 'Châlons-en-Champagne' }]
+  verifier('Ville d\'une opération : catalogue, texte hors catalogue, « Autre » cherché dans l\'adresse (la dernière mention)', [
+    villeDeLOperation('Reims', '1 rue X', catalogue), villeDeLOperation('Albi', '1 rue X', catalogue), villeDeLOperation('Autre', '12 avenue de Paris, Reims', catalogue),
+    villeDeLOperation(null, '4 rue Haute, Châlons', catalogue).ville_id, villeDeLOperation('Autre', '3 rue Nulle Part', catalogue),
+  ], [
+    { ville_id: 'v-reims', ville_autre: null, aVerifier: null }, { ville_id: null, ville_autre: 'Albi', aVerifier: null },
+    { ville_id: 'v-reims', ville_autre: null, aVerifier: 'ville_deduite_de_l_adresse' }, 'v-chalons', { ville_id: null, ville_autre: null, aVerifier: 'ville_a_completer' },
+  ])
+
+  const pages = scenarioOperations()
+  const r = rapprocher(pages)
+  const { personnes } = resoudreMembres(MEMBRES_OPERATIONS, 'banc', COMPTES_OPERATIONS)
+  const villes = [{ id: 'v-reims', slug: 'reims', nom: 'Reims' }, { id: 'v-troyes', slug: 'troyes', nom: 'Troyes' }]
+  const clients = planifierClients(r, pages, personnes, villes, { chargeDesClientsACompleter: 'operation_recente' })
+  const exploitationsDuDossier = new Map(clients.clients.map((c) => [c.dossier, c.client.exploitations_recherchees]))
+  const decisions = lireDecisions('base;page_id;decision;cible;valeur\nsuivi_projets;' + PAGE(22) + ';valeur;;75 000 €\n')
+  const plan = planifierOperations(r, pages, personnes, villes, [], { jour: '2026-12-14', exploitationsDuDossier })
+  const op = (n: number) => plan.operations.find((o) => o.page_id === PAGE(n))!
+  verifier('Plan des opérations : une par page, rattachée au dossier de son client', [plan.operations.length, op(21).dossier, op(22).dossier, op(24).dossier], [4, PAGE(1), PAGE(12), PAGE(3)])
+  const o21 = Object.fromEntries(Object.entries(op(21).operation).filter(([k]) => k !== 'import_notion' && k !== 'created_at'))
+  verifier('Plan : opération en cours, acte à venir en date prévue, prix obtenu moins la remise, déco en intervenant', [o21, op(21).intervenants, op(21).notion_ref], [{
+    adresse: '12 rue de Vesle, Reims', ville_id: 'v-reims', ville_autre: null, type_bien: 'T2', nature: 'locatif', projet_supp: false,
+    etape: 'compromis', statut: 'en_cours', motif_abandon: null, charge_id: COMPTES.florian, charge_historique: 'Florian', intervenants_historiques: [],
+    date_offre_validee: '2025-03-10', date_compromis: '2025-04-02', date_limite_pret: '2025-05-15', date_acte_prevue: '2027-01-20', date_acte: null,
+    prix_affiche: 200000, prix_achat: 196000, budget_travaux: 30000, budget_decoration: 5000, honoraires_achat_factures: 16560, notion_id: PAGE(21),
+  }, [{ user_id: COMPTE_ENZO, role: 'deco' }], `suivi_projets:${PAGE(21)}`])
+  verifier('Plan : terminée, ville déduite de l\'adresse, remise trop grande, projet supp. sur la première opération', [
+    op(22).operation.etape, op(22).operation.statut, op(22).operation.ville_id, op(22).operation.prix_achat, op(22).operation.date_acte, op(22).operation.projet_supp, op(22).operation.charge_id,
+  ], ['terminee', 'terminee', 'v-reims', null, '2024-09-01', true, COMPTES.lucas])
+  verifier('Plan : ville hors catalogue, lot, marchand, référent hors direction et la direction en suivi', [
+    op(23).operation.ville_autre, op(23).operation.type_bien, op(23).operation.nature, op(23).operation.charge_id, op(23).operation.charge_historique, op(23).intervenants,
+  ], ['Albi', 'lot', 'marchand', COMPTES.jules, 'Lucas', [{ user_id: COMPTES.lucas, role: 'suivi' }]])
+  verifier('Plan : en cours sans chargé actif, référent de la direction par défaut ; chargé historique sans la déco', [
+    op(24).operation.charge_id, op(24).operation.charge_historique, op(24).operation.intervenants_historiques, op(24).intervenants,
+  ], [COMPTES.lucas, 'Ancien collaborateur', ['Ancien collaborateur'], [{ user_id: COMPTE_ENZO, role: 'deco' }]])
+  verifier('Plan : anomalies des opérations', plan.anomalies.map((a) => `${a.gravite}:${a.code}:${a.page_id?.slice(-2) ?? ''}`).sort(), [
+    'a_verifier:compromis_sans_date:24', 'a_verifier:projet_supp_premiere_operation:22', 'a_verifier:referent_par_defaut:24', 'a_verifier:remise_trop_grande:22',
+    'a_verifier:ville_deduite_de_l_adresse:22', 'info:interaction_sans_client:42', 'info:ville_hors_catalogue:23',
+  ])
+  verifier('Plan : étape × statut et sommes attendues par année', [Object.fromEntries(Object.entries(plan.croise).sort()), plan.sommes['2025'].prix_affiche, plan.sommes['2025'].prix_achat, plan.sommes['2024']['notion:Montant négocié']],
+    [{ 'compromis/en_cours': 1, 'terminee/terminee': 2, 'travaux/en_cours': 1 }, 350000, 346000, 50000])
+  verifier('Plan : interaction reprise sur le client de l\'ancienne base, interaction sans client écartée', [
+    plan.interactions.map((i) => [i.page_id.slice(-2), i.dossier, i.contenu, i.created_at, i.donnees.type, i.donnees.cree_par]), plan.interactionsEcartees.map((i) => [i.page_id.slice(-2), i.motif]),
+  ], [[['41', PAGE(12), 'Appel du 3 mars\n\nIl cherche maintenant un T3.', '2025-03-03T12:00:00.000Z', 'Appel client', 'Lucas']], [['42', 'sans_client']]])
+  const avecDecision = planifierOperations(r, pages, personnes, villes, decisions, { jour: '2026-12-14', exploitationsDuDossier })
+  verifier('Plan : une décision « valeur » donne le prix obtenu', [avecDecision.operations.find((o) => o.page_id === PAGE(22))?.operation.prix_achat, avecDecision.anomalies.some((a) => a.code === 'remise_trop_grande')], [75000, false])
 }
 
 // ─── Enregistrement dans le banc ────────────────────────────────────────────────────────────────────────────
@@ -611,7 +730,105 @@ async function testsImportBase(url: string) {
     const retrait = await retirerImport(url, { appliquer: true })
     const reste = await sql`select nom from public.clients`
     verifier('Retrait de l\'import : seulement les clients repris, simulation d\'abord', [essai, (await compter()).corresp, retrait, reste.map((l) => l.nom)],
-      [{ clients: 5, contacts: 6, villes: 3, correspondances: 15, applique: false }, 0, { clients: 5, contacts: 6, villes: 3, correspondances: 15, applique: true }, ['Client Studio']])
+      [{ clients: 5, contacts: 6, villes: 3, operations: 0, evenements: 0, correspondances: 15, applique: false }, 0,
+        { clients: 5, contacts: 6, villes: 3, operations: 0, evenements: 0, correspondances: 15, applique: true }, ['Client Studio']])
+  } finally {
+    await sql.end({ timeout: 5 })
+  }
+}
+
+async function testsImportOperationsBase(url: string) {
+  const sql = postgres(url, { max: 1, onnotice: () => {} })
+  try {
+    await sql`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
+    await sql`delete from public.activites`
+    await sql`delete from public.operation_membres`
+    await sql`delete from public.operations`
+    await sql`delete from public.client_villes`
+    await sql`delete from public.contacts`
+    await sql`delete from public.clients`
+    const comptes: [string, string, string[]][] = [['florian', COMPTES.florian, ['charge']], ['lucas', COMPTES.lucas, ['direction', 'charge']], ['jules', COMPTES.jules, ['charge']], ['enzo', COMPTE_ENZO, ['deco']]]
+    for (const [nom, id, fonctions] of comptes) {
+      await sql`insert into auth.users (id, email, raw_user_meta_data, aud, role)
+                values (${id}, ${`${nom}.test@capsul-france.com`}, ${sql.json({ full_name: `${nom} TEST` })}, 'authenticated', 'authenticated')
+                on conflict (id) do nothing`
+      await sql`update public.users set actif = true, fonctions = ${fonctions}::text[] where id = ${id}::uuid`
+    }
+    for (const [slug, nom] of [['reims', 'Reims'], ['troyes', 'Troyes']]) {
+      await sql`insert into public.villes (nom, slug) values (${nom}, ${slug}) on conflict (slug) do nothing`
+    }
+    const reims = (await sql`select id::text from public.villes where slug = 'reims'`)[0].id as string
+    const toutes: PageLue['base'][] = ['suivi_projets', 'clients_recherche', 'clients_capsul', 'interactions', 'campagne_partenaires_2025']
+    let pages = scenarioOperations()
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-14T10:00:00Z'), ecarts: {} })
+    const importer = (appliquer: boolean, p = pages, decisions: Decision[] = []) => importerClients(url, {
+      pages: p, rapprochement: rapprocher(p, decisions), membres: MEMBRES_OPERATIONS, cible: 'banc', options: { chargeDesClientsACompleter: 'operation_recente' },
+      appliquer, decisions, avecOperations: true, jour: '2026-12-14',
+    })
+    const compter = async () => (await sql<{ operations: number; membres: number; reprises: number; autres: number; corresp: number }[]>`
+      select (select count(*) from public.operations)::int as operations, (select count(*) from public.operation_membres)::int as membres,
+             (select count(*) from public.activites where evenement = 'import_notion')::int as reprises,
+             (select count(*) from public.activites where evenement is distinct from 'import_notion')::int as autres,
+             (select count(*) from reprise.correspondances where table_cible in ('operations', 'activites'))::int as corresp`)[0]
+    const vide = await compter()
+
+    const simulation = await importer(false)
+    verifier('Import des opérations, simulation : contrôles au vert, rien n\'est écrit', [
+      simulation.applique, simulation.arrete, simulation.operations, simulation.controles.filter((c) => !c.ok), await compter(),
+    ], [false, false, { crees: 4, modifies: 0, inchanges: 0, conflits: 0 }, [], vide])
+
+    const premier = await importer(true)
+    verifier('Import des opérations : 4 opérations, 3 intervenants en plus des référents, 5 événements repris, aucun autre', [
+      premier.applique, premier.operations.crees, premier.intervenants, premier.evenements, premier.controles.filter((c) => !c.ok), await compter(),
+    ], [true, 4, { ajoutes: 3, retires: 0 }, { crees: 5, modifies: 0 }, [], { operations: 4, membres: 7, reprises: 5, autres: 0, corresp: 9 }])
+    const lignes = await sql`
+      select right(o.notion_id, 2) as n, o.etape, o.statut, o.charge_id::text, o.charge_historique, o.intervenants_historiques, o.ville_id::text,
+             o.ville_autre, o.type_bien, o.nature, o.projet_supp, o.date_acte::text, o.date_acte_prevue::text, o.prix_achat::text, o.created_at,
+             o.date_cloture, o.created_by, (select string_agg(right(m.user_id::text, 1) || m.role, ',' order by m.role) from public.operation_membres m where m.operation_id = o.id) as membres
+        from public.operations o order by o.notion_id`
+    verifier('Import des opérations : colonnes, référent et intervenants posés comme prévu (date de Notion, sans clôture ni auteur)', lignes.map((l) => [
+      l.n, l.etape, l.statut, l.charge_id, l.charge_historique, l.intervenants_historiques, l.ville_id === reims, l.ville_autre, l.type_bien, l.nature, l.projet_supp,
+      l.date_acte, l.date_acte_prevue, l.prix_achat, (l.created_at as Date).toISOString().slice(0, 10), l.date_cloture, l.created_by, l.membres,
+    ]), [
+      ['21', 'compromis', 'en_cours', COMPTES.florian, 'florian TEST', [], true, null, 'T2', 'locatif', false, null, '2027-01-20', '196000.00', '2025-04-01', null, null, '1charge,4deco'],
+      ['22', 'terminee', 'terminee', COMPTES.lucas, 'lucas TEST', [], true, null, 'studio', 'locatif', true, '2024-09-01', null, null, '2024-07-01', null, null, '2charge'],
+      ['23', 'terminee', 'terminee', COMPTES.jules, 'lucas TEST', [], false, 'Albi', 'lot', 'marchand', false, null, null, null, '2025-01-15', null, null, '3charge,2suivi'],
+      ['24', 'travaux', 'en_cours', COMPTES.lucas, 'Ancien collaborateur', ['Ancien collaborateur'], false, null, 'maison', 'locatif', false, '2025-08-01', null, '150000.00', '2025-05-20', null, null, '2charge,4deco'],
+    ])
+    const interaction = (await sql`select c.notion_id, a.contenu, a.created_at, a.donnees->>'type' as type, a.auteur_id from public.activites a join public.clients c on c.id = a.client_id where a.operation_id is null`)[0]
+    verifier('Import des opérations : l\'interaction client devient un événement daté sur son client, avec son texte', [
+      interaction.notion_id, interaction.contenu, (interaction.created_at as Date).toISOString(), interaction.type, interaction.auteur_id,
+    ], [PAGE(12), 'Appel du 3 mars\n\nIl cherche maintenant un T3.', '2025-03-03T12:00:00.000Z', 'Appel client', null])
+
+    const second = await importer(true)
+    verifier('Import des opérations rejoué : aucun changement', [second.operations, second.intervenants, second.evenements, second.correspondances, await compter()],
+      [{ crees: 0, modifies: 0, inchanges: 4, conflits: 0 }, { ajoutes: 0, retires: 0 }, { crees: 0, modifies: 0 }, 0, { operations: 4, membres: 7, reprises: 5, autres: 0, corresp: 9 }])
+
+    // Studio : l'opération 21 change d'étape (événement « etape » écrit par la base) ; Notion : un prix décidé pour la 22
+    await sql`update public.operations set etape = 'travaux' where notion_id = ${PAGE(21)}`
+    const decisions: Decision[] = [{ base: 'suivi_projets', page_id: PAGE(22), decision: 'valeur', cible: null, valeur: '75000' }]
+    const troisieme = await importer(true, pages, decisions)
+    const apres = await sql`select right(notion_id, 2) as n, etape, prix_achat::text from public.operations where notion_id = any(${[PAGE(21), PAGE(22)]}) order by notion_id`
+    verifier('Import des opérations : modification faite dans Studio laissée telle quelle, prix décidé repris', [
+      troisieme.operations, troisieme.controles.filter((c) => !c.ok), apres.map((l) => [l.n, l.etape, l.prix_achat]),
+    ], [{ crees: 0, modifies: 1, inchanges: 2, conflits: 1 }, [], [['21', 'travaux', '196000.00'], ['22', 'terminee', '75000.00']]])
+
+    // Notion : la 24 n'a plus que Florian ; Enzo et l'ancien collaborateur sortent
+    pages = scenarioOperations((n, p) => { if (n === 24) p['Personne assignées'] = { type: 'people', people: [{ object: 'user', id: NOTION.florian }] } })
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-15T10:00:00Z'), ecarts: {} })
+    const quatrieme = await importer(true, pages, decisions)
+    const op24 = (await sql`select o.charge_id::text, o.charge_historique, o.intervenants_historiques, (select string_agg(right(m.user_id::text, 1) || m.role, ',' order by m.role) from public.operation_membres m where m.operation_id = o.id) as membres from public.operations o where o.notion_id = ${PAGE(24)}`)[0]
+    // L'ancien référent (Lucas) passe « suivi » par le trigger, puis sort avec Enzo : deux intervenants retirés
+    verifier('Import des opérations : changement de référent et d\'intervenants repris depuis Notion', [quatrieme.operations.modifies, quatrieme.intervenants, op24],
+      [1, { ajoutes: 0, retires: 2 }, { charge_id: COMPTES.florian, charge_historique: 'florian TEST', intervenants_historiques: [], membres: '1charge' }])
+
+    let refus = ''
+    try { await retirerImport(url, { appliquer: true }) } catch (e) { refus = (e as { code?: string }).code ?? 'erreur' }
+    verifier('Retrait refusé tant qu\'un événement écrit dans Studio vise une opération reprise (rien n\'est retiré)', [refus, (await compter()).operations], ['23503', 4])
+    await sql`delete from public.activites where evenement is distinct from 'import_notion'`
+    const retrait = await retirerImport(url, { appliquer: true })
+    verifier('Retrait de l\'import : opérations, intervenants et événements repris compris', [retrait.operations, retrait.evenements, retrait.clients, await compter()],
+      [4, 5, 5, { operations: 0, membres: 0, reprises: 0, autres: 0, corresp: 0 }])
   } finally {
     await sql.end({ timeout: 5 })
   }
@@ -624,10 +841,12 @@ async function principal() {
   testsRegles()
   testsRapprochement()
   testsImport()
+  testsOperationsRegles()
   const url = process.env.REPRISE_PG_TEST
   if (url) {
     await testsBase(url)
     await testsImportBase(url)
+    await testsImportOperationsBase(url)
   }
   else console.log('REPRISE_PG_TEST absente : enregistrement en base non essayé (voir l\'en-tête).')
   if (echecs > 0) {

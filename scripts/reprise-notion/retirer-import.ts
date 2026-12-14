@@ -1,6 +1,8 @@
-// Retire l'import des clients d'une base de recette (spécification v2, section 10, reprises à blanc) : les clients
-// reliés à une page Notion par reprise.correspondances, leurs personnes et villes recherchées, ces correspondances
-// et les anomalies de l'import. Les clients créés dans Studio (sans correspondance) ne sont jamais touchés.
+// Retire l'import d'une base de recette (spécification v2, section 10, reprises à blanc) : les clients et opérations
+// reliés à une page Notion par reprise.correspondances, avec leurs personnes, villes recherchées, intervenants et
+// événements « Repris de Notion », ces correspondances et les anomalies de l'import. Ce qui a été créé dans Studio
+// (sans correspondance) n'est jamais touché ; un commentaire ou une tâche posés sur un client repris empêchent le
+// retrait, sans rien changer.
 //
 //   npx tsx scripts/reprise-notion/retirer-import.ts --cible recette               simulation : compte seulement
 //   npx tsx scripts/reprise-notion/retirer-import.ts --cible recette --appliquer   retire pour de vrai
@@ -25,7 +27,7 @@ async function principal() {
     process.exit(2)
   }
   const r = await retirerImport(url, { appliquer })
-  console.log(`${r.applique ? 'Retiré' : 'Simulation, rien n\'est retiré'} : ${r.clients} clients, ${r.contacts} personnes, ${r.villes} villes recherchées, ${r.correspondances} correspondances.`)
+  console.log(`${r.applique ? 'Retiré' : 'Simulation, rien n\'est retiré'} : ${r.clients} clients, ${r.contacts} personnes, ${r.villes} villes recherchées, ${r.operations} opérations, ${r.evenements} événements repris, ${r.correspondances} correspondances.`)
 }
 
 principal().catch((e) => {

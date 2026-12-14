@@ -101,7 +101,7 @@ const nomOuVide = (id: unknown, ctx: ContexteFil, vide = 'personne'): string =>
  * et l'heure s'affichent à part (auteur vide : automatisme ou reprise).
  */
 export function texteEvenement(
-  ev: { evenement: string | null; auteurId: string | null; donnees: Record<string, unknown> },
+  ev: { evenement: string | null; auteurId: string | null; donnees: Record<string, unknown>; contenu?: string | null },
   ctx: ContexteFil,
 ): TexteFil {
   const d = ev.donnees ?? {}
@@ -172,7 +172,13 @@ export function texteEvenement(
     case 'document_ajoute': return { titre: 'Document ajouté', details: [] }
     case 'document_supprime': return { titre: 'Document supprimé', details: [] }
     case 'email_envoye': return { titre: 'Mail envoyé', details: [] }
-    case 'import_notion': return { titre: 'Repris de Notion', details: [] }
+    case 'import_notion': {
+      // Interaction client reprise : son type, son texte et qui l'a saisie dans Notion. Une opération reprise n'a
+      // pas de détail : ses informations sont dans l'opération elle-même.
+      const details = (ev.contenu ?? '').split(/\n+/).map((ligne) => ligne.trim()).filter(Boolean)
+      if (typeof d.cree_par === 'string') details.push(`Saisi dans Notion par ${d.cree_par}`)
+      return { titre: typeof d.type === 'string' ? `Repris de Notion : ${d.type}` : 'Repris de Notion', details }
+    }
   }
   return { titre: 'Événement', details: [] }
 }

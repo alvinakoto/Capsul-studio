@@ -285,7 +285,7 @@ export function villeDuCatalogue(nom: string, catalogue: VilleCatalogue[]): Vill
   return variante ? catalogue.find((v) => v.slug === variante.slug) ?? null : null
 }
 
-export interface CompteStudio { id: string; email: string; actif: boolean; fonctions: string[] }
+export interface CompteStudio { id: string; email: string; actif: boolean; fonctions: string[]; nom?: string | null }
 
 /**
  * Premier chargé actif d'une colonne de personnes Notion, dans l'ordre de la colonne (les personnes sans compte
@@ -296,4 +296,115 @@ export function premierChargeActif(comptes: (CompteStudio | null)[], { direction
   const charges = comptes.filter((c): c is CompteStudio => !!c && c.actif && c.fonctions.includes('charge'))
   if (!directionEnDernier) return charges[0] ?? null
   return charges.find((c) => !c.fonctions.includes('direction')) ?? charges[0] ?? null
+}
+
+// ─── Import des opérations (section 10, « Suivi Projets Client ») ───────────────────────────────────────────────
+
+export type EtapeOperation = 'sous_offre' | 'offre_validee' | 'compromis' | 'acte_authentique' | 'travaux' | 'decoration' | 'terminee'
+
+const ETAPES: Record<string, EtapeOperation> = {
+  'sous offre': 'sous_offre', 'offre validee': 'offre_validee', 'compromis': 'compromis', 'acte authentique': 'acte_authentique',
+  'travaux': 'travaux', 'decoration': 'decoration', 'termine': 'terminee',
+}
+const simplifier = (t: string | null | undefined) => sansAccents(t ?? '').replace(/\s+/g, ' ').trim()
+
+export interface EtapeEtStatut {
+  etape: EtapeOperation
+  statut: StatutOperation
+  motif_abandon: 'archive_notion' | null
+  /** Cas « à vérifier » de la table, sinon null. */
+  aVerifier: 'etat_termine_etape_autre' | 'archive_et_termine' | 'etape_terminee_etat_en_cours' | 'standby_etape_deduite' | null
+}
+
+/**
+ * Étape et statut d'une opération Notion, par la table Étape × État de la section 10, appliquée dans l'ordre.
+ * Standby prend l'étape de la dernière date remplie (acte, sinon compromis, sinon offre validée, sinon sous offre).
+ * Archivé avec l'étape Terminé (contradictoire) prend aussi l'étape des dates : la base refuse une étape terminée
+ * pour une opération abandonnée (operations_terminee_check). null : étape ou état inconnus de la table.
+ */
+export function etapeEtStatut(etat: string | null | undefined, etape: string | null | undefined,
+  dates: { offre: string | null; compromis: string | null; acte: string | null }): EtapeEtStatut | null {
+  const e = simplifier(etat)
+  const t = simplifier(etape)
+  const parLesDates: EtapeOperation = dates.acte ? 'acte_authentique' : dates.compromis ? 'compromis' : dates.offre ? 'offre_validee' : 'sous_offre'
+  const correspondante = t === 'standby' ? parLesDates : ETAPES[t]
+  if (!correspondante) return null
+  if (e === 'termine') {
+    return { etape: 'terminee', statut: 'terminee', motif_abandon: null, aVerifier: correspondante === 'terminee' ? null : 'etat_termine_etape_autre' }
+  }
+  if (e === 'archive') {
+    return correspondante === 'terminee'
+      ? { etape: parLesDates, statut: 'abandonnee', motif_abandon: 'archive_notion', aVerifier: 'archive_et_termine' }
+      : { etape: correspondante, statut: 'abandonnee', motif_abandon: 'archive_notion', aVerifier: null }
+  }
+  if (e !== '' && e !== 'en cours' && e !== 'en ccours') return null
+  if (correspondante === 'terminee') return { etape: 'terminee', statut: 'terminee', motif_abandon: null, aVerifier: 'etape_terminee_etat_en_cours' }
+  if (t === 'standby') return { etape: parLesDates, statut: 'standby', motif_abandon: null, aVerifier: 'standby_etape_deduite' }
+  return { etape: correspondante, statut: 'en_cours', motif_abandon: null, aVerifier: null }
+}
+
+/** Rang d'une étape dans le déroulé, pour comparer une étape à une date. */
+export const ORDRE_ETAPES: EtapeOperation[] = ['sous_offre', 'offre_validee', 'compromis', 'acte_authentique', 'travaux', 'decoration', 'terminee']
+
+const TYPES_BIEN: Record<string, string> = {
+  'studio': 'studio', 't1': 'T1', 't2': 'T2', 't3': 'T3', 't4': 'T4', 't5': 'T5', 't6': 'T6+', 't6+': 'T6+',
+  'maison': 'maison', 'immeuble': 'immeuble', 'local': 'local', 'lot de deux appartements': 'lot',
+}
+
+/** Type de Notion → operations.type_bien ; vide : null ; option inconnue : undefined. */
+export function typeBien(option: string | null | undefined): string | null | undefined {
+  if (!option?.trim()) return null
+  return TYPES_BIEN[simplifier(option)]
+}
+
+/**
+ * Étiquettes de Notion → nature et projet supplémentaire : Projet Marchand donne marchand, sinon locatif (« Projet
+ * Immo » est le clé en main type Capsul, décision d'Alvin du 9 décembre 2026) ; Projet supp. donne projet_supp.
+ */
+export function natureDesEtiquettes(options: string[]): { nature: 'locatif' | 'marchand'; projet_supp: boolean; inconnues: string[] } {
+  let nature: 'locatif' | 'marchand' = 'locatif'
+  let projetSupp = false
+  const inconnues: string[] = []
+  for (const o of options) {
+    const t = simplifier(o).replace(/\.$/, '')
+    if (t === 'projet marchand') nature = 'marchand'
+    else if (t === 'projet supp') projetSupp = true
+    else if (t !== 'projet immo') inconnues.push(o)
+  }
+  return { nature, projet_supp: projetSupp, inconnues }
+}
+
+/**
+ * Prix obtenu (prix de l'acte) : prix d'achat moins la remise négociée, « −4 000 » et « 4 000 » donnant la même remise
+ * (réponse de Lucas, 3 décembre 2026). Sans remise renseignée, le prix obtenu reste inconnu : rien n'est inventé. Une
+ * remise d'au moins la moitié du prix ressemble à un prix saisi par erreur : prix obtenu vide, à vérifier.
+ */
+export function prixObtenu(prixAffiche: number | null, remise: number | null): { prix: number | null; anomalie: 'remise_trop_grande' | 'remise_sans_prix' | null } {
+  if (remise === null) return { prix: null, anomalie: null }
+  if (prixAffiche === null) return { prix: null, anomalie: remise === 0 ? null : 'remise_sans_prix' }
+  const r = Math.abs(remise)
+  if (r === 0) return { prix: prixAffiche, anomalie: null }
+  if (r >= prixAffiche / 2) return { prix: null, anomalie: 'remise_trop_grande' }
+  return { prix: Math.round((prixAffiche - r) * 100) / 100, anomalie: null }
+}
+
+/**
+ * Ville d'une opération : celle du catalogue (nom, slug ou variantes), sinon gardée en texte (Albi). « Autre » ou vide :
+ * cherchée dans l'adresse, sinon à compléter.
+ */
+export function villeDeLOperation(option: string | null | undefined, adresse: string, catalogue: VilleCatalogue[]):
+  { ville_id: string | null; ville_autre: string | null; aVerifier: 'ville_deduite_de_l_adresse' | 'ville_a_completer' | null } {
+  const o = (option ?? '').trim()
+  if (o && simplifier(o) !== 'autre') {
+    const v = villeDuCatalogue(o, catalogue)
+    return v ? { ville_id: v.id, ville_autre: null, aVerifier: null } : { ville_id: null, ville_autre: o.slice(0, 80), aVerifier: null }
+  }
+  // La ville s'écrit en fin d'adresse (« 12 avenue de Paris, Reims ») : la dernière mention l'emporte
+  const dansLAdresse = `-${enSlug(adresse)}-`
+  const position = (v: VilleCatalogue) => Math.max(dansLAdresse.lastIndexOf(`-${v.slug}-`), dansLAdresse.lastIndexOf(`-${enSlug(v.nom)}-`))
+  const trouvee = catalogue.filter((v) => position(v) >= 0).sort((a, b) => position(b) - position(a))[0]
+  const variante = trouvee ? null : trouverDiagnostic(adresse)
+  const parVariante = variante ? catalogue.find((v) => v.slug === variante.slug) : undefined
+  const ville = trouvee ?? parVariante
+  return ville ? { ville_id: ville.id, ville_autre: null, aVerifier: 'ville_deduite_de_l_adresse' } : { ville_id: null, ville_autre: null, aVerifier: 'ville_a_completer' }
 }
