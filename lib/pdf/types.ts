@@ -53,6 +53,10 @@ export interface FicheData {
     ville_infos: VilleInfos | null
     city: string
     surface_m2: number | null
+    /** Type de la surface principale (lib/data/surfaces.ts) ; absent des fiches d'avant décembre 2026 */
+    surface_type?: string | null
+    /** Surfaces en plus, lues par lireSurfaces() */
+    surfaces?: unknown
     type_bien: string | null
     dpe_actuel: string | null
     dpe_apres_travaux: string | null

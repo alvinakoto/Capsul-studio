@@ -10,6 +10,7 @@ import type { WizardState } from '@/components/wizard/WizardShell'
 import { villeInfosToForm, type VilleInfos } from '@/lib/data/villes'
 import { trouverVille } from '@/lib/supabase/villes'
 import { lireImmeuble } from '@/lib/data/immeuble'
+import { lireSurfaces, lireTypeSurfacePrincipale, surfacesVersSaisie } from '@/lib/data/surfaces'
 
 function projectToWizardState(p: any, infosCatalogue: VilleInfos | null): Partial<WizardState> {
   return {
@@ -23,6 +24,9 @@ function projectToWizardState(p: any, infosCatalogue: VilleInfos | null): Partia
     // Projets antérieurs à la page « La ville » : on repart du catalogue
     ville_infos:        villeInfosToForm(p.ville_infos ?? infosCatalogue),
     surface_m2:         p.surface_m2 ?? '',
+    // Fiches d'avant les surfaces multiples : type vide (« Surface »), aucune surface en plus
+    surface_type:       lireTypeSurfacePrincipale(p.surface_type) ?? '',
+    surfaces:           surfacesVersSaisie(lireSurfaces(p.surfaces, lireTypeSurfacePrincipale(p.surface_type))),
     dpe_actuel:         p.dpe_actuel ?? '',
     dpe_apres_travaux:  p.dpe_apres_travaux ?? '',
     type_bien:          p.type_bien ?? '',
