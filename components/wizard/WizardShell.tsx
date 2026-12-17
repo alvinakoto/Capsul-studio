@@ -1,6 +1,6 @@
 'use client'
 
-import { useReducer, useState, useEffect, useRef, type ReactElement } from 'react'
+import { useMemo, useReducer, useState, useEffect, useRef, type ReactElement } from 'react'
 import { useRouter } from 'next/navigation'
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { createBrowserClient } from '@supabase/ssr'
@@ -18,21 +18,28 @@ import { createProject, updateProject } from '@/lib/supabase/projects'
 import { uploadPhoto, getProjectPhotos, deletePhoto, type ExistingPhoto } from '@/lib/supabase/storage'
 import { villeInfosToForm, type Ville, type VilleInfosForm } from '@/lib/data/villes'
 import type { ImmeubleSaisie } from '@/lib/data/immeuble'
+import type { SurfaceSaisie, TypeSurfacePrincipale } from '@/lib/data/surfaces'
+import type { TypeBienFiche } from '@/lib/data/typesBien'
 import { listerVilles } from '@/lib/supabase/villes'
+import { effacerBrouillon, lireBrouillon, useBrouillon } from '@/lib/hooks/brouillon'
+import { BandeauBrouillon } from '@/components/ui/bandeau-brouillon'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface WizardState {
   // Bloc A
   nom_projet: string                   // vide → le nom du projet suit l'adresse du bien
+  client_id: string                    // client auquel la fiche est rattachée ('' = aucun ; v2, suivi allumé)
   adresse: string
   ville: string                        // nom de la ville (affichage, nom du projet)
   ville_id: string                     // ville du catalogue `villes` ('' = aucune)
   ville_infos: VilleInfosForm          // page « La ville » de la fiche, pré-rempli depuis le catalogue
-  surface_m2: number | ''
+  surface_m2: number | ''               // surface principale (cartes, couverture, suggestions)
+  surface_type: TypeSurfacePrincipale | ''  // type de la surface principale ('' = non précisé, fiches d'avant)
+  surfaces: SurfaceSaisie[]             // surfaces en plus, page « Le bien » (lib/data/surfaces.ts)
   dpe_actuel: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | ''
   dpe_apres_travaux: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | ''
-  type_bien: 'studio' | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6+' | 'maison' | 'immeuble' | ''
+  type_bien: TypeBienFiche | ''           // lib/data/typesBien.ts
   immeuble: ImmeubleSaisie | null      // lots d'un immeuble ; null = bien simple (ou immeuble saisi avant les lots)
   description_bien: string
 
@@ -82,14 +89,18 @@ export interface WizardState {
 export type WizardAction =
   | { type: 'SET_FIELD'; field: keyof WizardState; value: WizardState[keyof WizardState] }
   | { type: 'RESET' }
+  | { type: 'REMPLACER'; state: WizardState }
 
 const initialState: WizardState = {
   nom_projet: '',
+  client_id: '',
   adresse: '',
   ville: '',
   ville_id: '',
   ville_infos: villeInfosToForm(),
   surface_m2: '',
+  surface_type: 'habitable',
+  surfaces: [],
   dpe_actuel: '',
   dpe_apres_travaux: '',
   type_bien: '',
@@ -142,6 +153,8 @@ function wizardReducer(state: WizardState, action: WizardAction): WizardState {
       return { ...state, [action.field]: action.value }
     case 'RESET':
       return initialState
+    case 'REMPLACER':
+      return action.state
     default:
       return state
   }
@@ -160,18 +173,31 @@ const BLOCS = [
 
 // ─── Composant ────────────────────────────────────────────────────────────────
 
+/** Brouillon du wizard (lib/hooks/brouillon.ts) : la saisie, l'étape et le scénario choisi. */
+interface ValeursWizard { state: WizardState; bloc: string; scenario: TypeScenario | null; explicite?: boolean }
+
 export default function WizardShell({
   projectId,
   initialData,
   editProjectId,
+  baseBrouillon = null,
 }: {
   projectId?: string
   initialData?: Partial<WizardState>
   editProjectId?: string
+  /** Modification : updated_at de la fiche ouverte ; un brouillon d'une version plus ancienne est écarté. */
+  baseBrouillon?: string | null
 }): ReactElement {
+  // État de départ : la fiche enregistrée (modification) ou un formulaire vide, éventuellement lié à un client
+  const [depart] = useState<WizardState>(() => (initialData ? { ...initialState, ...initialData } : initialState))
+  const cleBrouillon = editProjectId
+    ? `projet.${editProjectId}`
+    : `projet.nouveau${initialData?.client_id ? `.client.${initialData.client_id}` : ''}`
+  // Saisie reprise d'un rechargement ou d'une visite précédente (photos à remettre)
+  const [brouillon, setBrouillon] = useState(() => lireBrouillon<ValeursWizard>(cleBrouillon, editProjectId ? baseBrouillon : null))
   const [state, dispatch] = useReducer(
     wizardReducer,
-    initialData ? { ...initialState, ...initialData } : initialState
+    brouillon?.valeurs.state ? { ...depart, ...brouillon.valeurs.state } : depart
   )
 
   // Photos staged (nouvelles)
@@ -198,7 +224,14 @@ export default function WizardShell({
   }, [editProjectId])
 
   const handleDeleteExisting = async (photo: ExistingPhoto) => {
-    await deletePhoto(photo.id, photo.storagePath)
+    try {
+      await deletePhoto(photo.id, photo.storagePath)
+    } catch (err) {
+      // Photo laissée à l'écran : sa ligne existe encore, un nouvel essai reste possible
+      console.error('Erreur lors de la suppression de la photo :', err)
+      alert(`Erreur : ${err instanceof Error ? err.message : 'la photo n’a pas pu être supprimée.'}`)
+      return
+    }
     if (photo.type === 'cover') setExistingCover(null)
     else if (photo.type === 'main') setExistingMain(null)
     else if (photo.type === 'localisation') setExistingLocalisation(null)
@@ -217,7 +250,8 @@ export default function WizardShell({
   )
   const villeTouristique = villes?.find((v) => v.id === state.ville_id)?.zoneTouristique ?? false
 
-  const [activeBloc, setActiveBloc] = useState('A')
+  const [activeBloc, setActiveBloc] = useState(() =>
+    BLOCS.some((b) => b.id === brouillon?.valeurs.bloc) ? brouillon!.valeurs.bloc : 'A')
   const refEtapes = useRef<HTMLElement>(null)
   const refOnglets = useRef<HTMLOListElement>(null)
 
@@ -241,8 +275,39 @@ export default function WizardShell({
     })
   }, [activeBloc])
   const [saving, setSaving] = useState(false)
-  const [wizardScenario, setWizardScenario] = useState<TypeScenario | null>(null)
+  const [wizardScenario, setWizardScenario] = useState<TypeScenario | null>(() => brouillon?.valeurs.scenario ?? null)
+  const [scenarioExplicite, setScenarioExplicite] = useState(() => brouillon?.valeurs.explicite === true)
+  const choisirScenario = (type: TypeScenario, explicite: boolean) => { setWizardScenario(type); setScenarioExplicite(explicite) }
   const router = useRouter()
+
+  // ─── Brouillon ─────────────────────────────────────────────────────────────
+  const photosAjoutees = (coverPhoto ? 1 : 0) + (mainPhoto ? 1 : 0) + (localisationPhoto ? 1 : 0) + secondaryPhotos.length
+  const modifie = JSON.stringify(state) !== JSON.stringify(depart)
+  const valeursBrouillon = useMemo<ValeursWizard>(() => ({ state, bloc: activeBloc, scenario: wizardScenario, explicite: scenarioExplicite }), [state, activeBloc, wizardScenario, scenarioExplicite])
+  const { garde, effacer } = useBrouillon(cleBrouillon, valeursBrouillon, {
+    modifie,
+    base: editProjectId ? baseBrouillon : null,
+    photos: photosAjoutees,
+    reprise: brouillon,
+  })
+  const repartir = () => {
+    effacerBrouillon(cleBrouillon)
+    dispatch({ type: 'REMPLACER', state: depart })
+    setActiveBloc('A')
+    setWizardScenario(null)
+    setScenarioExplicite(false)
+    // Photos ajoutées depuis l'ouverture : retirées aussi
+    for (const p of [coverPhoto, mainPhoto, localisationPhoto, ...secondaryPhotos]) if (p) URL.revokeObjectURL(p.preview)
+    setCoverPhoto(null); setMainPhoto(null); setLocalisationPhoto(null); setSecondaryPhotos([])
+    setBrouillon(null)
+  }
+  // Avant de quitter la page : les photos ajoutées ne sont pas gardées, ni la saisie si le navigateur refuse
+  useEffect(() => {
+    if (saving || !(photosAjoutees > 0 || (modifie && !garde))) return
+    const avertir = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener('beforeunload', avertir)
+    return () => window.removeEventListener('beforeunload', avertir)
+  }, [saving, photosAjoutees, modifie, garde])
 
   const setField = <K extends keyof WizardState>(field: K, value: WizardState[K]) => {
     dispatch({ type: 'SET_FIELD', field, value })
@@ -331,7 +396,7 @@ export default function WizardShell({
 
       if (editProjectId) {
         // ── Mode édition : UPDATE + upload des nouvelles photos ─────────
-        await updateProject(editProjectId, state, user.id)
+        await updateProject(editProjectId, state)
         const uploads: Promise<void>[] = []
         if (coverPhoto)
           uploads.push(uploadPhoto(editProjectId, coverPhoto.file, 0, 'cover', coverPhoto.legende))
@@ -343,6 +408,7 @@ export default function WizardShell({
           uploads.push(uploadPhoto(editProjectId, p.file, existingSecondary.length + i, 'secondary', p.legende))
         )
         await Promise.all(uploads)
+        effacer()
         router.push(`/projets/${editProjectId}`)
         return
       }
@@ -370,6 +436,7 @@ export default function WizardShell({
         uploads.push(uploadPhoto(newProjectId, p.file, i, 'secondary', p.legende))
       })
       await Promise.all(uploads)
+      effacer()
 
       router.push(`/projets/${newProjectId}`)
 
@@ -404,6 +471,11 @@ export default function WizardShell({
     <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px] gap-6 items-start pb-20 xl:pb-0">
       {/* Zone principale */}
       <div className="min-w-0">
+        {brouillon && (
+          <div className="mb-5">
+            <BandeauBrouillon enregistreLe={brouillon.enregistreLe} photos={brouillon.photos} modification={!!editProjectId} onRepartir={repartir} />
+          </div>
+        )}
         {/* Étapes, en onglets libellés à toutes les tailles. Sous 768 px, ils défilent
             à l'horizontale (l'onglet coupé au bord montre qu'il y en a d'autres) : la barre
             de progression qui les remplaçait ne laissait pas deviner qu'on pouvait la toucher. */}
@@ -468,7 +540,9 @@ export default function WizardShell({
               state={state}
               setField={setField}
               villeTouristique={villeTouristique}
-              onScenarioChange={setWizardScenario}
+              scenario={wizardScenario}
+              scenarioExplicite={scenarioExplicite}
+              onScenarioChange={choisirScenario}
             />
           </TabsContent>
         </Tabs>

@@ -47,6 +47,14 @@ export function nombre(n: number | null | undefined): string {
 }
 
 /**
+ * Formate une surface, au dixième au plus. Ex: 72 → "72 m²", 72.5 → "72,5 m²", 1200 → "1 200 m²"
+ */
+export function m2(n: number | null | undefined): string {
+  if (n === null || n === undefined) return '—'
+  return stripNbsp(`${n.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m²`)
+}
+
+/**
  * Numéro de page sur deux chiffres pour l'en-tête. Ex: 3 → "03"
  */
 export function pageNum(n: number): string {

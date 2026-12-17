@@ -7,9 +7,11 @@
 // chaque lot a sa typologie, son DPE et son exploitation.
 
 import type { ChargesPropresLot, TypeScenario } from '@/lib/calculs/types'
+import { TYPOLOGIES, type Typologie } from '@/lib/data/typesBien'
 
-export const TYPES_LOT = ['studio', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6+'] as const
-export type TypeLot = (typeof TYPES_LOT)[number]
+// Typologies d'un lot : celles des fiches, sans maison ni immeuble (source unique : lib/data/typesBien.ts)
+export const TYPES_LOT = TYPOLOGIES
+export type TypeLot = Typologie
 
 export const CLASSES_DPE = ['A', 'B', 'C', 'D', 'E', 'F', 'G'] as const
 export type ClasseDpe = (typeof CLASSES_DPE)[number]

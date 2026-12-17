@@ -1,7 +1,17 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { ROUTES_SUIVI, suiviActif } from '@/lib/drapeauSuivi'
 
 export async function proxy(request: NextRequest) {
+  // Drapeau SUIVI_ACTIF éteint : les routes du suivi n'existent pas (spécification v2, section 9).
+  // Fermées ici, côté serveur, avant toute vérification de session : aucun appel réseau pour ces chemins.
+  if (!suiviActif() && ROUTES_SUIVI.test(request.nextUrl.pathname)) {
+    return new NextResponse('Page introuvable', {
+      status: 404,
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    })
+  }
+
   let supabaseResponse = NextResponse.next({
     request,
   })
@@ -47,5 +57,8 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    // Routes du suivi (ROUTES_SUIVI), y compris un chemin terminé par une extension d'image,
+    // que la règle précédente laisse passer sans le proxy
+    '/(aujourdhui|operations|clients|notifications|parametres)/:path*',
   ],
 }

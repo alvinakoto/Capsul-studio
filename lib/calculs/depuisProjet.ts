@@ -160,3 +160,39 @@ export function calculerProjetImmeuble(project: any):
   )
   return { immeuble: d.immeuble, fluidesGlobaux: d.fluidesGlobaux, resultats, manquants: [] }
 }
+
+/**
+ * Opération préremplie depuis une fiche (spécification v2, section 9, écran 7),
+ * une seule fois, à la création : adresse, ville, type, prix affiché, budgets et
+ * exploitation (scénarios meublé et colocation → LLD, courte durée → LCD ; pour
+ * un immeuble, les exploitations de ses lots). Le prix d'achat de l'opération,
+ * celui de l'acte, reste à saisir.
+ */
+export function operationDepuisFiche(project: Record<string, unknown>): {
+  adresse: string
+  villeId: string | null
+  villeAutre: string | null
+  typeBien: string | null
+  prixAffiche: number | null
+  budgetTravaux: number | null
+  budgetDecoration: number | null
+  exploitations: ('lld' | 'lcd')[]
+} {
+  const nombre = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number(v))
+  const scenarios = new Set<string>()
+  const immeuble = project.type_bien === 'immeuble' ? lireImmeuble(project.immeuble) : null
+  if (immeuble) immeuble.lots.forEach((l) => { if (l.exploitation) scenarios.add(l.exploitation.type) })
+  else if (typeof project.scenario_type === 'string') scenarios.add(project.scenario_type)
+  const exploitations = (['lld', 'lcd'] as const).filter((e) =>
+    [...scenarios].some((s) => (s === 'courte_duree' ? 'lcd' : 'lld') === e))
+  return {
+    adresse: String(project.adresse ?? project.address ?? '').trim(),
+    villeId: typeof project.ville_id === 'string' ? project.ville_id : null,
+    villeAutre: project.ville_id ? null : (String(project.ville ?? project.city ?? '').trim() || null),
+    typeBien: typeof project.type_bien === 'string' ? project.type_bien : null,
+    prixAffiche: nombre(project.prix_affiche) ?? nombre(project.prix_achat),
+    budgetTravaux: nombre(project.travaux),
+    budgetDecoration: nombre(project.mobilier),
+    exploitations: [...exploitations],
+  }
+}

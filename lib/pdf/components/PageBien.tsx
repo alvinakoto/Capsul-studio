@@ -3,7 +3,8 @@ import { Page, View, Text, Image, StyleSheet } from '@react-pdf/renderer'
 import { colors, sizes, common, DPE_BG } from '../common/styles'
 import { FicheData } from '../types'
 import { compositionLots } from '@/lib/data/immeuble'
-import { euros, pageNum } from '../helpers'
+import { euros, m2, pageNum } from '../helpers'
+import { libelleSurface, libelleSurfacePrincipale, lireSurfaces, lireTypeSurfacePrincipale } from '@/lib/data/surfaces'
 import { LIBELLE_DPE_VISE } from '../common/mentions'
 
 const s = StyleSheet.create({
@@ -88,6 +89,10 @@ const s = StyleSheet.create({
     marginTop: 2,
     marginBottom: 6,
     lineHeight: 1.3,
+    // Au-delà, la colonne déborde sur une page blanche (6 fiches sur 48 avec une carte en décembre 2026
+    // avaient une adresse sur 2 lignes) : la place de 2 lignes est comptée, jamais plus
+    maxLines: 2,
+    textOverflow: 'ellipsis',
   },
   locaPhoto: {
     width: '100%',
@@ -101,19 +106,49 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: 8,
-    paddingBottom: 8,
+    // Espacement vertical : densite(), selon le nombre de surfaces en plus
     borderBottomWidth: 0.5,
     borderBottomColor: colors.rule,
     borderBottomStyle: 'solid',
   },
   specKey: {
+    flexShrink: 0,
+    marginRight: 8,
     fontSize: 7,
     fontWeight: 400,
     color: colors.muted,
   },
+  // Une valeur trop longue (composition d'un immeuble de 8 lots, nom de ville) passe à la ligne au lieu de
+  // chevaucher son libellé et de sortir de la colonne
   specVal: {
+    flex: 1,
+    textAlign: 'right',
     fontSize: 7.5,
+    fontWeight: 700,
+    color: colors.navy,
+  },
+  // Surfaces en plus, sous la surface principale et avec elle jusqu'au filet
+  specSous: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingLeft: 8,
+    paddingTop: 2,
+    paddingBottom: 2,
+  },
+  specSousKey: {
+    flex: 1,
+    marginRight: 6,
+    fontSize: 6.5,
+    fontWeight: 400,
+    color: colors.muted,
+    // Nom libre de 24 caractères au plus (lib/data/surfaces.ts), qui tient sur une ligne : filet de sécurité
+    maxLines: 1,
+    textOverflow: 'ellipsis',
+  },
+  specSousVal: {
+    flexShrink: 0,
+    fontSize: 7,
     fontWeight: 700,
     color: colors.navy,
   },
@@ -132,22 +167,43 @@ interface Props {
   pageNumber: number
 }
 
+/**
+ * Espacement des caractéristiques et hauteur de la carte selon le nombre de surfaces en plus (décembre 2026).
+ * La colonne droite est la plus chargée de la page : avec la carte et une adresse sur 2 lignes, sans surface en
+ * plus, son bas est à 55 pt du texte du pied de page, et react-pdf ajoute une page blanche dès qu'il en reste
+ * moins de 44 (mesuré). Chaque surface en plus prend 12,6 pt : l'espacement des lignes passe de 7 à 6 pt (1 ou
+ * 2 surfaces) puis à 5 pt, et la carte rend le reste, pour que la colonne ne descende jamais plus bas que sans
+ * surface en plus (carte de 111 pt avec 5 surfaces). Mesuré par rendu sur les pires cas : test/render-bien.tsx,
+ * à relancer après toute modification de la page.
+ */
+function densite(nbSous: number, nbLignes: number): { pad: number; hCarte: number } {
+  if (nbSous <= 0) return { pad: 7, hCarte: 140 }
+  const pad = nbSous <= 2 ? 6 : 5
+  const ajout = 2 + 12.6 * nbSous           // hauteur des surfaces en plus
+  const gagne = 2 * nbLignes * (7 - pad)    // gagné sur l'espacement des lignes
+  return { pad, hCarte: 140 - Math.max(0, Math.ceil(ajout - gagne)) }
+}
+
 export default function PageBien({ data, pageNumber }: Props) {
   const { project, mainPhotoUrl, mainPhotoLegende, localisationPhotoUrl, secondaryPhotos } = data
 
   // Immeuble détaillé : composition à la place du DPE, détaillé lot par lot page « Les lots »
   const lots = data.immeuble?.saisie.lots ?? []
-  const specs = [
+  // Surface principale (type : habitable, Carrez, ou « Surface » sans précision ; jamais pour un immeuble
+  // détaillé, dont la surface est celle des lots) et surfaces en plus, juste en dessous
+  const typePrincipal = lots.length > 0 ? null : lireTypeSurfacePrincipale(project.surface_type)
+  const sous = lireSurfaces(project.surfaces, typePrincipal).map((x) => ({ k: libelleSurface(x), v: m2(x.m2) }))
+  const specs: { k: string; v: string | null; isDpe?: boolean; sous?: { k: string; v: string }[] }[] = [
     ...(lots.length > 0
       ? [
           { k: 'Type', v: 'Immeuble' },
-          { k: 'Surface', v: [project.surface_m2 ? `${project.surface_m2} m²` : null, `${lots.length} lots`].filter(Boolean).join(' · ') },
+          { k: 'Surface', v: [project.surface_m2 ? m2(project.surface_m2) : null, `${lots.length} lots`].filter(Boolean).join(' · '), sous },
           { k: 'Ville', v: project.city },
           { k: 'Composition', v: compositionLots(lots) },
         ]
       : [
           { k: 'Type', v: project.type_bien ?? '—' },
-          { k: 'Surface', v: project.surface_m2 ? `${project.surface_m2} m²` : '—' },
+          { k: libelleSurfacePrincipale(typePrincipal), v: project.surface_m2 ? m2(project.surface_m2) : '—', sous },
           { k: 'Ville', v: project.city },
           { k: 'DPE actuel', v: project.dpe_actuel ?? null, isDpe: true },
           { k: LIBELLE_DPE_VISE, v: project.dpe_apres_travaux ?? null, isDpe: true },
@@ -157,6 +213,8 @@ export default function PageBien({ data, pageNumber }: Props) {
     { k: 'Charges copro', v: project.charges_copro_annuelles ? `${euros(project.charges_copro_annuelles)}/an` : '—' },
     { k: 'Taxe foncière', v: project.taxe_fonciere ? `${euros(project.taxe_fonciere)}/an` : '—' },
   ]
+
+  const { pad, hCarte } = densite(sous.length, specs.length)
 
   const footerLabel = [project.adresse, project.city].filter(Boolean).join(' · ')
   const description = project.description_bien?.trim() || null
@@ -221,15 +279,29 @@ export default function PageBien({ data, pageNumber }: Props) {
           <Text style={common.secLabel}>Caractéristiques</Text>
           <View style={{ marginTop: 10 }}>
             {specs.map((spec, i) => (
-              <View key={i} style={s.specItem}>
-                <Text style={s.specKey}>{spec.k}</Text>
-                {spec.isDpe && spec.v ? (
-                  <Text style={[s.dpeBadge, { backgroundColor: DPE_BG[spec.v] ?? colors.muted }]}>
-                    {spec.v}
-                  </Text>
-                ) : (
-                  <Text style={s.specVal}>{spec.v || '—'}</Text>
-                )}
+              <View key={i} style={[s.specItem, { paddingTop: pad, paddingBottom: pad }]}>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text style={s.specKey}>{spec.k}</Text>
+                    {spec.isDpe && spec.v ? (
+                      <Text style={[s.dpeBadge, { backgroundColor: DPE_BG[spec.v] ?? colors.muted }]}>
+                        {spec.v}
+                      </Text>
+                    ) : (
+                      <Text style={s.specVal}>{spec.v || '—'}</Text>
+                    )}
+                  </View>
+                  {spec.sous && spec.sous.length > 0 && (
+                    <View style={{ marginTop: 2 }}>
+                      {spec.sous.map((x, j) => (
+                        <View key={j} style={s.specSous}>
+                          <Text style={s.specSousKey}>{x.k}</Text>
+                          <Text style={s.specSousVal}>{x.v}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
               </View>
             ))}
           </View>
@@ -238,7 +310,7 @@ export default function PageBien({ data, pageNumber }: Props) {
             <View style={{ marginTop: 16 }}>
               <Text style={common.secLabel}>Localisation</Text>
               {adresseComplete ? <Text style={s.locaAdresse}>{adresseComplete}</Text> : null}
-              <Image src={localisationPhotoUrl} style={s.locaPhoto} />
+              <Image src={localisationPhotoUrl} style={[s.locaPhoto, { height: hCarte }]} />
             </View>
           )}
         </View>
