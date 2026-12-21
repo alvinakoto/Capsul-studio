@@ -1,7 +1,8 @@
 'use client'
 
 import {
-  FilePlusIcon, FolderKanbanIcon, HousePlusIcon, LayoutGridIcon, MapPinIcon, UserRoundPlusIcon, UsersRoundIcon, type LucideIcon,
+  FilePlusIcon, FolderKanbanIcon, HandshakeIcon, HousePlusIcon, LayoutGridIcon, MapPinIcon, UserRoundPlusIcon, UsersRoundIcon,
+  type LucideIcon,
 } from 'lucide-react'
 
 // Navigation principale, partagée par la barre latérale (grand écran) et la
@@ -22,13 +23,15 @@ export const NAV: { actuelle: EntreeNav[]; suivi: EntreeNav[] } = {
     { href: '/projets', label: 'Projets', Icone: LayoutGridIcon },
     { href: '/villes', label: 'Villes', Icone: MapPinIcon },
   ],
-  // Ordre de la spécification (section 9) : Opérations, Clients, Fiches, Villes (Aujourd'hui viendra en tête).
-  // Sur téléphone, Villes passe dans le panneau Compte : Opérations, Clients, Nouveau, Fiches, Compte.
+  // Ordre de la spécification (section 9) : Opérations, Clients, Fiches, Villes (Aujourd'hui viendra en tête),
+  // puis Partenaires (docs/v2/partenaires). Sur téléphone, Villes et Partenaires passent dans le panneau Compte :
+  // Opérations, Clients, Nouveau, Fiches, Compte.
   suivi: [
     { href: '/operations', label: 'Opérations', Icone: FolderKanbanIcon },
     { href: '/clients', label: 'Clients', Icone: UsersRoundIcon },
     { href: '/projets', label: 'Fiches', Icone: LayoutGridIcon },
     { href: '/villes', label: 'Villes', Icone: MapPinIcon, horsBarreMobile: true },
+    { href: '/partenaires', label: 'Partenaires', Icone: HandshakeIcon, horsBarreMobile: true },
   ],
 }
 

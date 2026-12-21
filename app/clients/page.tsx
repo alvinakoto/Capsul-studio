@@ -19,6 +19,7 @@ import {
   EXPLOITATIONS_RECHERCHEES, LIBELLES_EXPLOITATION, LIBELLES_STATUT_CLIENT, type StatutClient, type StatutClientDeduit,
 } from '@/lib/data/suivi'
 import type { Ville } from '@/lib/data/villes'
+import { Filtre, Nombre } from '@/components/ui/filtres'
 import { BasculeVue, Tableau, useEcranLarge } from '@/components/ui/tableau'
 import { booleen, parmi, texte, useEtatGarde, type Valider } from '@/lib/hooks/etatGarde'
 import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
@@ -374,24 +375,5 @@ export default function ClientsPage() {
       {clientPanneau && <PanneauClient key={clientPanneau.id} client={clientPanneau} champ={panneau?.champ ?? null} onFermer={() => setPanneau(null)} />}
     </div>
     </ContexteListeClients.Provider>
-  )
-}
-
-function Nombre({ n }: { n: number }) {
-  return <span className="text-[11px] font-bold tabular-nums opacity-70">{n}</span>
-}
-
-function Filtre({ actif, onClick, libelle, nombre }: { actif: boolean; onClick: () => void; libelle: string; nombre: number }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={actif}
-      className={`cs-cible inline-flex items-center gap-1.5 rounded-lg px-[11px] py-1.5 text-[12.5px] font-semibold transition-colors ${actif ? '' : 'hover:text-[var(--cs-navy)]'}`}
-      style={{ backgroundColor: actif ? 'var(--cs-navy)' : 'transparent', color: actif ? '#fff' : 'var(--cs-mist)' }}
-    >
-      {libelle}
-      <span className="text-[11px] font-bold opacity-60 tabular-nums">{nombre}</span>
-    </button>
   )
 }

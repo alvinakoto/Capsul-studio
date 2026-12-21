@@ -557,6 +557,23 @@ export async function modifierClient(id: string, modification: ModificationClien
   await ecritureVerifiee(createClient().from('clients').update(colonnes).eq('id', id).select('id'), REFUS_CLIENT)
 }
 
+/**
+ * Indique ce partenaire comme apporteur de ces clients (origine « Partenaire »), en une seule écriture
+ * (écran Partenaires, docs/v2/partenaires/README.md). Le client parrain est retiré, la précision de l'origine
+ * gardée. Rend les clients modifiés : la base ignore, sans erreur, ceux que la personne ne peut pas modifier.
+ */
+export async function indiquerApporteur(clientIds: string[], partenaireId: string): Promise<string[]> {
+  const ids = [...new Set(clientIds)]
+  if (ids.length === 0) return []
+  const { data, error } = await createClient()
+    .from('clients')
+    .update(versColonnes({ origine: 'partenaire', apporteurPartenaireId: partenaireId, parrainClientId: null }))
+    .in('id', ids)
+    .select('id')
+  if (error) throw error
+  return (data as { id: string }[]).map((c) => c.id)
+}
+
 export async function ajouterPersonne(clientId: string, saisie: SaisiePersonne, principale: boolean): Promise<Personne> {
   const [ligne] = await ecritureVerifiee(
     createClient()

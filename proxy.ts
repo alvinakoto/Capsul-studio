@@ -59,6 +59,6 @@ export const config = {
     '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
     // Routes du suivi (ROUTES_SUIVI), y compris un chemin terminé par une extension d'image,
     // que la règle précédente laisse passer sans le proxy
-    '/(aujourdhui|operations|clients|notifications|parametres)/:path*',
+    '/(aujourdhui|operations|clients|partenaires|notifications|parametres)/:path*',
   ],
 }

@@ -13,7 +13,7 @@ import { XIcon } from 'lucide-react'
 const Feuille = DialogPrimitive.Root
 const FeuilleFermer = DialogPrimitive.Close
 
-function FeuilleContenu({ titre, description, pied, children, surOuverture }: {
+function FeuilleContenu({ titre, description, pied, children, surOuverture, large = false }: {
   titre: string
   description?: React.ReactNode
   /** Actions, en bas de la feuille (toujours visibles, même si le contenu défile). */
@@ -21,6 +21,8 @@ function FeuilleContenu({ titre, description, pied, children, surOuverture }: {
   children?: React.ReactNode
   /** Remplace le focus posé à l'ouverture (premier élément focusable) : appeler preventDefault() puis focaliser. */
   surOuverture?: (e: Event) => void
+  /** Plus large à partir de 640 px (listes à cocher, association en lot des partenaires). */
+  large?: boolean
 }) {
   return (
     <DialogPrimitive.Portal>
@@ -28,7 +30,8 @@ function FeuilleContenu({ titre, description, pied, children, surOuverture }: {
       <DialogPrimitive.Content
         onOpenAutoFocus={surOuverture}
         className={[
-          'fixed inset-x-0 bottom-[var(--cs-clavier,0px)] z-50 mx-auto flex max-h-[calc(100dvh-24px-var(--cs-clavier,0px))] w-full max-w-[560px] flex-col',
+          'fixed inset-x-0 bottom-[var(--cs-clavier,0px)] z-50 mx-auto flex max-h-[calc(100dvh-24px-var(--cs-clavier,0px))] w-full flex-col',
+          large ? 'max-w-[860px]' : 'max-w-[560px]',
           'rounded-t-[18px] bg-white shadow-[0_-12px_40px_-16px_rgba(14,34,64,.45)]',
           'duration-250 ease-out data-open:animate-in data-open:slide-in-from-bottom data-closed:animate-out data-closed:slide-out-to-bottom motion-reduce:animate-none',
           'sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-[calc(100vw-32px)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[16px] sm:border sm:border-[var(--cs-line)]',

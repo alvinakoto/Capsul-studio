@@ -26,6 +26,7 @@ import {
 } from '@/lib/supabase/operations'
 import { listerVilles } from '@/lib/supabase/villes'
 import type { Ville } from '@/lib/data/villes'
+import { Filtre, Nombre } from '@/components/ui/filtres'
 import {
   ETAPES, LIBELLES_ETAPE, LIBELLES_NATURE, LIBELLES_STATUT_OPERATION, NATURES_OPERATION, type Etape,
   type NatureOperation,
@@ -637,24 +638,5 @@ function ListeCartes({ operations, comptes, avecEtape }: { operations: LigneTabl
     <ul className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
       {operations.map((o) => <li key={o.id}><CarteOperation operation={o} comptes={comptes} avecEtape={avecEtape} /></li>)}
     </ul>
-  )
-}
-
-function Nombre({ n }: { n: number }) {
-  return <span className="text-[11px] font-bold tabular-nums opacity-70">{n}</span>
-}
-
-function Filtre({ actif, onClick, libelle, nombre }: { actif: boolean; onClick: () => void; libelle: string; nombre?: number }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={actif}
-      className={`cs-cible inline-flex items-center gap-1.5 rounded-lg px-[11px] py-1.5 text-[12.5px] font-semibold transition-colors ${actif ? '' : 'hover:text-[var(--cs-navy)]'}`}
-      style={{ backgroundColor: actif ? 'var(--cs-navy)' : 'transparent', color: actif ? '#fff' : 'var(--cs-mist)' }}
-    >
-      {libelle}
-      {nombre !== undefined && <span className="text-[11px] font-bold opacity-60 tabular-nums">{nombre}</span>}
-    </button>
   )
 }

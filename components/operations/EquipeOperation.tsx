@@ -20,8 +20,8 @@ import { euros } from '@/lib/utils/format'
 
 type Agir = (action: () => Promise<unknown>) => Promise<boolean>
 
-/** Petit bouton de retrait, à côté d'une ligne. */
-function BoutonRetirer({ libelle, onClick }: { libelle: string; onClick: () => void }) {
+/** Petit bouton de retrait, à côté d'une ligne (aussi sur la page d'un partenaire). */
+export function BoutonRetirer({ libelle, onClick }: { libelle: string; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -190,7 +190,9 @@ export function BlocPartenaires({ partenairesOperation, partenaires, peutModifie
           {partenairesOperation.map((p) => (
             <li key={`${p.partenaireId}:${p.role}`} className="flex items-center justify-between gap-3 py-2.5">
               <div className="min-w-0">
-                <p className="text-[14px] font-semibold [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>{nom(p.partenaireId)}</p>
+                <Link href={`/partenaires/${p.partenaireId}`} className="text-[14px] font-semibold hover:underline [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>
+                  {nom(p.partenaireId)}
+                </Link>
                 <p className="cs-hint">{LIBELLES_ROLE_PARTENAIRE[p.role]}</p>
               </div>
               {peutModifier && (
@@ -218,7 +220,7 @@ export function BlocPartenaires({ partenairesOperation, partenaires, peutModifie
           </button>
         </div>
       )}
-      {peutModifier && actifs.length === 0 && <p className="cs-hint mt-3">Aucun partenaire enregistré : ils se créent depuis la fiche d’un client (origine).</p>}
+      {peutModifier && actifs.length === 0 && <p className="cs-hint mt-3">Aucun partenaire enregistré : créez-le depuis l’écran <Link href="/partenaires" className="cs-link">Partenaires</Link>.</p>}
     </Section>
   )
 }

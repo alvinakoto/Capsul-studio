@@ -6,7 +6,7 @@
 // build (tableau de bord, Villes, connexion…) figent d'ailleurs sa valeur à ce moment-là.
 
 /** Routes du suivi, fermées tant que le drapeau est éteint. */
-export const ROUTES_SUIVI = /^\/(aujourdhui|operations|clients|notifications|parametres)(\/|$)/
+export const ROUTES_SUIVI = /^\/(aujourdhui|operations|clients|partenaires|notifications|parametres)(\/|$)/
 
 export function suiviActif(): boolean {
   return process.env.SUIVI_ACTIF === 'true'

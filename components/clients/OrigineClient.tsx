@@ -1,15 +1,11 @@
 'use client'
 
 import { useState } from 'react'
-import { PlusIcon } from 'lucide-react'
-import { Alerte, Champ, GroupePuces, Puce, Selecteur, decritPar, styleErreur } from './champs'
-import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
-import {
-  CATEGORIES_PARTENAIRE, LIBELLES_CATEGORIE_PARTENAIRE, LIBELLES_ORIGINE, ORIGINES_SAISIES,
-  type CategoriePartenaire,
-} from '@/lib/data/suivi'
-import { LIMITES_CLIENT, erreursOrigine, messageErreurClient, type SaisieOrigine } from '@/lib/supabase/clients'
-import { creerPartenaire, type Partenaire } from '@/lib/supabase/partenaires'
+import { Champ, GroupePuces, Puce, Selecteur, decritPar, styleErreur } from './champs'
+import { AjoutPartenaire } from '@/components/partenaires/AjoutPartenaire'
+import { LIBELLES_ORIGINE, ORIGINES_SAISIES } from '@/lib/data/suivi'
+import { LIMITES_CLIENT, erreursOrigine, type SaisieOrigine } from '@/lib/supabase/clients'
+import type { Partenaire } from '@/lib/supabase/partenaires'
 
 // Origine du client en puces (obligatoire), avec l'apporteur : le partenaire pour
 // l'origine « partenaire » (et « Ajouter un partenaire », un bouton à côté de la
@@ -105,80 +101,5 @@ export default function OrigineClient({ id, valeur, onChange, partenaires, onPar
         </Champ>
       )}
     </div>
-  )
-}
-
-/** Fenêtre « Ajouter un partenaire », ouverte par un bouton (jamais depuis une liste déroulante). */
-function AjoutPartenaire({ onCree }: { onCree: (partenaire: Partenaire) => void }) {
-  const [ouverte, setOuverte] = useState(false)
-  const [nom, setNom] = useState('')
-  const [categories, setCategories] = useState<CategoriePartenaire[]>([])
-  const [envoi, setEnvoi] = useState(false)
-  const [erreur, setErreur] = useState<string | null>(null)
-
-  const ouvrir = (o: boolean) => {
-    setOuverte(o)
-    if (o) { setNom(''); setCategories([]); setErreur(null) }
-  }
-
-  const ajouter = async (e: React.FormEvent) => {
-    e.preventDefault()
-    e.stopPropagation() // formulaire dans la fenêtre : ne pas soumettre celui de la page
-    const n = nom.trim()
-    if (n.length < 2) { setErreur('Le nom fait au moins 2 caractères.'); return }
-    setEnvoi(true)
-    setErreur(null)
-    try {
-      onCree(await creerPartenaire({ nom: n, categories }))
-      setOuverte(false)
-    } catch (err) {
-      setErreur(messageErreurClient(err))
-    } finally {
-      setEnvoi(false)
-    }
-  }
-
-  return (
-    <Dialog open={ouverte} onOpenChange={ouvrir}>
-      <DialogTrigger asChild>
-        <button type="button" className="cs-btn shrink-0">
-          <PlusIcon size={15} strokeWidth={2.2} aria-hidden="true" />
-          Ajouter un partenaire
-        </button>
-      </DialogTrigger>
-      <DialogContent titre="Ajouter un partenaire" description="Il sera proposé à toute l’équipe." className="max-w-[480px]">
-        <form onSubmit={ajouter} noValidate className="flex min-h-0 flex-1 flex-col">
-          <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto px-6 py-5">
-            {erreur && <Alerte ton="erreur">{erreur}</Alerte>}
-            <Champ id="partenaire-nom" label="Nom" requis>
-              <input
-                id="partenaire-nom" value={nom} onChange={(e) => setNom(e.target.value)}
-                maxLength={120} autoComplete="off" autoFocus placeholder="VANETYS" className="cs-input"
-              />
-            </Champ>
-            <GroupePuces id="partenaire-categories" legende="Catégories" aide="Facultatif.">
-              {CATEGORIES_PARTENAIRE.map((c) => (
-                <Puce
-                  key={c} actif={categories.includes(c)}
-                  onClick={() => setCategories((liste) => {
-                    // Toujours dans l'ordre de la base
-                    const choisies = liste.includes(c) ? liste.filter((x) => x !== c) : [...liste, c]
-                    return CATEGORIES_PARTENAIRE.filter((x) => choisies.includes(x))
-                  })}
-                >
-                  {LIBELLES_CATEGORIE_PARTENAIRE[c]}
-                </Puce>
-              ))}
-            </GroupePuces>
-          </div>
-          <div className="flex justify-end gap-2 border-t border-[var(--cs-line-soft)] px-6 py-3.5" style={{ backgroundColor: '#FBFAF7' }}>
-            <button type="button" className="cs-btn h-10 px-4" onClick={() => setOuverte(false)} disabled={envoi}>Annuler</button>
-            <button type="submit" className="cs-btn cs-btn-gold h-10 px-5" disabled={envoi}>
-              {envoi ? 'Ajout…' : 'Ajouter'}
-            </button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
   )
 }
