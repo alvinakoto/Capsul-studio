@@ -16,6 +16,12 @@ export function eurosSigne(n: number): string {
   return (n < 0 ? '−' : '+') + INSECABLE + abs
 }
 
+/** Surface au dixième au plus, « 72,5 m² ». */
+export function m2(n: number | null | undefined): string {
+  if (n === null || n === undefined || Number.isNaN(n)) return '—'
+  return n.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + INSECABLE + 'm²'
+}
+
 export function pct(n: number | null | undefined, decimales = 2): string {
   if (n === null || n === undefined || Number.isNaN(n)) return '—'
   return n.toLocaleString('fr-FR', { minimumFractionDigits: decimales, maximumFractionDigits: decimales }) + INSECABLE + '%'

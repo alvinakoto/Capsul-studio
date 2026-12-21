@@ -21,7 +21,9 @@ import { trouverVille } from '@/lib/supabase/villes'
 import { nomProjetAuto } from '@/lib/supabase/projects'
 import DpeSelect from './DpeSelect'
 import LotsImmeuble from './LotsImmeuble'
+import { ChampSurfacePrincipale, SurfacesEnPlus } from './SurfacesBien'
 import { nouvelImmeuble } from '@/lib/data/immeuble'
+import { changerTypePrincipal, type TypeSurfacePrincipale } from '@/lib/data/surfaces'
 
 const TYPES_BIEN = ['studio', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6+', 'maison', 'immeuble']
 // Calé pour garantir que la description + les 6 photos supplémentaires
@@ -214,6 +216,14 @@ export default function BlocA({ state, setField, villes, erreurVilles, onVilleMa
     if (v === 'immeuble' && !state.immeuble) setField('immeuble', nouvelImmeuble())
   }
 
+  // Passer la principale en Carrez alors qu'une surface Carrez est dans la liste : les deux s'échangent
+  const changerTypeSurface = (type: TypeSurfacePrincipale) => {
+    const r = changerTypePrincipal({ type: state.surface_type || null, m2: state.surface_m2 }, state.surfaces, type)
+    setField('surface_type', r.type ?? '')
+    setField('surface_m2', r.m2)
+    setField('surfaces', r.saisie)
+  }
+
   const handleVilleChange = (id: string) => {
     const ville = villes?.find((v) => v.id === id)
     if (ville) selectionnerVille(ville)
@@ -334,19 +344,12 @@ export default function BlocA({ state, setField, villes, erreurVilles, onVilleMa
         <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 
           {!avecLots && (
-            <div className="space-y-1.5">
-              <Label htmlFor="surface">Surface (m²)</Label>
-              <Input
-                id="surface"
-                type="number"
-                min={0}
-                placeholder="45"
-                value={state.surface_m2}
-                onChange={(e) =>
-                  setField('surface_m2', e.target.value === '' ? '' : Number(e.target.value))
-                }
-              />
-            </div>
+            <ChampSurfacePrincipale
+              m2={state.surface_m2}
+              type={state.surface_type}
+              onM2={(v) => setField('surface_m2', v)}
+              onType={changerTypeSurface}
+            />
           )}
 
           <div className="space-y-1.5">
@@ -362,6 +365,13 @@ export default function BlocA({ state, setField, villes, erreurVilles, onVilleMa
               </SelectContent>
             </Select>
           </div>
+
+          {/* Immeuble détaillé : la surface principale est celle des lots (sans type) */}
+          <SurfacesEnPlus
+            surfaces={state.surfaces}
+            typePrincipal={avecLots ? null : state.surface_type || null}
+            onChange={(next) => setField('surfaces', next)}
+          />
 
           {!avecLots && (
             <>
