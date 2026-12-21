@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
 import { WizardState } from './WizardShell'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -117,11 +117,17 @@ function PostesTravaux({
   )
 }
 
+// Saisie en % ou en € : le dernier choix est gardé sur l'appareil (lib/hooks/etatGarde.ts). Sans prix
+// d'achat, seule la saisie qui n'en dépend pas est possible.
+const validerMode = parmi<'pct' | 'eur'>(['pct', 'eur'])
+
 export default function BlocC({ state, setField }: Props) {
-  const [fraisNotaireMode, setFraisNotaireMode] = useState<'pct' | 'eur'>('pct')
-  const [fraisAgenceMode, setFraisAgenceMode] = useState<'pct' | 'eur'>('eur')
+  const [modeNotaire, setFraisNotaireMode] = useEtatGarde<'pct' | 'eur'>('capsul.pref.saisie-frais-notaire', 'pct', { valider: validerMode })
+  const [modeAgence, setFraisAgenceMode] = useEtatGarde<'pct' | 'eur'>('capsul.pref.saisie-frais-agence', 'eur', { valider: validerMode })
 
   const prixAchat = Number(state.prix_achat) || 0
+  const fraisNotaireMode = modeNotaire === 'eur' && prixAchat > 0 ? 'eur' : 'pct'
+  const fraisAgenceMode = modeAgence === 'pct' && prixAchat > 0 ? 'pct' : 'eur'
   const travaux = Number(state.travaux) || 0
   const fraisAgence = Number(state.frais_agence) || undefined
   const honorairesAuto = prixAchat > 0 ? calculerHonorairesCapsul(prixAchat, travaux, fraisAgence) : 0

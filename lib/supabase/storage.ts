@@ -1,4 +1,6 @@
 import { createBrowserClient } from '@supabase/ssr'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { FichiersNonSupprimes, supprimerFichiers } from '@/lib/supabase/ecriture'
 
 export type PhotoType = 'cover' | 'main' | 'secondary' | 'localisation'
 
@@ -16,6 +18,16 @@ function getClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   )
+}
+
+/**
+ * Retire un fichier déposé dont la ligne project_images n'a pas pu être ajoutée :
+ * sans ligne, il ne serait jamais affiché, et resterait dans le dossier du projet
+ * jusqu'à sa suppression. L'erreur de l'ajout reste celle que voit l'utilisateur.
+ */
+async function retirerFichierSansLigne(supabase: SupabaseClient, chemin: string): Promise<void> {
+  const restants = await supprimerFichiers(supabase, 'project-images', [chemin])
+  if (restants.length > 0) console.error('Fichier sans ligne project_images resté dans le stockage :', chemin)
 }
 
 export async function uploadPhoto(
@@ -53,7 +65,10 @@ export async function uploadPhoto(
       legende: legende || null,
     })
 
-  if (dbError) throw dbError
+  if (dbError) {
+    await retirerFichierSansLigne(supabase, storagePath)
+    throw dbError
+  }
 }
 
 export async function getProjectPhotos(projectId: string): Promise<ExistingPhoto[]> {
@@ -76,7 +91,10 @@ export async function getProjectPhotos(projectId: string): Promise<ExistingPhoto
 
 export async function deletePhoto(photoId: string, storagePath: string): Promise<void> {
   const supabase = getClient()
-  await supabase.storage.from('project-images').remove([storagePath])
+  // Fichier refusé à la suppression : la photo reste entière (fichier et ligne), on peut réessayer.
+  // Fichier déjà absent : seule la ligne reste à supprimer.
+  const restants = await supprimerFichiers(supabase, 'project-images', [storagePath])
+  if (restants.length > 0) throw new FichiersNonSupprimes('La photo n’a pas pu être supprimée. Réessayez.', restants)
   const { error } = await supabase.from('project_images').delete().eq('id', photoId)
   if (error) throw error
 }
@@ -112,8 +130,7 @@ export async function copierPhotosProjet(sourceId: string, cibleId: string): Pro
         legende: photo.legende,
       })
     if (dbError) {
-      // Pas de fichier sans ligne : il ne serait jamais affiché ni supprimé avec le projet
-      await supabase.storage.from('project-images').remove([cheminCible])
+      await retirerFichierSansLigne(supabase, cheminCible)
       throw dbError
     }
   }))

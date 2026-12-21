@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Reprise Notion : données lues (noms, mails et téléphones de clients), jamais dans le dépôt
+/scripts/reprise-notion/donnees/

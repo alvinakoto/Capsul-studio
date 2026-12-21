@@ -8,11 +8,15 @@ import ProjetHeader from '@/components/projects/ProjetHeader'
 import ScenarioPanel from '@/components/projects/ScenarioPanel'
 import ImmeublePanel from '@/components/projects/ImmeublePanel'
 import { lireImmeuble } from '@/lib/data/immeuble'
+import { chargerEquipe } from '@/lib/supabase/charge'
 
 export default function ProjetDetailPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
   const [project, setProject] = useState<any>(null)
+  // Fiche d'un collègue rattachée à un client (v2) : consultation seulement
+  const [consultation, setConsultation] = useState<{ proprietaire: string } | null>(null)
+  const [client, setClient] = useState<{ id: string; nom: string } | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -25,7 +29,15 @@ export default function ProjetDetailPage() {
         const { data: { user } } = await supabase.auth.getUser()
         if (!user) { router.push('/login'); return }
 
-        const data = await getProjectById(id, user.id)
+        const data = await getProjectById(id)
+        if (data.charge_id !== user.id) {
+          const { moi, comptes } = await chargerEquipe(supabase)
+          if (!moi?.admin) setConsultation({ proprietaire: comptes.find((c) => c.id === data.charge_id)?.nom ?? 'un collègue' })
+        }
+        if (data.client_id) {
+          const { data: ligne } = await supabase.from('clients').select('id, nom').eq('id', data.client_id).maybeSingle()
+          if (ligne) setClient(ligne as { id: string; nom: string })
+        }
         setProject(data)
       } catch (err) {
         console.error(err)
@@ -61,10 +73,10 @@ export default function ProjetDetailPage() {
 
   return (
     <div className="max-w-[1180px] mx-auto px-4 md:px-10 py-8 space-y-10">
-      <ProjetHeader project={project} />
+      <ProjetHeader project={project} consultation={consultation} client={client} />
       {immeuble
-        ? <ImmeublePanel project={project} immeubleInitial={immeuble} />
-        : <ScenarioPanel project={project} />}
+        ? <ImmeublePanel project={project} immeubleInitial={immeuble} lectureSeule={!!consultation} />
+        : <ScenarioPanel project={project} lectureSeule={!!consultation} />}
     </div>
   )
 }
