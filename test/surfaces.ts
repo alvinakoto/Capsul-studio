@@ -5,7 +5,7 @@
 //   4. Libellés et formats (écran et PDF).
 // Lit la migration par son nom : aucun accès à la base.
 
-import { readFileSync, readdirSync } from 'fs'
+import { existsSync, readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import {
   LIBELLE_SURFACE_MAX, M2_MAX, MAX_SURFACES_SUP, TYPES_SURFACE, TYPES_SURFACE_PRINCIPALE,
@@ -26,10 +26,13 @@ const verifier = (libelle: string, obtenu: unknown, attendu: unknown) => {
 
 // ─── 1. Règles de la migration ────────────────────────────────────────────────
 
+// Sur main, les migrations ne sont pas dans le dépôt (elles vivent sur la branche de la v2) : partie sautée
 const DOSSIER = join(__dirname, '..', 'supabase', 'migrations')
-const fichiers = readdirSync(DOSSIER).filter((f) => f.endsWith('_surfaces_multiples.sql'))
-verifier('Une seule migration surfaces_multiples', fichiers.length, 1)
-const sql = readFileSync(join(DOSSIER, fichiers[0]), 'utf8')
+const fichiers = existsSync(DOSSIER) ? readdirSync(DOSSIER).filter((f) => f.endsWith('_surfaces_multiples.sql')) : []
+if (existsSync(DOSSIER)) verifier('Une seule migration surfaces_multiples', fichiers.length, 1)
+else console.log('(migrations absentes du dépôt : règles de la base non comparées)')
+const sql = fichiers.length ? readFileSync(join(DOSSIER, fichiers[0]), 'utf8') : ''
+if (sql) {
 
 const typesSql = sql.match(/like_regex "\^\(([a-z_|]+)\)\$"/)?.[1].split('|') ?? []
 verifier('Types de la contrainte = TYPES_SURFACE, dans le même ordre', typesSql, [...TYPES_SURFACE])
@@ -41,6 +44,7 @@ verifier('Surface maximale = M2_MAX', Number(sql.match(/@\.m2 > ([\d.]+)/)?.[1])
 verifier('Bornes de verrouillage en tête',
   sql.split('\n').filter((l) => l.trim() && !l.startsWith('--')).slice(0, 2),
   ["set local lock_timeout = '5s';", "set local transaction_timeout = '6s';"])
+}
 
 // ─── 2. Lecture et enregistrement ─────────────────────────────────────────────
 
