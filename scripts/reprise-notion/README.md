@@ -133,6 +133,8 @@ Il prend `decisions.csv` dans le dossier de la lecture (ou `--decisions`) et `do
 
 **Rejouable** : un second passage sur les mêmes données annonce 0 changement. Une page modifiée dans Notion met son client ou son opération à jour (intervenants compris). Un client, une personne ou une opération modifiés dans Studio depuis l'import précédent ne sont jamais écrasés (anomalie `conflit`, à vérifier). Un changement de dossier après un import (fusion ou page écartée décidée depuis) arrête l'import : retirer l'import, puis le relancer. Le retrait est refusé, sans rien changer, tant qu'un commentaire ou un événement écrit dans Studio vise un client ou une opération repris.
 
+**Page mise à la corbeille dans Notion après un import** (reprise n°3, 21 décembre 2026) : elle arrête la relance (`page_importee_hors_dossier`). Si le retrait complet est refusé parce qu'une action faite dans Studio vise une opération reprise, retirer seulement les opérations de ces pages, en mode reprise : leur événement repris, leurs intervenants, l'opération, puis les correspondances de la page. Une opération dont l'équipe a changé dans Studio passe en conflit et ne prend plus les changements de Notion.
+
 **Contrôles**, qui annulent tout en cas d'écart : pages de chaque base reliées à un client, nombre de clients, une personne principale par client, aucun événement, tâche, notification ni mail créés. Le rapport (`import.md`, noms compris) liste aussi les clients sans chargé, les clients « à compléter », le tableau Étape × statut et les fichiers laissés à la répétition générale.
 
 ## Ce que garantit la lecture
