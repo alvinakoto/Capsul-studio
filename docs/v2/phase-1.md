@@ -1721,6 +1721,8 @@ Sprints de 2 semaines, Alvin à 80 %. Recette sur iPhone à 375 px et sur ordina
 Chaque question a une réponse par défaut, appliquée si elle reste ouverte.
 
 ### Pour Lucas
+**Répondu le 21 décembre 2026 : défauts gardés** pour toutes les questions encore ouvertes ci-dessous, et rapport de rapprochement des clients validé par Lucas.
+
 **Avant le sprint 3** (reprise des opérations)
 1. Que signifie « Archivé » dans Notion ? **Répondu : un projet qui n'a pas abouti, mis de côté.** Toujours `abandonnee`, motif `archive_notion` ; « Archivé » avec l'étape Terminé part en anomalie.
 2. « Montant négocié » : prix obtenu ou remise ? **Répondu : la remise obtenue sur le prix d'achat** (par exemple −4 000 €). Voir la section 10.
