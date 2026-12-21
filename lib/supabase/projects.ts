@@ -2,6 +2,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { WizardState } from '@/components/wizard/WizardShell'
 import { formToVilleInfos } from '@/lib/data/villes'
 import { surfaceTotale, type ImmeubleSaisie } from '@/lib/data/immeuble'
+import { surfacesPourEnregistrement } from '@/lib/data/surfaces'
 import { copierPhotosProjet } from '@/lib/supabase/storage'
 
 function getClient() {
@@ -21,17 +22,24 @@ export function nomProjetAuto(adresse?: string | null, ville?: string | null): s
 
 /**
  * Champs qui dépendent du découpage en lots. Immeuble détaillé : la surface est
- * celle des lots et le DPE se lit lot par lot (colonnes uniques vidées) ; bien
- * simple ou immeuble non détaillé : saisie habituelle, `immeuble` à null.
+ * celle des lots (sans type) et le DPE se lit lot par lot (colonnes uniques
+ * vidées) ; bien simple ou immeuble non détaillé : saisie habituelle, `immeuble`
+ * à null. Les surfaces en plus valent pour les deux (lib/data/surfaces.ts).
  */
 function champsBienOuLots(state: WizardState) {
   const immeuble = state.type_bien === 'immeuble' ? state.immeuble : null
   if (immeuble) {
-    return { immeuble, surface_m2: surfaceTotale(immeuble.lots), dpe_actuel: null, dpe_apres_travaux: null, dpe: null }
+    return {
+      immeuble, surface_m2: surfaceTotale(immeuble.lots), surface_type: null,
+      surfaces: surfacesPourEnregistrement(state.surfaces, null),
+      dpe_actuel: null, dpe_apres_travaux: null, dpe: null,
+    }
   }
   return {
     immeuble: null,
     surface_m2: state.surface_m2 || null,
+    surface_type: state.surface_type || null,
+    surfaces: surfacesPourEnregistrement(state.surfaces, state.surface_type || null),
     dpe_actuel: state.dpe_actuel || null,
     dpe_apres_travaux: state.dpe_apres_travaux || null,
     dpe: state.dpe_actuel || null,
@@ -321,6 +329,8 @@ export async function duplicateProject(projectId: string, userId: string): Promi
       immeuble: project.immeuble,
       ville_infos: project.ville_infos,
       surface_m2: project.surface_m2,
+      surface_type: project.surface_type,
+      surfaces: project.surfaces,
       type_bien: project.type_bien,
       description_bien: project.description_bien,
       dpe_actuel: project.dpe_actuel,

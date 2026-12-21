@@ -18,6 +18,7 @@ import { createProject, updateProject } from '@/lib/supabase/projects'
 import { uploadPhoto, getProjectPhotos, deletePhoto, type ExistingPhoto } from '@/lib/supabase/storage'
 import { villeInfosToForm, type Ville, type VilleInfosForm } from '@/lib/data/villes'
 import type { ImmeubleSaisie } from '@/lib/data/immeuble'
+import type { SurfaceSaisie, TypeSurfacePrincipale } from '@/lib/data/surfaces'
 import { listerVilles } from '@/lib/supabase/villes'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -29,7 +30,9 @@ export interface WizardState {
   ville: string                        // nom de la ville (affichage, nom du projet)
   ville_id: string                     // ville du catalogue `villes` ('' = aucune)
   ville_infos: VilleInfosForm          // page « La ville » de la fiche, pré-rempli depuis le catalogue
-  surface_m2: number | ''
+  surface_m2: number | ''               // surface principale (cartes, couverture, suggestions)
+  surface_type: TypeSurfacePrincipale | ''  // type de la surface principale ('' = non précisé, fiches d'avant)
+  surfaces: SurfaceSaisie[]             // surfaces en plus, page « Le bien » (lib/data/surfaces.ts)
   dpe_actuel: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | ''
   dpe_apres_travaux: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | ''
   type_bien: 'studio' | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6+' | 'maison' | 'immeuble' | ''
@@ -90,6 +93,8 @@ const initialState: WizardState = {
   ville_id: '',
   ville_infos: villeInfosToForm(),
   surface_m2: '',
+  surface_type: 'habitable',
+  surfaces: [],
   dpe_actuel: '',
   dpe_apres_travaux: '',
   type_bien: '',
