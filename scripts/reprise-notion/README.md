@@ -20,8 +20,10 @@ Ils se lancent en local, depuis la racine du dépôt, avec `npx tsx`. Ils ne mod
 | `membres.ts` | Lit `membres.json` : chaque personne Notion reliée au compte Studio de la base visée, ou marquée ancien collaborateur. |
 | `import-clients.ts` | Des dossiers du rapprochement aux lignes de `clients`, `contacts` et `client_villes` (section 10), sans base. |
 | `import-operations.ts` | Des pages d'opérations aux lignes de `operations` et `operation_membres`, et aux événements « Repris de Notion » (opérations, interactions client), sans base. |
-| `importer.ts` | Écrit ces lignes en une transaction, en mode reprise : simulation par défaut, contrôles chiffrés, rejouable, conflits jamais écrasés. Rapport dans le dossier de la lecture. |
-| `retirer-import.ts` | Retire l'import des clients d'une base de recette (jamais de la production), pour recommencer une reprise à blanc. |
+| `fusion.ts` | Fusion à trois, colonne par colonne (la recette fait foi) : valeur importée la dernière fois, valeur de Studio, valeur de Notion. Sans base. |
+| `importer.ts` | Écrit ces lignes en une transaction, en mode reprise : simulation par défaut, contrôles chiffrés, rejouable, corrections de Studio jamais écrasées. Rapports dans le dossier de la lecture. |
+| `retirer-import.ts` | Retire l'import des clients d'une base de recette (jamais de la production), pour recommencer une reprise à blanc ; refusé dès que Studio a fait quelque chose sur les lignes reprises. |
+| `copier-vers-production.ts` | Le jour de la bascule : copie la recette vers la production vide, en une transaction (comptes retrouvés par nom complet et rôle, villes par slug). |
 | `donnees/` | Instantanés des lectures. **Ignoré par git** : noms, mails et téléphones de clients. |
 
 ## Une fois : l'intégration Notion
@@ -104,10 +106,11 @@ Depuis le poste qui joint la base (une session cloud ne joint aucune base Postgr
 npx tsx scripts/reprise-notion/importer.ts <dossier de la lecture> --cible recette              # simulation
 npx tsx scripts/reprise-notion/importer.ts <dossier de la lecture> --cible recette --appliquer  # pour de vrai
 npx tsx scripts/reprise-notion/importer.ts ... --clients-seuls                                 # sans les opérations (n°1)
+npx tsx scripts/reprise-notion/importer.ts ... --lectures-precedentes <lecture>[,<lecture>]     # valeurs de départ
 npx tsx scripts/reprise-notion/retirer-import.ts --cible recette [--appliquer]                  # recommencer
 ```
 
-Il prend `decisions.csv` dans le dossier de la lecture (ou `--decisions`) et `donnees/membres.json` (ou `--membres`). `--cible` doit correspondre à `DATABASE_URL` ; la production est refusée tant que la bascule n'est pas préparée.
+Il prend `decisions.csv` dans le dossier de la lecture (ou `--decisions`) et `donnees/membres.json` (ou `--membres`). `--cible` doit correspondre à `DATABASE_URL` ; la production est toujours refusée : elle est remplie par la copie de la recette (plus bas). `--lectures-precedentes` : voir « Correspondances d'avant la fusion à trois ».
 
 **Ce qu'il écrit** : un client par dossier du rapprochement, ses personnes et ses villes recherchées ; chaque opération, ses intervenants, et un événement « Repris de Notion » par opération (daté de sa création dans Notion) et par interaction client (daté de l'interaction, avec son texte). Pour chaque page Notion, sa correspondance (`reprise.correspondances` : la page vers son client, la page principale vers chaque personne par rang, l'opération et son événement). Ni fichier (répétition générale), ni partenaire (Notion n'en relie aucun aux opérations : les cinq partenaires se créent dans l'application), ni autre événement, tâche, notification ou mail : le mode reprise les coupe, et un contrôle le vérifie.
 
@@ -131,11 +134,37 @@ Il prend `decisions.csv` dans le dossier de la lecture (ou `--decisions`) et `do
 
 **membres.json** (dans `donnees/`, ignoré par git, et dans SharePoint : il porte des adresses de l'équipe). Chaque personne Notion vue dans les colonnes de personnes : son compte par base, `"aucun"` pour une base où elle n'en a pas, ou `"ancien": true`. Une personne absente du fichier, un compte non renseigné pour la base visée ou introuvable arrêtent l'import (voir l'en-tête de `membres.ts`).
 
-**Rejouable** : un second passage sur les mêmes données annonce 0 changement. Une page modifiée dans Notion met son client ou son opération à jour (intervenants compris). Un client, une personne ou une opération modifiés dans Studio depuis l'import précédent ne sont jamais écrasés (anomalie `conflit`, à vérifier). Un changement de dossier après un import (fusion ou page écartée décidée depuis) arrête l'import : retirer l'import, puis le relancer. Le retrait est refusé, sans rien changer, tant qu'un commentaire ou un événement écrit dans Studio vise un client ou une opération repris.
+**Rejouable, et la recette fait foi** (décision d'Alvin du 22 décembre 2026, après l'entretien avec Lucas : Lucas corrige la recette au fur et à mesure, Notion n'est pas tenu rigoureusement). Un second passage sur les mêmes données annonce 0 changement. Pour une ligne déjà importée, `fusion.ts` compare chaque colonne à trois valeurs : celle que Notion donnait au dernier import (`reprise.correspondances.valeurs`, migration `v2_reprise_valeurs`), celle de Studio, celle de Notion aujourd'hui.
 
-**Page mise à la corbeille dans Notion après un import** (reprise n°3, 21 décembre 2026) : elle arrête la relance (`page_importee_hors_dossier`). Si le retrait complet est refusé parce qu'une action faite dans Studio vise une opération reprise, retirer seulement les opérations de ces pages, en mode reprise : leur événement repris, leurs intervenants, l'opération, puis les correspondances de la page. Une opération dont l'équipe a changé dans Studio passe en conflit et ne prend plus les changements de Notion.
+- Studio n'y a pas touché : la colonne suit Notion. Studio l'a corrigée : la correction reste ; si Notion l'a changée aussi, la ligne est à vérifier (anomalie `conflit`, qui nomme les colonnes).
+- Villes recherchées et intervenants comptent chacun pour une colonne. Vont ensemble, parce que la base les lie : étape, statut et motif d'une opération ; ville du catalogue et ville libre ; prénom et nom d'une personne. Une opération en cours garde le référent de Studio si Notion n'en a plus.
+- Ce que Studio a retiré (personne, ville recherchée, intervenant) reste retiré ; un client fusionné dans Studio le reste (seules les colonnes du dossier de sa page principale suivent Notion).
+- Un client ou une opération créés dans Studio ne sont jamais modifiés : une page de Notion au même mail (sinon au même nom, sans mail contraire) se relie au client au lieu d'en créer un autre ; une page d'opération se relie à l'opération du même client à la même adresse. Une personne nouvelle dans Notion est d'abord cherchée parmi celles du client (mail, puis nom).
+- Une page qui n'est plus dans Notion (corbeille, page écartée par une décision) retire sa ligne si personne n'y a touché dans Studio et que rien n'y est rattaché (fil, partenaire, fiche, personne ajoutée...) ; sinon la ligne reste, à vérifier (`client_hors_notion_garde`, `operation_hors_notion_gardee`). Une page qui quitte le dossier d'un client toujours repris est simplement détachée.
+- Seul cas encore bloquant : un dossier dont les pages désignent plusieurs clients de Studio (fusion décidée dans Notion) : fusionner ces clients dans Studio, ou garder deux dossiers par une décision « distincts ».
+
+**Rapport des corrections** (`corrections.md`, à chaque passage, simulation comprise) : les colonnes où Studio garde une autre valeur que Notion, avec la valeur de chaque côté et le dernier auteur connu (le fil pour le statut, le chargé, l'étape, le référent, les intervenants et les autres colonnes d'une opération ; sinon la dernière modification de la ligne ; aucun pour les personnes). Il sert aussi à repérer les essais faits sur des données réelles. La console n'en donne que les nombres.
+
+**Correspondances d'avant la fusion à trois** (écrites sans valeurs, jusqu'à la reprise n°3) : l'import retrouve leurs valeurs de départ. Ligne inchangée dans Studio depuis l'import : celles de Studio. Ligne modifiée depuis : celles d'une lecture précédente dont l'empreinte est la bonne, donnée par `--lectures-precedentes <dossier>[,<dossier>]` (les dossiers des lectures des imports précédents, avec leur `decisions.csv`). Introuvables : Studio est gardé pour toute colonne différente de Notion. Le premier import avec la fusion à trois complète toutes les correspondances.
+
+**Retrait** (`retirer-import.ts`) : refusé, sans rien changer, dès que Studio a fait quelque chose sur les lignes reprises (correction, personne retirée ou ajoutée, ligne de Studio reliée, commentaire ou événement du fil) : le retrait le perdrait.
 
 **Contrôles**, qui annulent tout en cas d'écart : pages de chaque base reliées à un client, nombre de clients, une personne principale par client, aucun événement, tâche, notification ni mail créés. Le rapport (`import.md`, noms compris) liste aussi les clients sans chargé, les clients « à compléter », le tableau Étape × statut et les fichiers laissés à la répétition générale.
+
+## Jour de la bascule : copier la recette vers la production
+
+La production n'est jamais remplie depuis Notion. Une fois l'import final fait dans la recette, `import.md` et `corrections.md` relus et la recette figée :
+
+```bash
+npx tsx scripts/reprise-notion/copier-vers-production.ts               # simulation : tout est écrit puis annulé
+npx tsx scripts/reprise-notion/copier-vers-production.ts --appliquer   # pour de vrai
+```
+
+`.env.local` : `DATABASE_URL` (la recette) et `DATABASE_URL_PRODUCTION`, qu'Alvin ajoute lui-même ce jour-là. Chacune doit viser son projet.
+
+**Ce qu'il copie**, en une transaction et en mode reprise : partenaires, clients, personnes, villes recherchées, opérations, intervenants, partenaires d'opération, fil (commentaires et événements) et le schéma `reprise` (pages lues, correspondances, anomalies). Pas les notifications. Les identifiants des lignes sont gardés ; ceux des comptes (nom complet et rôle) et des villes (slug) sont remplacés partout, y compris dans les données des événements, les mentions et les valeurs importées (empreintes recalculées). Les dates de création et les auteurs sont gardés ; « modifié le » prend la date de la copie.
+
+**Refus avant d'écrire** : production non vide, colonnes différentes d'une base à l'autre, compte ou ville sans équivalent unique en production, tâches, documents ou mails sur la recette, fiche liée sur la recette, correspondance sans valeurs importées. **Contrôles** après l'écriture, qui annulent tout : lignes par table, sommes des montants, correspondances qui désignent bien une ligne, empreintes, référent intervenant « charge », aucun identifiant de la recette resté, aucune tâche, notification ni mail créés. Bilan (nombres seulement) dans `donnees/copie-<horodatage>.json`. Un compte cité mais inactif en production est signalé : l'activer avant d'ouvrir le suivi.
 
 ## Ce que garantit la lecture
 
@@ -152,4 +181,7 @@ npx tsx test/reprise-notion.ts
 # avec l'enregistrement, sur une base du banc (jamais une base Supabase) :
 bash test/rls/lancer.sh --db capsul_reprise_script --migrations-seules
 REPRISE_PG_TEST=postgres://postgres:postgres@$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' capsul-pg):5432/capsul_reprise_script npx tsx test/reprise-notion.ts
+# avec la copie vers la production, sur une seconde base du banc :
+bash test/rls/lancer.sh --db capsul_reprise_cible --migrations-seules
+REPRISE_PG_TEST=... REPRISE_PG_TEST_CIBLE=postgres://postgres:postgres@<même adresse>:5432/capsul_reprise_cible npx tsx test/reprise-notion.ts
 ```

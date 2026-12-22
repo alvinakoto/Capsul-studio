@@ -10,6 +10,9 @@
 //      (personnes d'un nom, adresses d'un champ mail, répartition des adresses entre les personnes) ;
 //      rapprochement des clients (clé de nom, niveaux, dossiers, décisions, contrôle, rapports).
 //   4. Enregistrement (si REPRISE_PG_TEST) : nouvelles, inchangées, modifiées, absentes, anomalies, transaction.
+//   5. Import et fusion à trois (la recette fait foi), sur la même base.
+//   6. Copie de la recette vers la production (si REPRISE_PG_TEST_CIBLE, seconde base du banc préparée de la même
+//      façon : test/rls/lancer.sh --db capsul_reprise_cible --migrations-seules), la première base faisant la recette.
 import postgres from 'postgres'
 import { COLONNES } from '../scripts/reprise-notion/bases'
 import { enregistrerLecture } from '../scripts/reprise-notion/base-postgres'
@@ -26,11 +29,15 @@ import { bilan, decisionsARemplir, enMarkdown as rapportRapprochement } from '..
 import { canonique, sha256 } from '../scripts/reprise-notion/commun'
 import { planifierClients } from '../scripts/reprise-notion/import-clients'
 import { planifierOperations } from '../scripts/reprise-notion/import-operations'
-import { importerClients, rapportImport, retirerImport } from '../scripts/reprise-notion/importer'
+import { importerClients, rapportCorrections, rapportImport, retirerImport, type Compteurs, type LecturePrecedente } from '../scripts/reprise-notion/importer'
+import { AVANCEMENT, cleAdresse, clePersonne, fusionner } from '../scripts/reprise-notion/fusion'
+import { copierVersProduction, remplacerIdentifiants } from '../scripts/reprise-notion/copier-vers-production'
 import { lireMembres, resoudreMembres, type Membres } from '../scripts/reprise-notion/membres'
 
 let echecs = 0
 let verifications = 0
+/** Compteurs d'import attendus (mêmes clés, dans le même ordre que ceux de l'import). */
+const C = (x: Partial<Compteurs> = {}): Compteurs => ({ crees: 0, modifies: 0, inchanges: 0, relies: 0, corriges: 0, conflits: 0, ...x })
 function verifier(libelle: string, obtenu: unknown, attendu: unknown) {
   verifications++
   const a = JSON.stringify(obtenu)
@@ -493,7 +500,7 @@ const MEMBRES_OPERATIONS: Membres = { ...MEMBRES_SCENARIO, [NOTION.enzo]: { nom:
 const COMPTES_OPERATIONS: CompteStudio[] = [...COMPTES_SCENARIO, { id: COMPTE_ENZO, email: 'enzo.test@capsul-france.com', actif: true, fonctions: ['deco'] }]
 
 /** Le scénario de l'import des clients, avec des opérations complètes, une opération en plus et deux interactions. */
-function scenarioOperations(modifier: (n: number, p: Record<string, unknown>) => void = () => {}): PageLue[] {
+function scenarioOperations(modifier: (n: number, p: Record<string, unknown>) => void = () => {}, ajoutees: PageScenario[] = []): PageLue[] {
   const titre = (t: string) => ({ type: 'title', title: [{ plain_text: t }] })
   const statut = (nom: string) => ({ type: 'status', status: { name: nom } })
   const date = (d: string | null) => ({ type: 'date', date: d ? { start: d } : null })
@@ -526,7 +533,7 @@ function scenarioOperations(modifier: (n: number, p: Record<string, unknown>) =>
     [42, 'interactions', '2025-03-04', { 'Nom': titre('Note sans client'), 'Date': date('2025-03-04'), 'Client': { type: 'relation', relation: [] },
       'Type': choix('Demande du client'), 'Créé par': { type: 'created_by', created_by: { object: 'user', id: NOTION.lucas } } }],
   ]
-  const pages = scenarioImport((n, p) => { Object.assign(p, complements[n] ?? {}); modifier(n, p) }, enPlus)
+  const pages = scenarioImport((n, p) => { Object.assign(p, complements[n] ?? {}); modifier(n, p) }, [...enPlus, ...ajoutees])
   return pages.map((p) => (p.page_id === PAGE(41) ? { ...p, contenu: 'Il cherche maintenant un T3.' } : p))
 }
 
@@ -601,6 +608,28 @@ function testsOperationsRegles() {
   verifier('Plan : une décision « valeur » donne le prix obtenu', [avecDecision.operations.find((o) => o.page_id === PAGE(22))?.operation.prix_achat, avecDecision.anomalies.some((a) => a.code === 'remise_trop_grande')], [75000, false])
 }
 
+// ─── Fusion à trois (la recette fait foi) ────────────────────────────────────────────────────────────────────
+
+function testsFusion() {
+  const f = fusionner({ a: 1, b: 'studio', c: [1], d: 'S', e: 'pareil' }, { a: 1, b: 'x', c: [1], d: null, e: 'avant' }, { a: 2, b: 'x', c: [2], d: 'N', e: 'pareil' })
+  verifier('Fusion : non touchée suit Notion, corrigée gardée, changée des deux côtés gardée (conflit), même changement des deux côtés égal', [
+    f.champs.map((c) => [c.champ, c.issue]), f.aEcrire, f.resultat, f.corrige, f.conflit,
+  ], [[['a', 'notion'], ['b', 'studio'], ['c', 'notion'], ['d', 'les_deux'], ['e', 'egal']], ['a', 'c'], { a: 2, b: 'studio', c: [2], d: 'S', e: 'pareil' }, true, true])
+  const sans = fusionner({ a: 1, b: 2 }, null, { a: 1, b: 3 })
+  verifier('Fusion sans valeur importée : Studio gardé, rien à écrire', [sans.champs.map((c) => c.issue), sans.aEcrire, sans.resultat, sans.conflit], [['egal', 'sans_base'], [], { a: 1, b: 2 }, false])
+  const g = fusionner(
+    { etape: 'travaux', statut: 'en_cours', motif_abandon: null, x: 1 },
+    { etape: 'compromis', statut: 'en_cours', motif_abandon: null, x: 1 },
+    { etape: 'compromis', statut: 'abandonnee', motif_abandon: 'archive_notion', x: 2 }, [AVANCEMENT])
+  verifier('Fusion par groupe : une colonne corrigée garde tout le groupe de Studio (jamais un mélange refusé par la base)', [
+    g.champs.map((c) => [c.champ, c.issue]), g.aEcrire, g.resultat,
+  ], [[['etape', 'les_deux'], ['statut', 'les_deux'], ['motif_abandon', 'les_deux'], ['x', 'notion']], ['x'], { etape: 'travaux', statut: 'en_cours', motif_abandon: null, x: 2 }])
+  verifier('Adresse et personne comparables', [
+    cleAdresse('12, Bd de la Paix') === cleAdresse('12 boulevard de la paix'), cleAdresse('3 Rue Émile-Zola'), cleAdresse('3 rue Emile Zola') === cleAdresse('4 rue Emile Zola'),
+    clePersonne('Marie', 'Dupont') === clePersonne('DUPONT', 'Marie'), clePersonne(null, null),
+  ], [true, '3 rue emile zola', false, true, ''])
+}
+
 // ─── Enregistrement dans le banc ────────────────────────────────────────────────────────────────────────────
 
 async function testsBase(url: string) {
@@ -647,14 +676,26 @@ async function testsBase(url: string) {
   }
 }
 
+/** Vide les tables du suivi et de la reprise, en mode reprise (aucun événement écrit par les triggers pendant le ménage). */
+async function viderSuivi(sql: postgres.Sql) {
+  await sql.begin(async (tx) => {
+    await tx`set local capsul.reprise = 'on'`
+    await tx`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
+    await tx`delete from public.activites`
+    await tx`delete from public.operation_partenaires`
+    await tx`delete from public.operation_membres`
+    await tx`delete from public.operations`
+    await tx`delete from public.client_villes`
+    await tx`delete from public.contacts`
+    await tx`delete from public.clients`
+    await tx`delete from public.partenaires`
+  })
+}
+
 async function testsImportBase(url: string) {
   const sql = postgres(url, { max: 1, onnotice: () => {} })
   try {
-    await sql`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
-    await sql`delete from public.activites`
-    await sql`delete from public.client_villes`
-    await sql`delete from public.contacts`
-    await sql`delete from public.clients`
+    await viderSuivi(sql)
     // Comptes créés comme par une inscription (on_auth_user_created), puis activés comme depuis le dashboard
     for (const [nom, id] of Object.entries(COMPTES)) {
       await sql`insert into auth.users (id, email, raw_user_meta_data, aud, role)
@@ -684,7 +725,7 @@ async function testsImportBase(url: string) {
     const simulation = await importer(false)
     verifier('Import, simulation : tout est prévu, contrôles au vert, rien n\'est écrit', [
       simulation.applique, simulation.arrete, simulation.clients, simulation.contacts.crees, simulation.controles.every((c) => c.ok), await compter(),
-    ], [false, false, { crees: 5, modifies: 0, inchanges: 0, conflits: 0 }, 6, true, vide])
+    ], [false, false, C({ crees: 5 }), 6, true, vide])
 
     const premier = await importer(true)
     const apres = await compter()
@@ -698,34 +739,66 @@ async function testsImportBase(url: string) {
     verifier('Import : colonnes d\'un client repris (date de Notion, sans auteur, origine inconnue)', [
       dupont.statut, dupont.charge_id, dupont.budget, dupont.origine, (dupont.created_at as Date).toISOString(), dupont.created_by, dupont.a_completer, dupont.campagne,
     ], ['libre', COMPTES.florian, '150000.00', 'inconnue', '2025-02-01T09:00:00.000Z', null, false, 'Contacté'])
+    const gardees = await sql<{ empreinte: string; valeurs: Record<string, unknown> | null }[]>`select empreinte, valeurs from reprise.correspondances`
+    verifier('Import : chaque correspondance garde les valeurs importées, dont l\'empreinte est le sha256', [
+      gardees.filter((l) => l.valeurs).length, gardees.every((l) => l.valeurs && sha256(canonique(l.valeurs)) === l.empreinte),
+    ], [15, true])
 
     const second = await importer(true)
     verifier('Import rejoué sur les mêmes données : aucun changement', [second.clients, second.contacts, second.villes, second.correspondances, await compter()],
-      [{ crees: 0, modifies: 0, inchanges: 5, conflits: 0 }, { crees: 0, modifies: 0, inchanges: 6, conflits: 0 }, { ajoutees: 0, retirees: 0 }, 0, apres])
+      [C({ inchanges: 5 }), C({ inchanges: 6 }), { ajoutees: 0, retirees: 0 }, 0, apres])
 
-    // Un client modifié dans Studio n'est jamais écrasé ; une page modifiée dans Notion met son client à jour
+    // Studio corrige les notes du client 2 ; Notion change le budget des clients 2 et 3 : la correction reste, le budget suit Notion
     await sql`update public.clients set notes = 'Modifié dans Studio' where notion_id = ${PAGE(2)}`
-    pages = scenarioImport((n, p) => { if (n === 3) (p as Record<string, unknown>)['Budget'] = { type: 'number', number: 200000 } })
+    pages = scenarioImport((n, p) => {
+      if (n === 3) p['Budget'] = { type: 'number', number: 200000 }
+      if (n === 2) p['Budget'] = { type: 'number', number: 120000 }
+    })
     await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-11T10:00:00Z'), ecarts: {} })
     const troisieme = await importer(true)
     const lignes = await sql`select notion_id, notes, budget::text from public.clients where notion_id = any(${[PAGE(2), PAGE(3)]})`
-    verifier('Import : conflit laissé tel quel (à vérifier), page modifiée dans Notion reprise', [
+    verifier('Import : correction de Studio gardée, colonne non touchée reprise de Notion (fusion colonne par colonne)', [
       troisieme.clients, troisieme.anomalies.filter((a) => a.code === 'conflit').length,
-      lignes.map((l) => [l.notion_id.slice(-2), l.notes, l.budget]).sort(),
-    ], [{ crees: 0, modifies: 1, inchanges: 3, conflits: 1 }, 1, [['02', 'Modifié dans Studio', '100000.00'], ['03', 'Téléphone non reconnu dans Notion : 12', '200000.00']]])
+      lignes.map((l) => [l.notion_id.slice(-2), l.notes, l.budget]).sort(), troisieme.corrections.map((c) => [c.table, c.champ, c.issue, c.studio, c.notion]),
+    ], [C({ modifies: 2, inchanges: 3, corriges: 1 }), 0, [['02', 'Modifié dans Studio', '120000.00'], ['03', 'Téléphone non reconnu dans Notion : 12', '200000.00']],
+      [['clients', 'notes', 'studio', 'Modifié dans Studio', null]]])
+
+    // Notion change aussi les notes du client 2 : changées des deux côtés, Studio gardé, à vérifier (sa copie des propriétés de
+    // Notion, elle, suit Notion : le client compte comme modifié)
+    pages = scenarioImport((n, p) => {
+      if (n === 3) p['Budget'] = { type: 'number', number: 200000 }
+      if (n === 2) { p['Budget'] = { type: 'number', number: 120000 }; p['Informations'] = { type: 'rich_text', rich_text: [{ plain_text: 'Nouvelle info' }] } }
+    })
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-11T11:00:00Z'), ecarts: {} })
+    const quatrieme = await importer(true)
+    verifier('Import : colonne changée des deux côtés, Studio gardé, conflit à vérifier qui nomme la colonne', [
+      quatrieme.clients, quatrieme.anomalies.filter((a) => a.code === 'conflit').map((a) => [a.gravite, (a.donnees as { champs: string[] }).champs]),
+      (await sql`select notes from public.clients where notion_id = ${PAGE(2)}`)[0].notes, quatrieme.corrections.map((c) => [c.champ, c.issue, c.notion]),
+    ], [C({ modifies: 1, inchanges: 4, corriges: 1, conflits: 1 }), [['a_verifier', ['notes']]], 'Modifié dans Studio', [['notes', 'les_deux', 'Nouvelle info']]])
 
     const dejaLue = pages.map((p) => (p.page_id === PAGE(12) ? { ...p, empreinte: 'f'.repeat(64) } : p))
     const autreLecture = await importer(true, dejaLue)
     verifier('Import refusé si la lecture n\'est pas celle que la base garde (rien n\'est écrit)', [autreLecture.arrete, autreLecture.applique, autreLecture.anomalies.filter((a) => a.gravite === 'bloquante').map((a) => a.code), await compter()],
       [true, false, ['lecture_differente'], { ...apres, anomalies: (await compter()).anomalies }])
-    const ignorer: Decision[] = [{ base: 'clients_capsul', page_id: PAGE(12), decision: 'ignorer', cible: null, valeur: null }]
-    const apresImport = await importer(true, pages, ignorer)
-    verifier('Import refusé si une page déjà importée change de dossier (retirer l\'import puis le relancer)', [apresImport.arrete, apresImport.anomalies.filter((a) => a.gravite === 'bloquante').map((a) => a.code)],
-      [true, ['page_importee_hors_dossier']])
-    const rapport = rapportImport(troisieme, { cible: 'banc', lecture: '2026-12-11', decisions: null })
-    verifier('Rapport d\'import : bilan, contrôles et clients sans chargé', [rapport.includes('| Clients | 0 | 1 | 3 | 1 |'), rapport.includes('Clients importés | 5 | 5 | ok'), rapport.includes('Sans chargé (liste « à attribuer ») : 2')],
-      [true, true, true])
 
+    // Une page écartée après un import quitte son client, qui suit sa nouvelle page principale ; sa personne est reconnue par son nom
+    const ignorer: Decision[] = [{ base: 'clients_capsul', page_id: PAGE(12), decision: 'ignorer', cible: null, valeur: null }]
+    const ecartee = await importer(false, pages, ignorer)
+    verifier('Page écartée après un import : retirée de son client, personne reconnue par son nom, rien de bloquant (simulation)', [
+      ecartee.arrete, ecartee.clients, ecartee.contacts, ecartee.anomalies.filter((a) => a.gravite === 'bloquante').length,
+      ecartee.anomalies.filter((a) => ['page_detachee', 'personne_reliee'].includes(a.code)).map((a) => [a.code, a.page_id?.slice(-2)]), ecartee.controles.filter((c) => !c.ok),
+    ], [false, C({ modifies: 1, inchanges: 4, corriges: 1 }), C({ inchanges: 5, relies: 1 }), 0, [['personne_reliee', '22'], ['page_detachee', '12']], []])
+
+    const rapport = rapportImport(troisieme, { cible: 'banc', lecture: '2026-12-11', decisions: null })
+    verifier('Rapport d\'import : bilan, contrôles et clients sans chargé', [rapport.includes('| Clients | 0 | 2 | 3 | 0 | 1 | 0 |'), rapport.includes('Clients importés | 5 | 5 | ok'), rapport.includes('Sans chargé dans Notion (liste « à attribuer ») : 2')],
+      [true, true, true])
+    const corrections = rapportCorrections(quatrieme, { cible: 'banc', lecture: '2026-12-11' })
+    verifier('Rapport des corrections : ligne, colonne, valeur gardée, valeur de Notion, issue', corrections.includes('| SCI Les Tilleuls | Notes | Modifié dans Studio | Nouvelle info | **changé des deux côtés** |'), true)
+
+    let refus = ''
+    try { await retirerImport(url, { appliquer: false }) } catch (e) { refus = (e as { code?: string }).code ?? 'erreur' }
+    verifier('Retrait refusé dès que Studio a corrigé une ligne reprise (rien n\'est retiré)', [refus, (await compter()).clients], ['corrections_studio', 6])
+    await sql`update public.clients set notes = 'Nouvelle info' where notion_id = ${PAGE(2)}`
     const essai = await retirerImport(url, { appliquer: false })
     const retrait = await retirerImport(url, { appliquer: true })
     const reste = await sql`select nom from public.clients`
@@ -737,16 +810,119 @@ async function testsImportBase(url: string) {
   }
 }
 
+async function testsFusionBase(url: string) {
+  const sql = postgres(url, { max: 1, onnotice: () => {} })
+  try {
+    await viderSuivi(sql)
+    for (const [nom, id] of Object.entries(COMPTES)) {
+      await sql`insert into auth.users (id, email, raw_user_meta_data, aud, role)
+                values (${id}, ${`${nom}.test@capsul-france.com`}, ${sql.json({ full_name: `${nom} TEST` })}, 'authenticated', 'authenticated')
+                on conflict (id) do nothing`
+    }
+    await sql`update public.users set actif = true, fonctions = '{charge}' where id = any(${[COMPTES.florian, COMPTES.jules]}::uuid[])`
+    await sql`update public.users set actif = true, fonctions = '{direction,charge}', role = 'admin' where id = ${COMPTES.lucas}::uuid`
+    for (const [slug, nom] of [['reims', 'Reims'], ['chalons-en-champagne', 'Châlons-en-Champagne'], ['troyes', 'Troyes']]) {
+      await sql`insert into public.villes (nom, slug) values (${nom}, ${slug}) on conflict (slug) do nothing`
+    }
+    const toutes: PageLue['base'][] = ['suivi_projets', 'clients_recherche', 'clients_capsul', 'interactions', 'campagne_partenaires_2025']
+    const importer = (appliquer: boolean, p: PageLue[], precedentes: LecturePrecedente[] = []) => importerClients(url, {
+      pages: p, rapprochement: rapprocher(p, []), membres: MEMBRES_SCENARIO, cible: 'banc', options: { chargeDesClientsACompleter: 'operation_recente' }, appliquer,
+      lecturesPrecedentes: precedentes,
+    })
+    const commeStudio = <T>(id: string, f: (tx: postgres.TransactionSql) => Promise<T>) => sql.begin(async (tx) => {
+      await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: id, role: 'authenticated' })}, true)`
+      return f(tx)
+    })
+    const idClient = async (n: number) => (await sql`select cible_id from reprise.correspondances where table_cible = 'clients' and page_id = ${PAGE(n)}`)[0].cible_id as string
+
+    const premieres = scenarioImport()
+    await enregistrerLecture(url, { pages: premieres, basesLues: toutes, debut: new Date('2026-12-10T10:00:00Z'), ecarts: {} })
+    await importer(true, premieres)
+
+    // Correspondances d'avant la fusion à trois (sans valeurs) : valeurs de départ prises dans Studio pour une ligne inchangée,
+    // dans la lecture précédente pour une ligne corrigée depuis (sinon introuvables : Studio gardé)
+    await sql`update reprise.correspondances set valeurs = null`
+    await sql`update public.clients set notes = 'Corrigé dans Studio' where notion_id = ${PAGE(3)}`
+    const budget3 = (n: number, p: Record<string, unknown>) => { if (n === 3) p['Budget'] = { type: 'number', number: 210000 } }
+    let pages = scenarioImport(budget3)
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-11T10:00:00Z'), ecarts: {} })
+    const sansLecture = await importer(false, pages)
+    const avecLecture = await importer(true, pages, [{ nom: 'premiere', pages: premieres, decisions: [] }])
+    const martin = (await sql`select notes, budget::text from public.clients where notion_id = ${PAGE(3)}`)[0]
+    verifier('Valeurs de départ : Studio pour une ligne inchangée, lecture précédente pour une ligne corrigée depuis, sinon Studio gardé', [
+      sansLecture.depart, sansLecture.corrections.filter((c) => c.table === 'clients').map((c) => [c.champ, c.issue]).sort(),
+      avecLecture.depart, avecLecture.clients, [martin.notes, martin.budget], (await sql`select count(*)::int as n from reprise.correspondances where valeurs is null`)[0].n,
+    ], [{ studio: 10, lecture: 0, introuvables: 1 }, [['budget', 'sans_base'], ['notes', 'sans_base']],
+      { studio: 10, lecture: 1, introuvables: 0 }, C({ modifies: 1, inchanges: 4, corriges: 1 }), ['Corrigé dans Studio', '210000.00'], 0])
+
+    // Studio retire Marie Dupont et ajoute Claire Martin ; Notion ajoute Claire au nom du client 3
+    await sql`delete from public.contacts where email = 'marie.dupont@x.fr'`
+    await sql`insert into public.contacts (client_id, prenom, nom, est_principal) values (${await idClient(3)}::uuid, 'Claire', 'Martin', false)`
+    const avecClaire = (n: number, p: Record<string, unknown>) => { budget3(n, p); if (n === 3) p['Prénom et nom'] = { type: 'title', title: [{ plain_text: 'Paul et Claire Martin' }] } }
+    pages = scenarioImport(avecClaire)
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-12T10:00:00Z'), ecarts: {} })
+    const personnes = await importer(true, pages)
+    const contacts3 = await sql`select prenom, nom from public.contacts where client_id = ${await idClient(3)}::uuid order by prenom`
+    verifier('Personne retirée dans Studio : pas recréée ; ajoutée dans Studio puis dans Notion : reliée, pas en double', [
+      personnes.arrete, personnes.contacts, personnes.anomalies.filter((a) => ['personne_retiree_studio', 'personne_reliee'].includes(a.code)).map((a) => a.code),
+      (await sql`select count(*)::int as n from public.contacts where email = 'marie.dupont@x.fr'`)[0].n, contacts3.map((l) => [l.prenom, l.nom]),
+      (await sql`select nom from public.clients where id = ${await idClient(3)}::uuid`)[0].nom,
+    ], [false, C({ modifies: 1, inchanges: 4, relies: 1 }), ['personne_retiree_studio', 'personne_reliee'], 0, [['Claire', 'Martin'], ['Paul', null]], 'Paul et Claire Martin'])
+
+    // Client créé dans Studio (Florian), puis la même cliente apparaît dans Notion, au même mail : reliée, jamais modifiée
+    const sophie = await commeStudio(COMPTES.florian, async (tx) => {
+      const [c] = await tx`insert into public.clients (nom, origine, date_signature_contrat) values ('Sophie Durand', 'site', '2026-12-01') returning id::text`
+      await tx`insert into public.contacts (client_id, prenom, nom, email, est_principal) values (${c.id}::uuid, 'Sophie', 'Durand', 'sophie@x.fr', true)`
+      return c.id as string
+    })
+    const pageSophie = (budget: number): PageScenario => [4, 'clients_recherche', '2026-12-02', {
+      'Prénom et nom': { type: 'title', title: [{ plain_text: 'Sophie Durand' }] }, 'E-mail': { type: 'email', email: 'sophie@x.fr' },
+      'Téléphone': { type: 'phone_number', phone_number: null }, 'Attribution': { type: 'people', people: [] }, 'Date d\'entrée': { type: 'date', date: null },
+      'Budget': { type: 'number', number: budget }, 'Informations': { type: 'rich_text', rich_text: [] }, 'Villes': { type: 'multi_select', multi_select: [] },
+      'État client': { type: 'status', status: null }, 'Exploitation': { type: 'multi_select', multi_select: [] },
+    }]
+    pages = scenarioImport(avecClaire, [pageSophie(90000)])
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-13T10:00:00Z'), ecarts: {} })
+    const reliee = await importer(true, pages)
+    pages = scenarioImport(avecClaire, [pageSophie(95000)])
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-13T11:00:00Z'), ecarts: {} })
+    const ensuite = await importer(true, pages)
+    const sophieEnBase = (await sql`select nom, budget, origine, created_by::text, (select count(*)::int from public.contacts k where k.client_id = c.id) as personnes from public.clients c where id = ${sophie}::uuid`)[0]
+    verifier('Client créé dans Studio puis dans Notion (même mail) : relié sans doublon, jamais modifié, même quand Notion change', [
+      reliee.clients.relies, reliee.clients.crees, await idClient(4), reliee.anomalies.filter((a) => ['client_relie_studio', 'personnes_non_reprises'].includes(a.code)).map((a) => a.code),
+      reliee.corrections.filter((c) => c.id === sophie).map((c) => [c.champ, c.issue, c.creeDansStudio]).sort(), ensuite.clients.modifies,
+      [sophieEnBase.nom, sophieEnBase.budget, sophieEnBase.origine, sophieEnBase.created_by, sophieEnBase.personnes],
+    ], [1, 0, sophie, ['client_relie_studio', 'personnes_non_reprises'],
+      [['budget', 'sans_base', true], ['date_signature_contrat', 'sans_base', true], ['origine', 'sans_base', true]], 0,
+      ['Sophie Durand', null, 'site', COMPTES.florian, 1]])
+
+    // Fusion dans Studio (Lucas, admin) du client 2 dans le client 3, puis Notion passe le client 3 en OFF : rien ne bloque,
+    // le client 3 suit Notion pour son statut et garde ce que la fusion a réuni
+    const id2 = await idClient(2)
+    const id3 = await idClient(3)
+    await commeStudio(COMPTES.lucas, (tx) => tx`select public.fusionner_clients(${id2}::uuid, ${id3}::uuid)`)
+    pages = scenarioImport((n, p) => { avecClaire(n, p); if (n === 3) p['État client'] = { type: 'status', status: { name: 'OFF' } } }, [pageSophie(95000)])
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-14T10:00:00Z'), ecarts: {} })
+    const fusion = await importer(true, pages)
+    const client3 = (await sql`select statut, exploitations_recherchees from public.clients where id = ${id3}::uuid`)[0]
+    verifier('Client fusionné dans Studio : l\'import continue, le dossier de sa page principale suit Notion, la fusion reste', [
+      fusion.arrete, fusion.anomalies.filter((a) => a.gravite === 'bloquante').length, fusion.anomalies.filter((a) => a.code === 'client_fusionne').map((a) => a.gravite),
+      [client3.statut, client3.exploitations_recherchees], await idClient(2), (await sql`select count(*)::int as n from public.clients where id = ${id2}::uuid`)[0].n,
+      fusion.controles.filter((c) => !c.ok),
+    ], [false, 0, ['info'], ['off', ['rp']], id3, 0, []])
+
+    let refus = ''
+    try { await retirerImport(url, { appliquer: false }) } catch (e) { refus = (e as { code?: string }).code ?? 'erreur' }
+    verifier('Retrait refusé : corrections, personne retirée, client de Studio relié et fil de la fusion', refus, 'corrections_studio')
+  } finally {
+    await sql.end({ timeout: 5 })
+  }
+}
+
 async function testsImportOperationsBase(url: string) {
   const sql = postgres(url, { max: 1, onnotice: () => {} })
   try {
-    await sql`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
-    await sql`delete from public.activites`
-    await sql`delete from public.operation_membres`
-    await sql`delete from public.operations`
-    await sql`delete from public.client_villes`
-    await sql`delete from public.contacts`
-    await sql`delete from public.clients`
+    await viderSuivi(sql)
     const comptes: [string, string, string[]][] = [['florian', COMPTES.florian, ['charge']], ['lucas', COMPTES.lucas, ['direction', 'charge']], ['jules', COMPTES.jules, ['charge']], ['enzo', COMPTE_ENZO, ['deco']]]
     for (const [nom, id, fonctions] of comptes) {
       await sql`insert into auth.users (id, email, raw_user_meta_data, aud, role)
@@ -775,12 +951,12 @@ async function testsImportOperationsBase(url: string) {
     const simulation = await importer(false)
     verifier('Import des opérations, simulation : contrôles au vert, rien n\'est écrit', [
       simulation.applique, simulation.arrete, simulation.operations, simulation.controles.filter((c) => !c.ok), await compter(),
-    ], [false, false, { crees: 4, modifies: 0, inchanges: 0, conflits: 0 }, [], vide])
+    ], [false, false, C({ crees: 4 }), [], vide])
 
     const premier = await importer(true)
     verifier('Import des opérations : 4 opérations, 3 intervenants en plus des référents, 5 événements repris, aucun autre', [
       premier.applique, premier.operations.crees, premier.intervenants, premier.evenements, premier.controles.filter((c) => !c.ok), await compter(),
-    ], [true, 4, { ajoutes: 3, retires: 0 }, { crees: 5, modifies: 0 }, [], { operations: 4, membres: 7, reprises: 5, autres: 0, corresp: 9 }])
+    ], [true, 4, { ajoutes: 3, retires: 0 }, { crees: 5, modifies: 0, retires: 0 }, [], { operations: 4, membres: 7, reprises: 5, autres: 0, corresp: 9 }])
     const lignes = await sql`
       select right(o.notion_id, 2) as n, o.etape, o.statut, o.charge_id::text, o.charge_historique, o.intervenants_historiques, o.ville_id::text,
              o.ville_autre, o.type_bien, o.nature, o.projet_supp, o.date_acte::text, o.date_acte_prevue::text, o.prix_achat::text, o.created_at,
@@ -802,16 +978,16 @@ async function testsImportOperationsBase(url: string) {
 
     const second = await importer(true)
     verifier('Import des opérations rejoué : aucun changement', [second.operations, second.intervenants, second.evenements, second.correspondances, await compter()],
-      [{ crees: 0, modifies: 0, inchanges: 4, conflits: 0 }, { ajoutes: 0, retires: 0 }, { crees: 0, modifies: 0 }, 0, { operations: 4, membres: 7, reprises: 5, autres: 0, corresp: 9 }])
+      [C({ inchanges: 4 }), { ajoutes: 0, retires: 0 }, { crees: 0, modifies: 0, retires: 0 }, 0, { operations: 4, membres: 7, reprises: 5, autres: 0, corresp: 9 }])
 
     // Studio : l'opération 21 change d'étape (événement « etape » écrit par la base) ; Notion : un prix décidé pour la 22
     await sql`update public.operations set etape = 'travaux' where notion_id = ${PAGE(21)}`
     const decisions: Decision[] = [{ base: 'suivi_projets', page_id: PAGE(22), decision: 'valeur', cible: null, valeur: '75000' }]
     const troisieme = await importer(true, pages, decisions)
     const apres = await sql`select right(notion_id, 2) as n, etape, prix_achat::text from public.operations where notion_id = any(${[PAGE(21), PAGE(22)]}) order by notion_id`
-    verifier('Import des opérations : modification faite dans Studio laissée telle quelle, prix décidé repris', [
-      troisieme.operations, troisieme.controles.filter((c) => !c.ok), apres.map((l) => [l.n, l.etape, l.prix_achat]),
-    ], [{ crees: 0, modifies: 1, inchanges: 2, conflits: 1 }, [], [['21', 'travaux', '196000.00'], ['22', 'terminee', '75000.00']]])
+    verifier('Import des opérations : étape corrigée dans Studio gardée, prix décidé repris', [
+      troisieme.operations, troisieme.controles.filter((c) => !c.ok), apres.map((l) => [l.n, l.etape, l.prix_achat]), troisieme.corrections.map((c) => [c.champ, c.issue, c.studio, c.notion]),
+    ], [C({ modifies: 1, inchanges: 3, corriges: 1 }), [], [['21', 'travaux', '196000.00'], ['22', 'terminee', '75000.00']], [['etape', 'studio', 'travaux', 'compromis']]])
 
     // Notion : la 24 n'a plus que Florian ; Enzo et l'ancien collaborateur sortent
     pages = scenarioOperations((n, p) => { if (n === 24) p['Personne assignées'] = { type: 'people', people: [{ object: 'user', id: NOTION.florian }] } })
@@ -824,13 +1000,179 @@ async function testsImportOperationsBase(url: string) {
 
     let refus = ''
     try { await retirerImport(url, { appliquer: true }) } catch (e) { refus = (e as { code?: string }).code ?? 'erreur' }
-    verifier('Retrait refusé tant qu\'un événement écrit dans Studio vise une opération reprise (rien n\'est retiré)', [refus, (await compter()).operations], ['23503', 4])
-    await sql`delete from public.activites where evenement is distinct from 'import_notion'`
+    verifier('Retrait refusé tant que Studio a corrigé une opération reprise ou écrit dans le fil (rien n\'est retiré)', [refus, (await compter()).operations], ['corrections_studio', 4])
+    await sql.begin(async (tx) => {
+      await tx`set local capsul.reprise = 'on'`
+      await tx`update public.operations set etape = 'compromis' where notion_id = ${PAGE(21)}`
+      await tx`delete from public.activites where evenement is distinct from 'import_notion'`
+    })
     const retrait = await retirerImport(url, { appliquer: true })
     verifier('Retrait de l\'import : opérations, intervenants et événements repris compris', [retrait.operations, retrait.evenements, retrait.clients, await compter()],
       [4, 5, 5, { operations: 0, membres: 0, reprises: 0, autres: 0, corresp: 0 }])
+
+    // ─── La recette fait foi, opérations : réimport, puis corrections de Studio et changements de Notion ───
+    pages = scenarioOperations()
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-16T10:00:00Z'), ecarts: {} })
+    await importer(true, pages)
+    const commeStudio = <T>(id: string, f: (tx: postgres.TransactionSql) => Promise<T>) => sql.begin(async (tx) => {
+      await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: id, role: 'authenticated' })}, true)`
+      return f(tx)
+    })
+    const idOp = async (n: number) => (await sql`select id::text from public.operations where notion_id = ${PAGE(n)}`)[0].id as string
+    const op21 = await idOp(21)
+    // Studio (Florian) : la 21 passe en Travaux et Jules la suit ; une opération créée chez Paul Martin, au 7 rue des Lilas
+    await commeStudio(COMPTES.florian, async (tx) => {
+      await tx`update public.operations set etape = 'travaux' where id = ${op21}::uuid`
+      await tx`insert into public.operation_membres (operation_id, user_id, role) values (${op21}::uuid, ${COMPTES.jules}::uuid, 'suivi')`
+      await tx`insert into public.operations (client_id, adresse, nature, etape, statut, charge_id)
+               select client_id, '7, Rue des Lilas, Troyes', 'locatif', 'offre_validee', 'en_cours', ${COMPTES.florian}::uuid
+                 from public.operations where notion_id = ${PAGE(24)}`
+    })
+    const opStudio = (await sql`select id::text from public.operations where notion_id is null`)[0].id as string
+    // Notion : budget travaux de la 21 changé, la même opération des Lilas apparaît
+    const lilas: PageScenario = [25, 'suivi_projets', '2026-12-16', {
+      'Client': { type: 'rich_text', rich_text: [{ plain_text: 'Paul Martin' }] }, 'Adresse du projet': { type: 'title', title: [{ plain_text: '7 rue des Lilas, Troyes' }] },
+      'État': { type: 'status', status: { name: 'En ccours' } }, 'Etape': { type: 'status', status: { name: 'Compromis' } }, 'Ville': { type: 'select', select: { name: 'Troyes' } },
+      'Type': { type: 'select', select: { name: 'T3' } }, 'Étiquettes': { type: 'multi_select', multi_select: [{ name: 'Projet Immo' }] },
+      'Prix d\'achat': { type: 'number', number: 120000 }, 'Montant négocié': { type: 'number', number: 0 }, 'Budget Travaux': { type: 'number', number: 20000 },
+      'Budget Décoration': { type: 'number', number: null }, 'Honoraires CAPSUL achat': { type: 'number', number: null },
+      'Date offre validée': { type: 'date', date: null }, 'Date signature compromis': { type: 'date', date: { start: '2026-12-10' } },
+      'Date limite obtention prêt': { type: 'date', date: null }, 'Date acte authentique': { type: 'date', date: null },
+      'Personne assignées': { type: 'people', people: [{ object: 'user', id: NOTION.florian }] },
+    }]
+    pages = scenarioOperations((n, p) => { if (n === 21) p['Budget Travaux'] = { type: 'number', number: 35000 } }, [lilas])
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-17T10:00:00Z'), ecarts: {} })
+    const cinquieme = await importer(true, pages)
+    const o21 = (await sql`select etape, budget_travaux::text, (select string_agg(right(m.user_id::text, 1) || m.role, ',' order by m.role) from public.operation_membres m where m.operation_id = o.id) as membres from public.operations o where o.id = ${op21}::uuid`)[0]
+    const lilasEnBase = (await sql`select etape, statut, adresse, notion_id, (select count(*)::int from public.activites a where a.operation_id = o.id and a.evenement = 'import_notion') as reprises from public.operations o where o.id = ${opStudio}::uuid`)[0]
+    verifier('Recette fait foi, opérations : étape et intervenant de Studio gardés (avec leur auteur), budget repris de Notion ; opération créée dans Studio reliée, jamais modifiée', [
+      cinquieme.arrete, cinquieme.operations, [o21.etape, o21.budget_travaux, o21.membres],
+      cinquieme.corrections.filter((c) => c.id === op21).map((c) => [c.champ, c.issue, c.auteur]),
+      [lilasEnBase.etape, lilasEnBase.statut, lilasEnBase.adresse, lilasEnBase.notion_id, lilasEnBase.reprises],
+      cinquieme.anomalies.filter((a) => a.code === 'operation_reliee_studio').map((a) => a.page_id?.slice(-2)),
+      (await sql`select cible_id from reprise.correspondances where table_cible = 'operations' and page_id = ${PAGE(25)}`)[0]?.cible_id,
+    ], [false, C({ modifies: 1, inchanges: 3, relies: 1, corriges: 2 }), ['travaux', '35000.00', '1charge,4deco,3suivi'],
+      [['etape', 'studio', 'florian TEST'], ['intervenants', 'studio', 'florian TEST']],
+      ['offre_validee', 'en_cours', '7, Rue des Lilas, Troyes', null, 0], ['25'], opStudio])
+
+    // Notion : la 23 (seule opération de son client « à compléter »), la 24 et l'interaction 41 mises à la corbeille ;
+    // Studio : un commentaire sur la 24. La 23 et son client partent, la 24 reste (à vérifier), l'événement de la 41 part.
+    const op23 = await idOp(23)
+    const op24b = await idOp(24)
+    const client23 = (await sql`select client_id::text from public.operations where id = ${op23}::uuid`)[0].client_id as string
+    await sql`insert into public.activites (client_id, operation_id, type, auteur_id, contenu)
+              select client_id, id, 'commentaire', ${COMPTES.florian}::uuid, 'Visite faite' from public.operations where id = ${op24b}::uuid`
+    pages = scenarioOperations((n, p) => { if (n === 21) p['Budget Travaux'] = { type: 'number', number: 35000 } }, [lilas])
+      .filter((p) => ![PAGE(23), PAGE(24), PAGE(41)].includes(p.page_id))
+    await enregistrerLecture(url, { pages, basesLues: toutes, debut: new Date('2026-12-18T10:00:00Z'), ecarts: {} })
+    const sixieme = await importer(true, pages)
+    const restent = await sql`select id::text from public.operations where id = any(${[op23, op24b]}::uuid[])`
+    verifier('Pages mises à la corbeille : opération et client intacts retirés, opération commentée dans Studio gardée, événement de l\'interaction retiré', [
+      sixieme.arrete, sixieme.horsNotion, sixieme.evenements.retires, restent.map((l) => l.id),
+      (await sql`select count(*)::int as n from public.clients where id = ${client23}::uuid`)[0].n,
+      sixieme.anomalies.filter((a) => ['client_retire', 'operation_hors_notion_gardee'].includes(a.code)).map((a) => [a.code, a.gravite]),
+      sixieme.controles.filter((c) => !c.ok),
+      (await sql`select count(*)::int as n from reprise.correspondances where cible_id = any(${[op23, client23]})`)[0].n,
+    ], [false, { clientsRetires: 1, clientsGardes: 0, operationsRetirees: 1, operationsGardees: 1 }, 2, [op24b], 0,
+      [['client_retire', 'info'], ['operation_hors_notion_gardee', 'a_verifier']], [], 0])
+    const rejoue = await importer(false, pages)
+    verifier('Pages mises à la corbeille, import rejoué : opération gardée toujours signalée, rien d\'autre', [rejoue.arrete, rejoue.horsNotion, rejoue.operations.crees + rejoue.operations.modifies],
+      [false, { clientsRetires: 0, clientsGardes: 0, operationsRetirees: 0, operationsGardees: 1 }, 0])
+
+    refus = ''
+    try { await retirerImport(url, { appliquer: false }) } catch (e) { refus = (e as { message?: string }).message ?? 'erreur' }
+    verifier('Retrait refusé : il perdrait ce que Studio a fait (corrections, opération de Studio reliée, fil)', [refus.startsWith('Retrait refusé'), refus.includes('créée(s) dans Studio')], [true, true])
   } finally {
     await sql.end({ timeout: 5 })
+  }
+}
+
+async function testsCopieBase(source: string, cible: string) {
+  const src = postgres(source, { max: 1, onnotice: () => {} })
+  const dst = postgres(cible, { max: 1, onnotice: () => {} })
+  try {
+    // Recette : l'état laissé par les tests des opérations, plus un partenaire sur une opération et un commentaire qui
+    // mentionne Florian
+    await src.begin(async (tx) => {
+      await tx`set local capsul.reprise = 'on'`
+      await tx`delete from public.operation_partenaires`
+      await tx`delete from public.partenaires`
+    })
+    const op21 = (await src`select id::text, client_id::text from public.operations where notion_id = ${PAGE(21)}`)[0]
+    await src.begin(async (tx) => {
+      await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: COMPTES.florian, role: 'authenticated' })}, true)`
+      const [p] = await tx`insert into public.partenaires (nom, categories) values ('Courtier du banc', '{courtier}') returning id::text`
+      await tx`insert into public.operation_partenaires (operation_id, partenaire_id, role) values (${op21.id}::uuid, ${p.id}::uuid, 'courtier')`
+      await tx`insert into public.activites (client_id, operation_id, type, auteur_id, contenu, mentions)
+               values (${op21.client_id}::uuid, ${op21.id}::uuid, 'commentaire', ${COMPTES.florian}::uuid, ${`Voir avec <@${COMPTES.florian}> demain`}, ${[COMPTES.florian]}::uuid[])`
+    })
+    // Production : vide, mêmes comptes (nom complet et rôle) et mêmes villes (slug), sous d'autres identifiants
+    await dst.begin(async (tx) => {
+      await tx`set local capsul.reprise = 'on'`
+      for (const t of ['public.activites', 'public.operation_partenaires', 'public.operation_membres', 'public.operations', 'public.client_villes', 'public.contacts', 'public.clients', 'public.partenaires']) await tx.unsafe(`delete from ${t}`)
+      await tx`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
+    })
+    const comptes = await src<{ id: string; email: string; nom: string; role: string; actif: boolean; fonctions: string[] }[]>`
+      select id::text, email, full_name as nom, role, actif, fonctions from public.users order by email`
+    const idCible = (id: string) => `c${id.slice(1)}`
+    for (const c of comptes) {
+      await dst`insert into auth.users (id, email, raw_user_meta_data, aud, role)
+                values (${idCible(c.id)}, ${c.email}, ${dst.json({ full_name: c.nom })}, 'authenticated', 'authenticated') on conflict (id) do nothing`
+      await dst`update public.users set actif = ${c.actif}, fonctions = ${c.fonctions}::text[], role = ${c.role} where id = ${idCible(c.id)}::uuid`
+    }
+    const villesSource = await src<{ id: string; slug: string; nom: string }[]>`select id::text, slug, nom from public.villes`
+    for (const v of villesSource) await dst`insert into public.villes (nom, slug) values (${v.nom}, ${v.slug}) on conflict (slug) do nothing`
+    const villeCible = new Map((await dst<{ id: string; slug: string }[]>`select id::text, slug from public.villes`).map((v) => [v.slug, v.id]))
+
+    verifier('Copie : identifiants de comptes et de villes remplacés partout (valeur, « compte:rôle », jeton de mention), le reste gardé', (() => {
+      const manquants = new Set<string>()
+      const r = remplacerIdentifiants({ a: 'u1', b: ['u1:deco', 'x'], c: 'Voir <@00000000-0000-4000-8000-000000000001> et <@00000000-0000-4000-8000-000000000009>', d: 'v1' },
+        new Map([['u1', 'p1'], ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000aa']]), new Set(['00000000-0000-4000-8000-000000000009']), manquants)
+      return [r, [...manquants]]
+    })(), [{ a: 'u1', b: ['u1:deco', 'x'], c: 'Voir <@00000000-0000-4000-8000-0000000000aa> et <@00000000-0000-4000-8000-000000000009>', d: 'v1' }, ['00000000-0000-4000-8000-000000000009']])
+
+    const compter = async () => (await dst<{ n: number }[]>`select ((select count(*) from public.clients) + (select count(*) from public.operations) + (select count(*) from reprise.correspondances))::int as n`)[0].n
+    // Un compte cité sans équivalent en production : refus, rien n'est écrit
+    await dst`update public.users set full_name = 'Autre nom' where id = ${idCible(COMPTES.jules)}::uuid`
+    const refus = await copierVersProduction(source, cible, { appliquer: true })
+    await dst`update public.users set full_name = 'jules TEST' where id = ${idCible(COMPTES.jules)}::uuid`
+    verifier('Copie refusée si un compte cité n\'a pas d\'équivalent unique en production (nom complet et rôle)', [
+      refus.applique, refus.arrete, refus.refus, await compter(),
+    ], [false, true, ['Compte cité sans équivalent unique en production (nom complet et rôle) : jules TEST (charge)'], 0])
+
+    const simulation = await copierVersProduction(source, cible, { appliquer: false })
+    verifier('Copie, simulation : contrôles au vert, rien n\'est écrit', [simulation.applique, simulation.arrete, simulation.refus, simulation.controles.filter((c) => !c.ok), await compter()],
+      [false, false, [], [], 0])
+
+    const copie = await copierVersProduction(source, cible, { appliquer: true })
+    const n = async (sql: postgres.Sql, t: string) => Number((await sql.unsafe(`select count(*)::int as n from ${t}`))[0].n)
+    const lignes: [number, number][] = []
+    for (const t of ['public.partenaires', 'public.clients', 'public.contacts', 'public.client_villes', 'public.operations', 'public.operation_membres', 'public.operation_partenaires', 'public.activites', 'reprise.notion_brut', 'reprise.correspondances', 'reprise.anomalies']) lignes.push([await n(src, t), await n(dst, t)])
+    const o21 = (await dst`select charge_id::text, ville_id::text, (select string_agg(m.user_id::text || ':' || m.role, ',' order by m.role) from public.operation_membres m where m.operation_id = o.id) as membres from public.operations o where o.id = ${op21.id}::uuid`)[0]
+    const commentaire = (await dst`select contenu, mentions::text[] as mentions, auteur_id::text from public.activites where type = 'commentaire' and contenu like 'Voir avec%'`)[0]
+    const etape = (await dst`select auteur_id::text, id::text from public.activites where evenement = 'etape' order by id limit 1`)[0]
+    const etapeSource = (await src`select id::text from public.activites where evenement = 'etape' order by id limit 1`)[0]
+    const corr = (await dst<{ empreinte: string; valeurs: Record<string, unknown> }[]>`select empreinte, valeurs from reprise.correspondances where table_cible = 'operations' and page_id = ${PAGE(21)}`)[0]
+    const villes = (await dst`select count(*)::int as n from public.client_villes cv join public.villes v on v.id = cv.ville_id`)[0].n
+    const [nouvelle] = await dst`insert into public.activites (client_id, type, evenement, donnees) values (${op21.client_id}::uuid, 'evenement', 'client_cree', '{}') returning id`
+    const maxSource = (await src`select max(id)::int as m from public.activites`)[0].m
+    await dst`delete from public.activites where id = ${nouvelle.id}`
+    verifier('Copie : lignes identiques, comptes et villes de la production partout, fil et valeurs importées remplacés, empreintes recalculées', [
+      copie.applique, copie.arrete, copie.controles.filter((c) => !c.ok), lignes.every(([a, b]) => a === b),
+      [o21.charge_id, o21.ville_id, o21.membres], [commentaire.contenu, commentaire.mentions, commentaire.auteur_id], [etape.auteur_id, etape.id === etapeSource.id],
+      [corr.valeurs.charge_id, corr.valeurs.ville_id, (corr.valeurs.intervenants as string[]).every((i) => i.startsWith('c')), sha256(canonique(corr.valeurs)) === corr.empreinte],
+      villes === lignes[3][1], Number(nouvelle.id) > maxSource, copie.comptes.length > 0, copie.avertissements,
+    ], [true, false, [], true,
+      [idCible(COMPTES.florian), villeCible.get('reims'), `${idCible(COMPTES.florian)}:charge,${idCible(COMPTE_ENZO)}:deco,${idCible(COMPTES.jules)}:suivi`],
+      [`Voir avec <@${idCible(COMPTES.florian)}> demain`, [idCible(COMPTES.florian)], idCible(COMPTES.florian)], [idCible(COMPTES.florian), true],
+      [idCible(COMPTES.florian), villeCible.get('reims'), true, true], true, true, true, []])
+
+    const encore = await copierVersProduction(source, cible, { appliquer: true })
+    verifier('Copie refusée sur une production qui n\'est plus vide (rien n\'est écrit deux fois)', [encore.applique, encore.refus.some((r) => r.startsWith('public.clients n\'est pas vide')), lignes[1][1] === await n(dst, 'public.clients')],
+      [false, true, true])
+  } finally {
+    await src.end({ timeout: 5 })
+    await dst.end({ timeout: 5 })
   }
 }
 
@@ -842,11 +1184,16 @@ async function principal() {
   testsRapprochement()
   testsImport()
   testsOperationsRegles()
+  testsFusion()
   const url = process.env.REPRISE_PG_TEST
   if (url) {
     await testsBase(url)
     await testsImportBase(url)
+    await testsFusionBase(url)
     await testsImportOperationsBase(url)
+    const cible = process.env.REPRISE_PG_TEST_CIBLE
+    if (cible) await testsCopieBase(url, cible)
+    else console.log('REPRISE_PG_TEST_CIBLE absente : copie vers la production non essayée (voir l\'en-tête).')
   }
   else console.log('REPRISE_PG_TEST absente : enregistrement en base non essayé (voir l\'en-tête).')
   if (echecs > 0) {

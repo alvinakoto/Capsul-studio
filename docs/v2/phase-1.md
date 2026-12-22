@@ -1434,7 +1434,7 @@ Sources : [tarifs Supabase](https://supabase.com/pricing), [facturation des bran
   - Clé service pour le stockage. Les secrets (Notion, Postgres, clé service) restent dans `.env.local`, jamais déployés.
 - **Schéma `reprise`** (non exposé par l'API, aucun droit pour `anon` ni `authenticated`) :
   - `notion_brut` : une ligne par page et par base, propriétés en jsonb, liste des fichiers ;
-  - `correspondances (base, page_id, rang, table_cible)` → identifiant Studio, avec l'empreinte des colonnes importées. C'est la seule clé de reprise, pour toutes les entités : le script cherche toujours par page, jamais par nom. Le rang distingue les personnes découpées dans un même nom. Un client fusionné a plusieurs pages qui pointent vers lui. `clients.notion_id` ne garde que la page principale, à titre d'information ;
+  - `correspondances (base, page_id, rang, table_cible)` → identifiant Studio, avec les valeurs que Notion donnait aux colonnes importées au dernier import (`valeurs`, depuis le 22 décembre 2026) et leur empreinte. C'est la seule clé de reprise, pour toutes les entités : le script cherche toujours par page, jamais par nom. Le rang distingue les personnes découpées dans un même nom. Un client fusionné a plusieurs pages qui pointent vers lui. `clients.notion_id` ne garde que la page principale, à titre d'information ;
   - `anomalies` : gravité bloquante, à vérifier ou info.
 - **`membres.json`** relie chaque personne Notion (par son identifiant) à l'adresse d'un compte Studio, convertie en identifiant au moment de l'import, ou à un nom pour les anciens collaborateurs.
 - **Décisions humaines** : `decisions.csv` (garder, fusionner avec, distincts, ignorer, valeur), rempli par Lucas et Alvin, relu à chaque passage pour un résultat identique. Il contient des noms de clients : il est rangé dans SharePoint, jamais dans le dépôt git.
@@ -1446,7 +1446,16 @@ Sources : [tarifs Supabase](https://supabase.com/pricing), [facturation des bran
   - opération en cours ou en standby sans compte actif : Lucas référent, à réattribuer le lundi.
 
   Le rapport des défauts appliqués est relu par Lucas avant la bascule.
-- **Rejouable.** Un second passage sur les mêmes données annonce 0 changement. Une ligne dont l'empreinte a changé depuis le passage précédent a été modifiée dans Studio : anomalie « conflit », et rien n'est écrasé. Après la bascule, seul le script des fichiers peut encore être relancé.
+- **Rejouable, et la recette fait foi** (décision d'Alvin du 22 décembre 2026, après l'entretien avec Lucas, qui corrige la recette au fur et à mesure : Notion n'est pas tenu rigoureusement). Un second passage sur les mêmes données annonce 0 changement. Pour une ligne déjà importée, chaque colonne est comparée à trois valeurs : celle que Notion donnait au dernier import, celle de Studio, celle de Notion aujourd'hui.
+  - Studio n'y a pas touché : la colonne suit Notion. Studio l'a corrigée : la correction reste ; si Notion l'a changée aussi, Studio est gardé et la ligne est à vérifier (anomalie « conflit »).
+  - Villes recherchées et intervenants comptent chacun pour une colonne. Étape, statut et motif d'une opération, ville du catalogue et ville libre, prénom et nom d'une personne vont ensemble, parce que la base les lie.
+  - Ce que Studio a retiré (personne, ville recherchée, intervenant) reste retiré ; un client fusionné dans Studio le reste.
+  - Un client ou une opération créés dans Studio ne sont jamais modifiés : une page de Notion au même mail ou au même nom (pour une opération : même client et même adresse) s'y relie au lieu de créer un doublon.
+  - Une page qui n'est plus dans Notion (corbeille, page écartée) retire sa ligne si personne n'y a touché dans Studio et que rien n'y est rattaché ; sinon la ligne reste, à vérifier.
+  - Chaque passage produit un rapport des corrections faites dans Studio : colonne par colonne, la valeur gardée, celle de Notion et le dernier auteur connu. Il sert aussi à repérer les essais faits sur des données réelles.
+  - Le retrait complet d'un import est refusé dès que Studio a fait quelque chose sur les lignes reprises.
+
+  Après la bascule, seul le script des fichiers peut encore être relancé.
 
 ### « Suivi Projets Client » (151) → operations, operation_membres, operation_partenaires, documents
 - Identifiant de page → `notion_id` ; ligne entière → `import_notion` ; date de création → `created_at`.
@@ -1555,15 +1564,18 @@ Pour chaque base, le rapport liste toutes ses colonnes, avec leur destination ou
 - **Reprise à blanc n°3, fin du sprint 4** : avec les décisions de Lucas sur le rapprochement.
 - **Répétition générale, fin de la 1re semaine du sprint 5** : reprise complète avec les fichiers, une fois le stockage privé livré.
 - **J-3** : plus aucun changement de structure dans Notion ; date annoncée à l'équipe ; décision NoteForms prise.
-- **J0, vendredi soir de la 11e semaine** :
-  1. Pré-contrôle : aucun client ni aucune opération en production (`select (select count(*) from public.clients) + (select count(*) from public.operations)` doit valoir 0).
+- **J0, vendredi soir de la 11e semaine.** La production est remplie par une copie de la recette, jamais depuis Notion (la recette fait foi, décision du 22 décembre 2026) :
+  1. Pré-contrôle : aucun client, aucune opération et aucun partenaire en production (`select (select count(*) from public.clients) + (select count(*) from public.operations) + (select count(*) from public.partenaires)` doit valoir 0).
   2. Tâches planifiées suspendues (`cron.alter_job(jobid, active := false)` sur `capsul-%`).
   3. Notion en lecture seule (« Peut lire », bandeau « Utiliser Capsul Studio »).
-  4. Lecture finale par l'API, export complet archivé, sauvegarde `pg_dump` de la production.
-  5. Import en production, contrôles bloquants au vert.
-  6. Tâches planifiées réactivées.
-  7. `SUIVI_ACTIF` activé dans les variables de production de Vercel, puis redéploiement de la production.
-  8. Vérification par Lucas.
+  4. Lecture finale par l'API, export complet archivé, sauvegardes `pg_dump` de la recette et de la production.
+  5. Import final dans la recette, contrôles bloquants au vert, puis relecture du rapport d'import et du rapport des corrections par Alvin et Lucas.
+  6. Recette figée : plus aucune saisie jusqu'à la fin de la copie.
+  7. Copie de la recette vers la production (`copier-vers-production.ts` : simulation, puis écriture, en une transaction) : partenaires, clients, personnes, villes recherchées, opérations, intervenants, partenaires d'opération, fil et schéma `reprise`. Les comptes sont retrouvés par leur nom complet et leur rôle, les villes par leur slug ; les notifications ne sont pas copiées. Contrôles bloquants au vert.
+  8. Fichiers de Notion importés directement en production.
+  9. Tâches planifiées réactivées.
+  10. `SUIVI_ACTIF` activé dans les variables de production de Vercel, puis redéploiement de la production.
+  11. Vérification par Lucas. Les fiches d'analyse, qui n'existent qu'en production, se relient ensuite à leur client.
 - **Lundi** :
   - à 9 h 30, 30 minutes de prise en main sur téléphone ;
   - chaque chargé attribue ses clients, complète les dates manquantes de ses opérations en cours, et lance « Générer les tâches de l'étape en cours » ;

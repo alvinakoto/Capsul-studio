@@ -709,3 +709,29 @@ Script d'essai hors du dépôt, mêmes conditions que la section 10 (`psql -1`, 
 | Jouée une seconde fois | refus « n'existe pas (migration jamais appliquée, ou déjà annulée) » |
 | Migration réappliquée ensuite | passe ; empreintes identiques à la première application |
 | `annulation_operations` d'abord, puis celle-ci | la première passe (la colonne reste), la seconde refuse en nommant l'ordre |
+
+## 13. Annulation des valeurs importées de Notion (22 décembre 2026)
+
+| Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
+|---|---|---|---|
+| `*_v2_reprise_valeurs.sql` | `annulation_reprise_valeurs` | la colonne `reprise.correspondances.valeurs` (fusion à trois de l'import, « la recette fait foi ») | indépendante ; avant `annulation_reprise`, qui emporte de toute façon tout le schéma |
+
+Mêmes étapes que les autres (sections 2 à 5 : accord d'Alvin, sauvegarde, application d'abord, `apply_migration` puis copie dans `supabase/migrations/` sous la version donnée par la production), et même renommage par `git mv` quand la migration prend sa version de production.
+
+- **Ce qui est perdu** : les valeurs que Notion donnait à chaque colonne au dernier import. L'empreinte reste ; l'import d'avant la fusion à trois s'en sert seule, mais laisse alors telle quelle toute ligne modifiée dans Studio, sans plus savoir quelles colonnes suivaient encore Notion. Refus tant qu'une correspondance a des valeurs, forçable par `capsul.annulation_forcee` (section 4) après les avoir exportées (`select base, page_id, rang, table_cible, valeurs from reprise.correspondances where valeurs is not null`).
+- **Application d'abord** : aucun import en cours, et les scripts de reprise ramenés à une version qui n'écrit pas la colonne. L'application elle-même ne lit pas le schéma `reprise`.
+- **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois ou après `annulation_reprise` ; si un objet dépend de la colonne en dehors de sa contrainte de forme (index, index partiel ou sur expression, statistique étendue, vue) ; si une colonne stocke une ligne entière de `reprise.correspondances` (type de ligne ou tableau) ; si une correspondance a des valeurs (forçable). Ce qu'elle ne voit pas : une fonction qui citerait la colonne dans son corps, un appel extérieur.
+- **Verrous** : `alter table` verrouille un instant `reprise.correspondances`, et seulement elle ; aucune policy.
+
+### Essais sur le banc local, 22 décembre 2026
+
+Script d'essai hors du dépôt, mêmes conditions que la section 10 (`psql -1`, rôle `postgres`, base dédiée supprimée ensuite). 17 vérifications, 0 échec.
+
+| Essai | Résultat |
+|---|---|
+| Une correspondance avec des valeurs | refus qui la compte ; colonne intacte |
+| Objets inattendus créés juste avant la version forcée : index sur la colonne, index partiel, index sur expression, statistique étendue, vue, colonne du type de ligne de la table, colonne tableau | 7 refus qui nomment l'objet |
+| Version forcée | passe, avec l'avis qui compte les valeurs supprimées ; la colonne part, la correspondance reste |
+| Jouée une seconde fois | refus « n'existe pas » |
+| Migration réappliquée ensuite | passe ; colonnes et contraintes du schéma `reprise` identiques à la première application |
+| `annulation_reprise` avec la colonne en place, puis celle-ci | la première passe, la seconde refuse en disant que le schéma est retiré |
