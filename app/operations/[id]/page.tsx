@@ -17,6 +17,7 @@ import {
   type Evenement, type FicheResume, type OperationComplete,
 } from '@/lib/supabase/operations'
 import { listerVilles } from '@/lib/supabase/villes'
+import { idActivite } from '@/lib/data/mentions'
 import type { Ville } from '@/lib/data/villes'
 
 // Fiche d'une opération (spécification v2, section 9, écran 3), derrière le drapeau SUIVI_ACTIF.
@@ -53,6 +54,8 @@ export default function OperationPage() {
   const [erreur, setErreur] = useState<string | null>(null)
   const parametres = useSearchParams()
   const [creee] = useState(() => parametres.has('creee'))
+  // Arrivée depuis une notification (?activite=<id>) : le commentaire est montré dans le fil
+  const [activiteCiblee] = useState(() => idActivite(parametres.get('activite')))
 
   useEffect(() => {
     if (creee) window.history.replaceState(null, '', `/operations/${id}`)
@@ -130,6 +133,7 @@ export default function OperationPage() {
       filInitial={donnees.fil}
       bareme={donnees.bareme}
       creee={creee}
+      activiteCiblee={activiteCiblee}
     />
   )
 }

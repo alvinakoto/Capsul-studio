@@ -12,8 +12,15 @@ export interface TextareaProps extends React.ComponentProps<"textarea"> {
  * Textarea qui grandit avec son contenu (jusqu'à ce que le texte tienne
  * entier) plutôt que de le faire défiler dans une boîte de hauteur fixe.
  */
-function Textarea({ className, minRows = 3, value, onInput, ...props }: TextareaProps) {
+function Textarea({ className, minRows = 3, value, onInput, ref: refExterne, ...props }: TextareaProps) {
   const ref = React.useRef<HTMLTextAreaElement>(null)
+  // Ref de l'appelant (curseur des mentions, components/operations/CompositeurCommentaire.tsx), en plus de la
+  // nôtre, qui sert à la hauteur
+  const poserRef = React.useCallback((el: HTMLTextAreaElement | null) => {
+    ref.current = el
+    if (typeof refExterne === 'function') refExterne(el)
+    else if (refExterne) refExterne.current = el
+  }, [refExterne])
 
   const resize = React.useCallback(() => {
     const el = ref.current
@@ -28,7 +35,7 @@ function Textarea({ className, minRows = 3, value, onInput, ...props }: Textarea
 
   return (
     <textarea
-      ref={ref}
+      ref={poserRef}
       rows={minRows}
       data-slot="textarea"
       value={value}

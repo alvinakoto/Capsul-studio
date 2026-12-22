@@ -39,9 +39,10 @@ export async function proxy(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser()
 
-  // Si non connecté et pas sur une page publique → redirige vers /login
+  // Si non connecté et pas sur une page publique → redirige vers /login. Les routes /api/cron/* sont appelées par
+  // les tâches planifiées de la base, sans session : elles vérifient elles-mêmes leur secret (CRON_SECRET).
   const publicPaths = [
-    '/login', '/inscription', '/api/diagnostic-pdf',
+    '/login', '/inscription', '/api/diagnostic-pdf', '/api/cron/',
     '/mot-de-passe-oublie', '/reinitialiser-mot-de-passe',
   ]
   const isPublic = publicPaths.some(p => request.nextUrl.pathname.startsWith(p))

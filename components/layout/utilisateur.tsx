@@ -30,6 +30,10 @@ function libelleRole(ligne: { role?: string | null; actif?: boolean | null }): s
 }
 
 export interface Utilisateur {
+  /** Identifiant du compte connecté (null pendant la lecture). */
+  id: string | null
+  /** Admin actif (comme private.is_admin()). */
+  admin: boolean
   nom: string | null
   email: string | null
   role: string | null
@@ -45,7 +49,7 @@ const ContexteUtilisateur = createContext<Utilisateur | null>(null)
 
 export function UtilisateurProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter()
-  const [ligne, setLigne] = useState<Omit<Utilisateur, 'deconnecter'>>({ nom: null, email: null, role: null, actif: null })
+  const [ligne, setLigne] = useState<Omit<Utilisateur, 'deconnecter'>>({ id: null, admin: false, nom: null, email: null, role: null, actif: null })
 
   useEffect(() => {
     let annule = false
@@ -59,6 +63,8 @@ export function UtilisateurProvider({ children }: { children: React.ReactNode })
       const { data, error } = await supabase.from('users').select('full_name, role, actif').eq('id', user.id).maybeSingle()
       if (annule) return
       setLigne({
+        id: user.id,
+        admin: !!data && data.actif === true && data.role === 'admin',
         nom: data?.full_name ?? user.email?.split('@')[0] ?? null,
         email: user.email ?? null,
         role: data ? libelleRole(data) : null,

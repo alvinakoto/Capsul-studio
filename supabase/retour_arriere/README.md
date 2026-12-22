@@ -695,7 +695,7 @@ Mêmes étapes que les autres (sections 2 à 5 : accord d'Alvin, sauvegarde, app
 - **Application d'abord** : une version de l'application qui ne lit plus la colonne (`SUIVI_ACTIF` éteint et redéployé, ou le code d'avant la vue Gantt).
 - **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois ; si `annulation_operations` est déjà passée (vue ou fonction absentes : l'ordre n'est pas respecté) ; si un objet dépend de la colonne en dehors de la vue (index, index partiel ou sur expression, statistique étendue, contrainte, autre vue) ou de la vue elle-même (vue qui la lit, colonne ou fonction de son type de ligne) ; si une colonne stocke une ligne entière d'`operations` (type de ligne, tableau ou domaine) ; si une opération a une date de compromis prévue (forçable). Ce qu'elle ne voit pas : une fonction qui citerait la colonne dans son corps, un appel extérieur.
 - **Verrous** : `alter table` et `drop view` verrouillent un instant `operations` et la vue ; aucune policy, donc pas de verrouillage de supautils.
-- **Ordre** : `annulation_operations` passe même avec la colonne en place (elle ne la connaît pas : la colonne reste). Jouée ensuite, `annulation_compromis_prevu` refuse en nommant l'ordre : la colonne se retire alors par une migration corrective.
+- **Ordre** : `annulation_operations` passe même avec la colonne en place (elle ne la connaît pas : la colonne reste). Jouée ensuite, `annulation_compromis_prevu` refuse en nommant l'ordre : la colonne se retire alors par une migration corrective. Depuis le sprint 3 (section 14), elle refuse aussi tant que `v2_fil_notifications` est appliquée : elle remettrait `private.operations_apres` sans la notification d'étape.
 
 ### Essais sur le banc local, 5 décembre 2026
 
@@ -735,3 +735,64 @@ Script d'essai hors du dépôt, mêmes conditions que la section 10 (`psql -1`, 
 | Jouée une seconde fois | refus « n'existe pas » |
 | Migration réappliquée ensuite | passe ; colonnes et contraintes du schéma `reprise` identiques à la première application |
 | `annulation_reprise` avec la colonne en place, puis celle-ci | la première passe, la seconde refuse en disant que le schéma est retiré |
+
+## 14. Annulation du fil et des notifications (22 décembre 2026)
+
+| Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
+|---|---|---|---|
+| `*_v2_fil_notifications.sql` | `annulation_fil_notifications` | commentaires, mentions, notifications, temps réel et réservation des mails rapides (sprint 3) | après `annulation_planification` (si `v2_planification` est appliquée), avant `annulation_compromis_prevu` |
+
+Mêmes étapes que les autres (sections 2 à 5 : accord d'Alvin, sauvegarde, application d'abord, `apply_migration` puis copie dans `supabase/migrations/` sous la version donnée par la production), et même renommage par `git mv` quand la migration prend sa version de production.
+
+- **Ce qui est perdu** : aucune donnée. Commentaires et notifications restent dans leurs tables : les commentaires restent lisibles avec le reste du fil mais ne se modifient plus, les notifications ne se lisent plus par l'API (RLS sans policy, comme avant la migration). Un avis compte ce qui reste. Disparaissent : 4 policies, 4 triggers (`a_client`, `b_activites_avant`, `c_activites_apres`, `b_notifications_avant`), `private.notifier`, `private.mentions_de`, `private.client_de_operation`, les fonctions des triggers, `reserver_notifications_email`, `marquer_notifications_email` et la publication en temps réel des deux tables. Reviennent à leur état d'avant : `private.operations_apres` (version de `v2_compromis_prevu`), `private.membres_apres` (version de `v2_operations`) et les droits de table d'`activites` pour `authenticated`. Aucun réglage de forçage.
+- **Application d'abord** : `SUIVI_ACTIF` éteint et redéployé (sinon commenter échoue en 42501 et la cloche reste vide) ; plus aucune tâche planifiée `capsul-notifications` (`annulation_planification` d'abord).
+- **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois ; si `annulation_compromis_prevu` ou `annulation_operations` est déjà passée ; si `v2_planification` est encore appliquée ou si la tâche planifiée `capsul-notifications` existe encore ; si une fonction de `public` ou de `private`, autre que celles qu'elle remplace ou supprime, cite dans son corps une fonction qu'elle supprime (migration plus récente, sprint 4 par exemple) ; si un autre trigger appelle `private.client_de_operation` (tâches, documents ou mails des sprints 4 et 5). Ce qu'elle ne voit pas : une fonction d'un autre schéma qui citerait ces fonctions, un appel extérieur.
+- **Verrous** : ses `drop policy` déclenchent le verrouillage de supautils 3.4.0 (section 3, étape 2) ; `drop trigger` et `alter publication` verrouillent un instant `activites` et `notifications`. Heure creuse.
+
+### Essais sur le banc local, 22 décembre 2026
+
+Script d'essai hors du dépôt, mêmes conditions que la section 10 (`psql -1`, rôle `postgres`, bases dédiées supprimées ensuite). 19 vérifications, 0 échec.
+
+| Essai | Résultat |
+|---|---|
+| Jouée avec `v2_planification` encore appliquée | refus qui nomme `annulation_planification` ; celle-ci passe ensuite |
+| `annulation_compromis_prevu` jouée avant celle-ci | refus qui nomme `annulation_fil_notifications` |
+| Objets inattendus créés juste avant l'annulation : fonction de `private` qui appelle `private.notifier`, fonction de `public` qui lit `reserver_notifications_email`, trigger `a_client` sur `taches`, tâche planifiée `capsul-notifications` | 4 refus qui nomment l'objet ; schéma inchangé |
+| Avec des données (un commentaire qui mentionne, deux notifications) | passe ; avis qui compte ce qui reste ; empreintes, publication comprise, identiques à la même base sans les deux migrations du sprint 3, extension pg_net mise à part (499) ; commentaire et notifications toujours en base |
+| Jouée une seconde fois | refus « jamais appliquée, ou déjà annulée » |
+| Migration réappliquée ensuite | passe ; empreintes identiques à la première application |
+| Puis annulation de nouveau, et `annulation_compromis_prevu` | les deux passent ; la migration rejouée sans `v2_compromis_prevu` refuse (prérequis) |
+
+## 15. Annulation des tâches planifiées (22 décembre 2026)
+
+| Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
+|---|---|---|---|
+| `*_v2_planification.sql` | `annulation_planification` | les tâches `capsul-notifications`, `capsul-controle` et `capsul-menage`, l'appel des routes `/api/cron/*`, `etat_planification` (sprint 3) | la première de toutes, avant `annulation_fil_notifications` |
+
+Mêmes étapes que les autres (sections 2 à 5 : accord d'Alvin, sauvegarde, application d'abord, `apply_migration` puis copie dans `supabase/migrations/` sous la version donnée par la production), et même renommage par `git mv` quand la migration prend sa version de production.
+
+- **Pour un simple arrêt**, inutile d'annuler : désactiver les tâches suffit (`select cron.alter_job(jobid, active := false) from cron.job where jobname like 'capsul-%';`), et les réactiver de la même façon (`active := true`).
+- **Ce qui est perdu** : les trois tâches et leur historique dans `cron.job_run_details`, la liste des appels notés (`private.appels_planifies`). Restent : les incidents déjà notés (`private.journal_cron`), les secrets de Vault (à supprimer depuis le dashboard si besoin) et les extensions `pg_net` et `pg_cron`, laissées installées sans tâche : les désactiver depuis le dashboard (Database, Extensions) seulement si rien d'autre ne s'en sert (`pg_net` existait déjà sur la recette avant la migration). Aucun réglage de forçage.
+- **Application d'abord** : rien d'obligatoire ; plus aucun mail rapide ne part, et le bandeau des admins perd sa source (`etat_planification` disparaît) : l'écran doit tolérer son absence, ou `SUIVI_ACTIF` est éteint.
+- **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois ; si une fonction de `public` ou de `private`, autre que celles qu'elle supprime, cite dans son corps une fonction ou la table qu'elle supprime (sprint 4 : `capsul-rappels`, `capsul-resume`) ; si une autre tâche planifiée appelle ces fonctions. Ce qu'elle ne voit pas : une fonction d'un autre schéma qui les citerait, un appel extérieur.
+- **Verrous** : aucune policy ; `drop table` verrouille un instant `private.appels_planifies`, et seulement elle.
+- **pg_cron** ne s'installe que dans la base désignée par `cron.database_name` (`postgres` en production et sur la recette). Sur le banc local, la migration omet l'extension et les tâches (avis), et cette annulation n'a pas de tâche à retirer.
+
+### Essais, 22 décembre 2026
+
+Script d'essai hors du dépôt : sur le banc (bases copiées, sans pg_cron), puis dans un conteneur jetable de la même image, dans sa base `postgres`, avec pg_cron et pg_net réels (appels vers un faux Studio local qui répond 401 ou 200, conteneur supprimé ensuite). 19 vérifications, 0 échec.
+
+| Essai | Résultat |
+|---|---|
+| Banc : fonction de `private` qui appelle `private.appeler_route` | refus qui la nomme |
+| Banc : annulation | passe ; empreintes identiques à la même base sans la migration, extension `pg_net` mise à part (512) ; seconde fois : refus ; migration réappliquée ensuite : passe |
+| Base `postgres` : toutes les migrations | passent ; trois tâches actives aux horaires prévus (`*/5 * * * *`, `20 * * * *`, `15 2 * * *`) |
+| Migration rejouée par erreur | refus (table déjà là), rien de changé, toujours trois tâches |
+| Tâche en échec (`select 1/0` toutes les 5 secondes) | notée une seule fois dans `private.journal_cron`, sur une ligne |
+| Droits de `postgres` sur `cron` | posés par la plateforme : lecture des tâches, nettoyage de leur historique |
+| `annulation_fil_notifications` jouée avant celle-ci | refus qui nomme la tâche `capsul-notifications` |
+| Annulation, puis `annulation_fil_notifications` | passent ; plus aucune tâche ; empreintes identiques à la même base sans les deux migrations, extensions mises à part (490) |
+| Les deux migrations réappliquées ensuite (extensions déjà là) | passent ; les trois tâches reviennent |
+
+Constaté pendant ces essais et corrigé dans la migration : sur Supabase, `create extension if not exists` relance le script d'installation de la plateforme même quand l'extension existe ; si la migration accordait en plus ses propres droits sur le schéma `cron` (ligne de la documentation de Supabase), ce script échouait au second passage (« dependent privileges exist »). La migration ne crée donc une extension que si elle manque, et n'accorde rien sur `cron`.
+

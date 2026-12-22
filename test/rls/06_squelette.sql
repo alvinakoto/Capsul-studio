@@ -2,13 +2,15 @@
 -- existent dès le sprint 1, RLS activée et sans policy, donc fermées à tous les comptes, admins compris, et sans
 -- aucun droit pour anon. Leurs policies arrivent aux sprints 2 à 5 (tableau 2.9), table par table :
 --   - sprint 2 (v2_operations) : operations, operation_membres et operation_partenaires ouvertes en lecture et en
---     écriture, activites en lecture seulement (commentaires au sprint 3). Leurs droits sont testés dans
---     11_operations.sql ; ce fichier garde les autres tables fermées, et anon sans aucun droit sur toutes.
+--     écriture, activites en lecture (droits testés dans 11_operations.sql) ;
+--   - sprint 3 (v2_fil_notifications) : activites ouverte aux commentaires, notifications en lecture de ses propres
+--     lignes (droits testés dans 15_fil_notifications.sql).
+--   Ce fichier garde les autres tables fermées, et anon sans aucun droit sur toutes.
 -- Sources : spécification 2.3 à 2.5, conventions de la section 2 (« Ordre », « Chaque nouvelle table »), 2.9.
 -- Jeu de test : operation_eloise (client_eloise, référente eloise) et ses 2 intervenants existent déjà.
 begin;
 set local client_min_messages = warning;
-select plan(43);
+select plan(39);
 
 -- Une insertion plausible par table, jouée sous chaque compte (auth.uid() = le compte connecté)
 -- lecture_ouverte, ecriture_ouverte : tables ouvertes par un sprint suivant (testées ailleurs pour les comptes)
@@ -36,7 +38,8 @@ insert into insertions (rang, t, requete) values
       $$insert into public.emails (client_id, utilisateur_id, expediteur, destinataires, objet, corps, cle_idempotence)
         values (tests.id('client_eloise'), auth.uid(), 'eloise.test@capsul-france.com', '{martin.exemple@example.com}', 'Objet', 'Corps', gen_random_uuid())$$);
 update insertions set lecture_ouverte = true, ecriture_ouverte = true where t in ('operations', 'operation_membres', 'operation_partenaires');
-update insertions set lecture_ouverte = true where t = 'activites';
+update insertions set lecture_ouverte = true, ecriture_ouverte = true where t = 'activites';
+update insertions set lecture_ouverte = true where t = 'notifications';
 grant select on insertions to authenticated, anon;
 
 -- 1. Un membre actif, référente de l'opération du jeu de test, ne lit rien et n'insère rien dans les tables

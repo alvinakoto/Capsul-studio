@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
 import FicheClient from '@/components/clients/FicheClient'
 import SuiviClient from '@/components/clients/SuiviClient'
+import { idActivite } from '@/lib/data/mentions'
 import { Alerte } from '@/components/clients/champs'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
@@ -36,6 +37,8 @@ export default function ClientPage() {
   // rendu (useSearchParams voit déjà l'adresse d'arrivée, window.location pas toujours)
   const parametres = useSearchParams()
   const [cree] = useState(() => parametres.has('cree'))
+  // Arrivée depuis une notification (?activite=<id>) : le commentaire est montré dans le fil
+  const [activiteCiblee] = useState(() => idActivite(parametres.get('activite')))
 
   // URL nettoyée pour qu'un rechargement n'affiche pas de nouveau la confirmation
   useEffect(() => {
@@ -98,7 +101,7 @@ export default function ClientPage() {
       suivi={({ peutModifier, onStatut }) => donnees.client && (
         <SuiviClient
           client={donnees.client} moi={donnees.moi} comptes={donnees.comptes} villes={donnees.villes}
-          partenaires={donnees.partenaires} peutModifier={peutModifier} onStatut={onStatut}
+          partenaires={donnees.partenaires} peutModifier={peutModifier} onStatut={onStatut} activiteCiblee={activiteCiblee}
         />
       )}
     />

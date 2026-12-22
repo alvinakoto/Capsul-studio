@@ -8,6 +8,7 @@ import {
   type RoleIntervenant, type RolePartenaireOperation, type StatutOperation,
 } from '@/lib/data/suivi'
 import { aujourdhuiParis } from '@/lib/utils/dates'
+import { PAGE_FIL } from '@/lib/data/fil'
 
 // ============================================================
 // Opérations, intervenants, partenaires d'opération et fil (v2, sprint 2)
@@ -126,6 +127,10 @@ export interface Evenement {
   contenu: string | null
   donnees: Record<string, unknown>
   creeLe: string
+  /** Commentaires : comptes mentionnés (relevés par la base), « modifié » et « message supprimé ». */
+  mentions: string[]
+  modifieLe: string | null
+  supprimeLe: string | null
 }
 
 /** Fiche d'analyse (projects) vue depuis un client ou une opération. */
@@ -223,7 +228,7 @@ const COLONNES_OPERATION = [
 ].join(', ')
 const COLONNES_INTERVENANT = 'operation_id, user_id, role, ajoute_par, ajoute_le'
 const COLONNES_PARTENAIRE = 'operation_id, partenaire_id, role, created_at'
-const COLONNES_EVENEMENT = 'id, client_id, operation_id, type, evenement, auteur_id, contenu, donnees, created_at'
+export const COLONNES_EVENEMENT = 'id, client_id, operation_id, type, evenement, auteur_id, contenu, donnees, created_at, mentions, modifie_le, supprime_le'
 // adresse : colonne écrite par le wizard ; address : ancienne colonne, lue en repli
 const COLONNES_FICHE = 'id, name, adresse, address, city, type_bien, prix_achat, charge_id, client_id, created_at'
 
@@ -347,7 +352,7 @@ export function ligneVersTableau(l: LigneVueTableau): LigneTableau {
   }
 }
 
-interface LigneEvenement {
+export interface LigneEvenement {
   id: number
   client_id: string
   operation_id: string | null
@@ -357,9 +362,13 @@ interface LigneEvenement {
   contenu: string | null
   donnees: Record<string, unknown> | null
   created_at: string
+  mentions?: string[] | null
+  modifie_le?: string | null
+  supprime_le?: string | null
 }
 
-const ligneVersEvenement = (l: LigneEvenement): Evenement => ({
+/** Ligne de activites (lecture, Realtime) → événement ou commentaire du fil. */
+export const ligneVersEvenement = (l: LigneEvenement): Evenement => ({
   id: l.id,
   clientId: l.client_id,
   operationId: l.operation_id,
@@ -369,6 +378,9 @@ const ligneVersEvenement = (l: LigneEvenement): Evenement => ({
   contenu: l.contenu,
   donnees: l.donnees ?? {},
   creeLe: l.created_at,
+  mentions: l.mentions ?? [],
+  modifieLe: l.modifie_le ?? null,
+  supprimeLe: l.supprime_le ?? null,
 })
 
 interface LigneFiche {
@@ -702,13 +714,26 @@ export async function intervientSurClient(clientId: string, userId: string): Pro
   return (data ?? []).length > 0
 }
 
-export const PAGE_FIL = 30
+/** Taille d'une page du fil : lib/data/fil.ts. */
+export { PAGE_FIL }
 
-/** Fil d'une opération ou d'un client, du plus récent au plus ancien, par pages de 30 (avant l'événement `avant`). */
-export async function listerFil(filtre: { operationId: string } | { clientId: string }, avant?: number): Promise<Evenement[]> {
+/**
+ * Fil d'une opération ou d'un client, du plus récent au plus ancien, par pages de 30 (après l'élément `avant`,
+ * dans cet ordre), tout, ou seulement les commentaires ou les événements. La suite se lit sur l'heure puis
+ * l'identifiant : les événements repris de Notion ont l'heure de Notion, pas l'ordre de leur identifiant.
+ */
+export async function listerFil(
+  filtre: { operationId: string } | { clientId: string },
+  avant?: { creeLe: string; id: number },
+  seulement?: 'commentaire' | 'evenement',
+): Promise<Evenement[]> {
   let requete = createClient().from('activites').select(COLONNES_EVENEMENT)
   requete = 'operationId' in filtre ? requete.eq('operation_id', filtre.operationId) : requete.eq('client_id', filtre.clientId)
-  if (avant !== undefined) requete = requete.lt('id', avant)
+  if (seulement) requete = requete.eq('type', seulement)
+  if (avant) {
+    const heure = `"${avant.creeLe.replace(/"/g, '')}"`
+    requete = requete.or(`created_at.lt.${heure},and(created_at.eq.${heure},id.lt.${Math.trunc(avant.id)})`)
+  }
   const { data, error } = await requete.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE_FIL)
   if (error) throw error
   return (data as LigneEvenement[]).map(ligneVersEvenement)

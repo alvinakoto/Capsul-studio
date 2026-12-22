@@ -49,6 +49,8 @@ interface Props {
   bareme: Bareme | null
   /** Arrivée depuis « Nouvelle opération ». */
   creee: boolean
+  /** Arrivée depuis une notification : commentaire à montrer dans le fil (onglet Fil sur téléphone). */
+  activiteCiblee?: number | null
 }
 
 type FeuilleOuverte = 'etape' | 'financement' | 'abandon' | 'fin' | 'rattacher' | null
@@ -58,6 +60,7 @@ const validerOngletMobile = parmi<'infos' | 'fil'>(['infos', 'fil'])
 
 export default function FicheOperation({
   initiale, client: clientInitial, moi, comptes, villes, partenaires, intervientSurLeClient, fichesClient, filInitial, bareme, creee,
+  activiteCiblee = null,
 }: Props) {
   const [operation, setOperation] = useState<Operation>(initiale.operation)
   const [intervenants, setIntervenants] = useState(initiale.intervenants)
@@ -68,7 +71,10 @@ export default function FicheOperation({
   const [erreur, setErreur] = useState<string | null>(null)
   const [feuille, setFeuille] = useState<FeuilleOuverte>(null)
   const [cible, setCible] = useState<Etape | null>(null)
-  const [ongletMobile, setOngletMobile] = useEtatGarde<'infos' | 'fil'>('capsul.operation.onglet-mobile', 'infos', { portee: 'onglet', valider: validerOngletMobile })
+  const [ongletGarde, setOngletMobile] = useEtatGarde<'infos' | 'fil'>('capsul.operation.onglet-mobile', 'infos', { portee: 'onglet', valider: validerOngletMobile })
+  // Arrivée depuis une notification : l'onglet Fil, tant qu'aucun onglet n'a été choisi
+  const [ongletChoisi, setOngletChoisi] = useState(false)
+  const ongletMobile = activiteCiblee && !ongletChoisi ? 'fil' : ongletGarde
   const [clientsRattachement, setClientsRattachement] = useState<{ id: string; nom: string }[] | null>(null)
   const { inscrire, toutEnregistrer } = useInscriptions()
 
@@ -232,7 +238,7 @@ export default function FicheOperation({
             type="button"
             role="tab"
             aria-selected={ongletMobile === o}
-            onClick={() => setOngletMobile(o)}
+            onClick={() => { setOngletMobile(o); setOngletChoisi(true) }}
             className="cs-cible rounded-lg px-4 py-1.5 text-[13px] font-semibold"
             style={{ backgroundColor: ongletMobile === o ? 'var(--cs-navy)' : 'transparent', color: ongletMobile === o ? '#fff' : 'var(--cs-mist)' }}
           >
@@ -269,7 +275,11 @@ export default function FicheOperation({
 
         <div className={ongletMobile === 'fil' ? '' : 'hidden lg:block'}>
           <Section titre="Fil d’activité" id="bloc-fil">
-            <FilActivite filtre={{ operationId: operation.id }} initial={filInitial} version={versionFil} ctx={ctx} />
+            <FilActivite
+              filtre={{ operationId: operation.id }} clientId={client.id} initial={filInitial} version={versionFil} ctx={ctx}
+              comptes={comptes} moi={moi} activiteCiblee={activiteCiblee}
+              pointChantier={operation.etape === 'travaux' || operation.etape === 'decoration' || operation.etape === 'terminee'}
+            />
           </Section>
         </div>
       </div>

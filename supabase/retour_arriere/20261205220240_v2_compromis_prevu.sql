@@ -24,6 +24,8 @@
 --   - s'il est joué une seconde fois, ou sur une base où la migration n'est pas appliquée ;
 --   - si annulation_operations est déjà passée (vue ou fonction absentes) : l'ordre des annulations n'est pas
 --     respecté ;
+--   - si v2_fil_notifications est encore appliquée (private.notifier existe) : elle remettrait
+--     private.operations_apres sans la notification d'étape. annulation_fil_notifications passe avant elle ;
 --   - si un objet dépend de la colonne, en dehors de la vue operations_tableau (index, statistique étendue,
 --     contrainte, autre vue...), ou de la vue elle-même (vue qui la lit, colonne ou fonction de son type de ligne) ;
 --   - si une colonne, un domaine ou un type composite stocke une ligne entière d'operations (type de ligne de la
@@ -59,6 +61,9 @@ begin
   end if;
   if v_vue is null or pg_catalog.to_regprocedure('private.operations_apres()') is null then
     raise exception 'annulation_compromis_prevu refusée : la vue operations_tableau ou la fonction private.operations_apres n''existe plus (annulation_operations déjà passée ?). Cette annulation passe avant elle : réappliquer v2_operations, ou supprimer la colonne par une migration corrective. Rien n''a été changé.';
+  end if;
+  if pg_catalog.to_regprocedure('private.notifier(uuid[], text, uuid, uuid, uuid, bigint, jsonb, text, text, text)') is not null then
+    raise exception 'annulation_compromis_prevu refusée : v2_fil_notifications est encore appliquée (private.notifier existe) ; cette annulation remettrait private.operations_apres sans la notification d''étape. Appliquer d''abord annulation_fil_notifications. Rien n''a été changé.';
   end if;
 
   -- Objets qui dépendent de la colonne (hors la vue operations_tableau, que le script recrée) ou de la vue

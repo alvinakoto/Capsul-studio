@@ -3,8 +3,9 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { DropdownMenu } from 'radix-ui'
-import { ChevronDownIcon, LogOutIcon, PlusIcon } from 'lucide-react'
-import { NOUVEAU, NOUVEAU_PROJET, entreesNav, estActif } from './navigation'
+import { BellIcon, ChevronDownIcon, LogOutIcon, PlusIcon } from 'lucide-react'
+import { NOTIFICATIONS, NOUVEAU, NOUVEAU_PROJET, entreesNav, estActif } from './navigation'
+import { Pastille, useNotifications } from './notifications'
 import { useUtilisateur } from './utilisateur'
 
 // Barre latérale, à partir de 1 024 px. En dessous : BarreNavigationMobile.
@@ -16,6 +17,8 @@ const CTA_NOUVEAU =
 export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
   const pathname = usePathname()
   const { nom, role, deconnecter } = useUtilisateur()
+  const { nonLues } = useNotifications()
+  const surNotifications = estActif(pathname, NOTIFICATIONS)
 
   return (
     <aside
@@ -42,6 +45,23 @@ export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
 
       {/* Navigation */}
       <nav className="flex-1 px-3 pt-4 space-y-0.5" aria-label="Navigation principale">
+        {/* Cloche des notifications (suivi allumé), avec le nombre de non lues */}
+        {suiviActif && (
+          <Link
+            href={NOTIFICATIONS}
+            aria-current={surNotifications ? 'page' : undefined}
+            aria-label={nonLues ? `Notifications, ${nonLues} non lue${nonLues > 1 ? 's' : ''}` : 'Notifications'}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors border-l-2 ${
+              surNotifications
+                ? 'bg-[rgba(201,148,58,0.15)] text-[#E6B64C] border-[var(--cs-gold)]'
+                : 'text-[rgba(247,245,241,0.7)] border-transparent hover:bg-white/[0.06] hover:text-[var(--cs-ivory)]'
+            }`}
+          >
+            <BellIcon size={16} strokeWidth={1.8} className={surNotifications ? '' : 'opacity-60'} aria-hidden="true" />
+            Notifications
+            <Pastille nombre={nonLues} className="ml-auto" />
+          </Link>
+        )}
         {entreesNav(suiviActif).map(({ href, label, Icone }) => {
           const actif = estActif(pathname, href)
           return (

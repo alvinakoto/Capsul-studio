@@ -39,6 +39,9 @@ export function entreesNav(suiviActif: boolean): EntreeNav[] {
   return suiviActif ? NAV.suivi : NAV.actuelle
 }
 
+/** Page des notifications (cloche de la barre latérale, onglet Compte du téléphone). */
+export const NOTIFICATIONS = '/notifications'
+
 export const NOUVEAU_PROJET = '/projets/nouveau'
 export const NOUVEAU_CLIENT = '/clients/nouveau'
 export const NOUVELLE_OPERATION = '/operations/nouvelle'

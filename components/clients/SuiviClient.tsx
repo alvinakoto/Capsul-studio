@@ -32,7 +32,7 @@ interface Donnees {
   fil: Evenement[]
 }
 
-export default function SuiviClient({ client, moi, comptes, villes, partenaires, peutModifier, onStatut }: {
+export default function SuiviClient({ client, moi, comptes, villes, partenaires, peutModifier, onStatut, activiteCiblee = null }: {
   client: Client
   moi: Compte | null
   comptes: Compte[]
@@ -40,6 +40,8 @@ export default function SuiviClient({ client, moi, comptes, villes, partenaires,
   partenaires: Partenaire[]
   peutModifier: boolean
   onStatut: (statut: StatutClient) => void
+  /** Commentaire à montrer à l'arrivée (lien d'une notification). */
+  activiteCiblee?: number | null
 }) {
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
@@ -190,9 +192,12 @@ export default function SuiviClient({ client, moi, comptes, villes, partenaires,
         )}
       </Section>
 
-      <Section titre="Fil d’activité" id="bloc-fil-client" description="Tout ce qui s’est passé sur le client et ses opérations.">
+      <Section titre="Fil d’activité" id="bloc-fil-client" description="Commentaires et notes d’appel, et tout ce qui s’est passé sur le client et ses opérations.">
         {donnees ? (
-          <FilActivite filtre={{ clientId: client.id }} initial={donnees.fil} version={versionFil} ctx={ctx} nomOperation={nomOperation} />
+          <FilActivite
+            filtre={{ clientId: client.id }} clientId={client.id} initial={donnees.fil} version={versionFil} ctx={ctx}
+            nomOperation={nomOperation} comptes={comptes} moi={moi} activiteCiblee={activiteCiblee}
+          />
         ) : (
           <p className="cs-hint">Chargement…</p>
         )}

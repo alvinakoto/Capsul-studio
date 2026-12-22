@@ -6,6 +6,7 @@ import BarreNavigationMobile from './BarreNavigationMobile'
 import SuiviClavier from './SuiviClavier'
 import EcranAttente from './EcranAttente'
 import { UtilisateurProvider, useUtilisateur } from './utilisateur'
+import { BandeauIncidents, NotificationsProvider } from './notifications'
 import { SuiviProvider } from './suivi'
 import { SuiviNavigation } from './retour'
 
@@ -15,7 +16,9 @@ const NO_SIDEBAR_PATHS = ['/login', '/inscription', '/mot-de-passe-oublie', '/re
  * `suiviActif` : drapeau SUIVI_ACTIF, lu côté serveur par app/layout.tsx
  * (lib/drapeauSuivi.ts) et transmis à la navigation.
  * Hors pages d'authentification, le compte connecté est lu une fois
- * (UtilisateurProvider) ; un compte inactif voit l'écran d'attente.
+ * (UtilisateurProvider) ; un compte inactif voit l'écran d'attente. Les
+ * notifications du compte (cloche, compteur, bandeau des admins) sont lues une
+ * fois aussi (NotificationsProvider).
  */
 export default function AppLayout({ children, suiviActif }: { children: React.ReactNode; suiviActif: boolean }) {
   const pathname = usePathname()
@@ -38,6 +41,7 @@ function Application({ children, suiviActif }: { children: React.ReactNode; suiv
   if (actif === false) return <EcranAttente />
 
   return (
+    <NotificationsProvider>
     <div className="flex min-h-screen">
       <Sidebar suiviActif={suiviActif} />
       {/* Décalé de la barre latérale en grand écran, de la barre du bas sinon
@@ -52,11 +56,13 @@ function Application({ children, suiviActif }: { children: React.ReactNode; suiv
           paddingRight: 'env(safe-area-inset-right)',
         }}
       >
+        <BandeauIncidents />
         {children}
       </main>
       <BarreNavigationMobile suiviActif={suiviActif} />
       <SuiviClavier />
       <SuiviNavigation />
     </div>
+    </NotificationsProvider>
   )
 }
