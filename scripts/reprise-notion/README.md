@@ -147,6 +147,8 @@ Il prend `decisions.csv` dans le dossier de la lecture (ou `--decisions`) et `do
 
 **Correspondances d'avant la fusion à trois** (écrites sans valeurs, jusqu'à la reprise n°3) : l'import retrouve leurs valeurs de départ. Ligne inchangée dans Studio depuis l'import : celles de Studio. Ligne modifiée depuis : celles d'une lecture précédente dont l'empreinte est la bonne, donnée par `--lectures-precedentes <dossier>[,<dossier>]` (les dossiers des lectures des imports précédents, avec leur `decisions.csv`). Introuvables : Studio est gardé pour toute colonne différente de Notion. Le premier import avec la fusion à trois complète toutes les correspondances.
 
+**Lecture importée avec le `decisions.csv` d'un autre dossier** (cas de la n°3, importée avec `--decisions ../20261210-161544/decisions.csv`) : copier ce fichier dans son dossier, sinon elle ne peut pas servir de lecture précédente (elle serait planifiée sans les décisions, et ses valeurs ne seraient pas retrouvées). Fait le 22 décembre 2026 pour la lecture du 21 décembre, avant l'import n°4.
+
 **Retrait** (`retirer-import.ts`) : refusé, sans rien changer, dès que Studio a fait quelque chose sur les lignes reprises (correction, personne retirée ou ajoutée, ligne de Studio reliée, commentaire ou événement du fil) : le retrait le perdrait.
 
 **Contrôles**, qui annulent tout en cas d'écart : pages de chaque base reliées à un client, nombre de clients, une personne principale par client, aucun événement, tâche, notification ni mail créés. Le rapport (`import.md`, noms compris) liste aussi les clients sans chargé, les clients « à compléter », le tableau Étape × statut et les fichiers laissés à la répétition générale.
