@@ -14,13 +14,14 @@ import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
 import { chargerClient, type Client } from '@/lib/supabase/clients'
 import { listerPartenaires, type Partenaire } from '@/lib/supabase/partenaires'
 import {
-  chargerFichePourBareme, chargerOperation, intervientSurClient, listerFichesClient, listerFil,
+  chargerFichePourBareme, chargerOperation, intervientSurClient, listerFichesClient, listerFil, villeOperation,
   type Evenement, type FicheResume, type OperationComplete,
 } from '@/lib/supabase/operations'
 import { listerVilles } from '@/lib/supabase/villes'
 import { idActivite } from '@/lib/data/mentions'
 import type { Ville } from '@/lib/data/villes'
 import { useTitrePage } from '@/lib/hooks/titrePage'
+import { useNoterRecent } from '@/components/layout/recents'
 
 // Fiche d'une opération (spécification v2, section 9, écran 3), derrière le drapeau SUIVI_ACTIF.
 
@@ -99,6 +100,13 @@ export default function OperationPage() {
       })
     return () => { annule = true }
   }, [id])
+
+  useNoterRecent(
+    donnees && typeof donnees === 'object' && titre
+      ? { type: 'operation', id, titre, detail: [donnees.client.nom, villeOperation(donnees.operation.operation, donnees.villes)].filter(Boolean).join(' · ') }
+      : null,
+    donnees === 'introuvable' ? { type: 'operation', id } : null,
+  )
 
   if (erreur) return (
     <div className={`${LARGEUR_FICHE} py-8`}>

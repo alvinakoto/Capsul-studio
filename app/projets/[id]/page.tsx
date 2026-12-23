@@ -10,6 +10,7 @@ import ImmeublePanel from '@/components/projects/ImmeublePanel'
 import { lireImmeuble } from '@/lib/data/immeuble'
 import { chargerEquipe } from '@/lib/supabase/charge'
 import { useTitrePage } from '@/lib/hooks/titrePage'
+import { useNoterRecent } from '@/components/layout/recents'
 
 export default function ProjetDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -20,6 +21,11 @@ export default function ProjetDetailPage() {
   const [client, setClient] = useState<{ id: string; nom: string } | null>(null)
   const [loading, setLoading] = useState(true)
   useTitrePage(project?.name)
+  const [supprimee, setSupprimee] = useState(false)
+  useNoterRecent(
+    project?.name ? { type: 'fiche', id, titre: project.name, detail: project.city ?? null } : null,
+    supprimee ? { type: 'fiche', id } : null,
+  )
 
   useEffect(() => {
     const fetch = async () => {
@@ -43,6 +49,8 @@ export default function ProjetDetailPage() {
         setProject(data)
       } catch (err) {
         console.error(err)
+        // Aucune ligne : fiche supprimée, elle quitte les derniers dossiers ouverts
+        if ((err as { code?: string } | null)?.code === 'PGRST116') setSupprimee(true)
         router.push('/projets')
       } finally {
         setLoading(false)

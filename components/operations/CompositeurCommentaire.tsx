@@ -25,6 +25,8 @@ interface Props {
   comptes: CompteMention[]
   moi: string | null
   valeurInitiale?: string
+  /** Début déjà écrit (« @Alvin » dans une réponse) : seul, il ne s'envoie pas et n'est pas un brouillon. */
+  amorce?: string
   /** Texte saisi (« @Nom » compris) ; rend vrai si la base l'a enregistré. */
   onEnvoyer: (texte: string) => Promise<boolean>
   onAnnuler?: () => void
@@ -92,11 +94,11 @@ export default function CompositeurCommentaire(props: Props) {
 }
 
 function Saisie({
-  cleBrouillon, comptes, moi, valeurInitiale = '', onEnvoyer, onAnnuler, pointChantier = false, libelleEnvoyer = 'Publier',
+  cleBrouillon, comptes, moi, valeurInitiale = '', amorce = '', onEnvoyer, onAnnuler, pointChantier = false, libelleEnvoyer = 'Publier',
   placeholder = 'Écrire un commentaire', autoFocus = false, onTermine,
 }: Props & { onTermine: () => void }) {
   const [reprise] = useState<Brouillon<string> | null>(() => (cleBrouillon ? lireBrouillon<string>(cleBrouillon) : null))
-  const [texte, setTexte] = useState(() => reprise?.valeurs ?? valeurInitiale)
+  const [texte, setTexte] = useState(() => reprise?.valeurs ?? (valeurInitiale || amorce))
   const [curseur, setCurseur] = useState(0)
   const [choix, setChoix] = useState(0)
   const [fermee, setFermee] = useState<number | null>(null)   // « @ » dont la liste a été fermée (Échap)
@@ -109,8 +111,9 @@ function Saisie({
   const liste = useRef<HTMLUListElement | null>(null)
   const idListe = useId()
 
+  const vide = texte.trim() === '' || texte.trim() === amorce.trim()
   const { effacer } = useBrouillon(cleBrouillon ?? 'commentaire.modification', texte, {
-    modifie: cleBrouillon !== null && texte.trim() !== '',
+    modifie: cleBrouillon !== null && !vide,
     reprise,
   })
 
@@ -135,7 +138,6 @@ function Saisie({
   const ouverte = propositions.length > 0
   const longueur = contenuAvecJetons(texte, comptes).length
   const trop = longueur > MAX_COMMENTAIRE
-  const vide = texte.trim() === ''
   const repliee = !touchee && vide && !onAnnuler
 
   const lireCurseur = (el: HTMLTextAreaElement) => setCurseur(el.selectionStart ?? el.value.length)

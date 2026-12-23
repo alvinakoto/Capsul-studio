@@ -5,12 +5,12 @@ import Link from 'next/link'
 import { TriangleAlertIcon, XIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { texteNotification } from '@/lib/data/notifications'
-import { compterNonLues, etatPlanification, incidentsRecents, type Incident } from '@/lib/supabase/notifications'
+import { compterMentions, compterNonLues, etatPlanification, incidentsRecents, type Incident } from '@/lib/supabase/notifications'
 import { useSuiviActif } from './suivi'
 import { useUtilisateur } from './utilisateur'
 
 // Notifications du compte connecté (v2, sprint 3, spécification section 6), lues une seule fois pour toute
-// l'application (AppLayout) et partagées avec la cloche de la barre latérale, l'onglet Compte du téléphone et la
+// l'application (AppLayout) et partagées avec la pastille du menu (components/layout/attente.tsx), « Aujourd'hui » et la
 // page Notifications. Abonnement Realtime aux notifications du compte (RLS : les siennes seulement) ; le compteur
 // est relu à l'abonnement, au retour au premier plan, au retour du réseau et toutes les 5 minutes tant que
 // l'onglet est visible (Safari coupe la connexion en arrière-plan). Un message bref s'affiche pour une mention
@@ -20,12 +20,14 @@ import { useUtilisateur } from './utilisateur'
 interface EtatNotifications {
   /** Non lues ; null tant que le nombre n'est pas connu (suivi éteint, lecture en cours). */
   nonLues: number | null
+  /** Mentions parmi elles : ce qui attend une réponse (« Aujourd'hui », pastille du menu). */
+  mentions: number | null
   recompter: () => void
   /** Admins : incidents des tâches planifiées de moins de 24 heures. */
   incidents: Incident[]
 }
 
-const Contexte = createContext<EtatNotifications>({ nonLues: null, recompter: () => undefined, incidents: [] })
+const Contexte = createContext<EtatNotifications>({ nonLues: null, mentions: null, recompter: () => undefined, incidents: [] })
 
 const CINQ_MINUTES = 5 * 60 * 1000
 const DUREE_MESSAGE = 7000
@@ -40,14 +42,14 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   const suivi = useSuiviActif()
   const { id, actif, admin } = useUtilisateur()
   const ouvert = suivi && actif === true && !!id
-  const [nonLues, setNonLues] = useState<number | null>(null)
+  const [compte, setCompte] = useState<{ nonLues: number; mentions: number } | null>(null)
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [message, setMessage] = useState<{ texte: string; lien: string } | null>(null)
   const instance = useId()
 
   const recompter = useCallback(() => {
     if (!ouvert) return
-    compterNonLues().then(setNonLues).catch(() => undefined)
+    Promise.all([compterNonLues(), compterMentions()]).then(([nonLues, mentions]) => setCompte({ nonLues, mentions })).catch(() => undefined)
   }, [ouvert])
 
   const relireTout = useEffectEvent(() => {
@@ -107,10 +109,11 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   }, [message])
 
   const valeur = useMemo<EtatNotifications>(() => ({
-    nonLues: ouvert ? nonLues : null,
+    nonLues: ouvert ? compte?.nonLues ?? null : null,
+    mentions: ouvert ? compte?.mentions ?? null : null,
     recompter,
     incidents: ouvert && admin ? incidents : [],
-  }), [ouvert, admin, nonLues, recompter, incidents])
+  }), [ouvert, admin, compte, recompter, incidents])
 
   return (
     <Contexte.Provider value={valeur}>
@@ -175,7 +178,7 @@ export function BandeauIncidents() {
       <p className="min-w-0 flex-1 text-[13px] [overflow-wrap:anywhere]">
         <strong>Tâches planifiées : {incidents.length} incident{incidents.length > 1 ? 's' : ''} depuis 24 h.</strong>{' '}
         {dernier.detail}{' '}
-        <Link href="/notifications#planification" className="font-semibold underline">Voir le détail</Link>
+        <Link href="/notifications#planification" className="cs-cible font-semibold underline">Voir le détail</Link>
       </p>
       <button type="button" onClick={() => setMasque(dernier.survenuLe + dernier.detail)} aria-label="Masquer jusqu’au prochain incident" className="cs-cible shrink-0 rounded-md p-0.5 hover:bg-black/5">
         <XIcon size={16} aria-hidden="true" />

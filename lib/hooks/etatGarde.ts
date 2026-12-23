@@ -149,35 +149,45 @@ export const listeDe = <T extends string>(permises?: readonly T[]): Valider<T[]>
 
 // ─── Compte ───────────────────────────────────────────────────────────────────────────────────────────
 
+/** Efface les clés visées, dans le navigateur et dans la mémoire de l'onglet : les écrans reviennent à leur valeur par défaut. */
+function effacer(portee: Portee, vise: (cle: string) => boolean) {
+  const s = stockage(portee)
+  if (s) {
+    const cles: string[] = []
+    try {
+      for (let i = 0; i < s.length; i++) {
+        const cle = s.key(i)
+        if (cle && vise(cle)) cles.push(cle)
+      }
+    } catch { /* stockage illisible : rien à effacer */ }
+    for (const cle of cles) ecrireBrut(portee, cle, undefined)
+  }
+  for (const id of [...memoire.keys()]) {
+    const [p, cle] = id.split('|') as [Portee, string]
+    if (p === portee && vise(cle)) {
+      memoire.delete(id)
+      prevenir(id)
+    }
+  }
+}
+
+/**
+ * Avant d'ouvrir une liste sur un filtre précis (« Clients sans chargé » depuis « Aujourd'hui ») : ses filtres et sa
+ * recherche repartent de zéro, sinon un critère oublié cacherait une partie de ce qui vient d'être annoncé. Les
+ * préférences d'affichage (vue, tri) restent.
+ */
+export function remettreListeAZero(ecran: 'clients' | 'operations') {
+  effacer('appareil', (cle) => cle.startsWith(`${PREFIXE_FILTRE}${ecran}.`))
+  effacer('onglet', (cle) => cle.startsWith(`capsul.${ecran}.`))
+}
+
 /**
  * Déconnexion ou changement de compte : filtres, brouillons et tout ce qui est gardé pour l'onglet. Les
  * préférences d'affichage restent (aucune donnée de client).
  */
 export function effacerEtatsDuCompte() {
-  const aEffacer: [Portee, (cle: string) => boolean][] = [
-    ['appareil', (cle) => cle.startsWith(PREFIXE_FILTRE) || cle.startsWith(PREFIXE_BROUILLON)],
-    ['onglet', (cle) => cle.startsWith('capsul.')],
-  ]
-  for (const [portee, vise] of aEffacer) {
-    const s = stockage(portee)
-    if (s) {
-      const cles: string[] = []
-      try {
-        for (let i = 0; i < s.length; i++) {
-          const cle = s.key(i)
-          if (cle && vise(cle)) cles.push(cle)
-        }
-      } catch { /* stockage illisible : rien à effacer */ }
-      for (const cle of cles) ecrireBrut(portee, cle, undefined)
-    }
-    for (const id of [...memoire.keys()]) {
-      const [p, cle] = id.split('|') as [Portee, string]
-      if (p === portee && vise(cle)) {
-        memoire.delete(id)
-        prevenir(id)
-      }
-    }
-  }
+  effacer('appareil', (cle) => cle.startsWith(PREFIXE_FILTRE) || cle.startsWith(PREFIXE_BROUILLON))
+  effacer('onglet', (cle) => cle.startsWith('capsul.'))
 }
 
 /** Compte connecté connu (UtilisateurProvider) : un autre compte que le dernier efface ce qui lui était gardé. */

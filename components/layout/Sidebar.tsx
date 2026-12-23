@@ -3,13 +3,20 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { DropdownMenu } from 'radix-ui'
-import { BellIcon, ChevronDownIcon, LogOutIcon, PlusIcon } from 'lucide-react'
-import { NOTIFICATIONS, NOUVEAU, NOUVEAU_PROJET, accueil, entreesNav, estActif } from './navigation'
-import { Pastille, useNotifications } from './notifications'
+import { ChevronDownIcon, LogOutIcon, PlusIcon } from 'lucide-react'
+import { AUJOURDHUI, NOUVEAU, NOUVEAU_PROJET, accueil, entreesNav, estActif } from './navigation'
+import { useAttente } from './attente'
+import { Pastille } from './notifications'
+import { BoutonRechercher } from './recherche'
+import { useRecents } from './recents'
 import { useUtilisateur } from './utilisateur'
+import { texteAttente } from '@/lib/data/aujourdhui'
+import { lienTrouvable } from '@/lib/data/rechercheGlobale'
 
 // Barre latérale, à partir de 1 024 px. En dessous : BarreNavigationMobile.
 // Largeur : --cs-sidebar, dans globals.css.
+// Suivi allumé : « Rechercher » en tête, « Aujourd'hui » avec sa pastille (mentions et retards), et les derniers
+// dossiers ouverts sous « Nouveau » quand la hauteur de l'écran le permet. Éteint, l'application d'aujourd'hui.
 
 const CTA =
   'w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-[13px] transition-colors bg-[var(--cs-gold)] '
@@ -20,8 +27,8 @@ const CTA_NOUVEAU = CTA + 'font-bold text-[var(--cs-navy)] hover:bg-[#D4A24B]'
 export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
   const pathname = usePathname()
   const { nom, role, deconnecter } = useUtilisateur()
-  const { nonLues } = useNotifications()
-  const surNotifications = estActif(pathname, NOTIFICATIONS)
+  const { mentions, retards } = useAttente()
+  const attente = texteAttente(mentions, retards)
 
   return (
     <aside
@@ -46,25 +53,10 @@ export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
         </Link>
       </div>
 
+      {suiviActif && <div className="px-3 pt-3"><BoutonRechercher /></div>}
+
       {/* Navigation */}
-      <nav className="flex-1 px-3 pt-4 space-y-0.5" aria-label="Navigation principale">
-        {/* Cloche des notifications (suivi allumé), avec le nombre de non lues */}
-        {suiviActif && (
-          <Link
-            href={NOTIFICATIONS}
-            aria-current={surNotifications ? 'page' : undefined}
-            aria-label={nonLues ? `Notifications, ${nonLues} non lue${nonLues > 1 ? 's' : ''}` : 'Notifications'}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors border-l-2 ${
-              surNotifications
-                ? 'bg-[rgba(201,148,58,0.15)] text-[#E6B64C] border-[var(--cs-gold)]'
-                : 'text-[rgba(247,245,241,0.7)] border-transparent hover:bg-white/[0.06] hover:text-[var(--cs-ivory)]'
-            }`}
-          >
-            <BellIcon size={16} strokeWidth={1.8} className={surNotifications ? '' : 'opacity-60'} aria-hidden="true" />
-            Notifications
-            <Pastille nombre={nonLues} className="ml-auto" />
-          </Link>
-        )}
+      <nav className={`flex-1 px-3 pt-4 space-y-0.5 ${suiviActif ? 'min-h-0 overflow-y-auto' : ''}`} aria-label="Navigation principale">
         {entreesNav(suiviActif).map(({ href, label, Icone }) => {
           const actif = estActif(pathname, href)
           return (
@@ -72,6 +64,7 @@ export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
               key={href}
               href={href}
               aria-current={actif ? 'page' : undefined}
+              aria-label={href === AUJOURDHUI && attente ? `${label}, ${attente}` : undefined}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors border-l-2 ${
                 actif
                   ? 'bg-[rgba(201,148,58,0.15)] text-[#E6B64C] border-[var(--cs-gold)]'
@@ -80,6 +73,7 @@ export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
             >
               <Icone size={16} strokeWidth={1.8} className={actif ? '' : 'opacity-60'} aria-hidden="true" />
               {label}
+              {href === AUJOURDHUI && <Pastille nombre={mentions + retards} className="ml-auto" />}
             </Link>
           )
         })}
@@ -99,6 +93,7 @@ export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
             </Link>
           )}
         </div>
+        {suiviActif && <DerniersDossiers pathname={pathname} />}
       </nav>
 
       {/* User footer */}
@@ -128,6 +123,32 @@ export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
         </button>
       </div>
     </aside>
+  )
+}
+
+/**
+ * Derniers dossiers ouverts (components/layout/recents.ts), sans celui qui est à l'écran : 3 à partir de 740 px de haut,
+ * 5 à partir de 810 px, rien en dessous (la barre ne défile pas pour eux).
+ */
+function DerniersDossiers({ pathname }: { pathname: string }) {
+  const dossiers = useRecents().map((r) => ({ ...r, href: lienTrouvable(r.type, r.id) })).filter((r) => r.href !== pathname).slice(0, 5)
+  if (dossiers.length === 0) return null
+  return (
+    <div className="hidden pt-5 [@media(min-height:46.25rem)]:block">
+      <h2 id="titre-recents" className="px-3 pb-1 text-[13px] font-semibold text-[rgba(247,245,241,0.6)]">Récents</h2>
+      <ul aria-labelledby="titre-recents">
+        {dossiers.map((r, i) => (
+          <li key={r.href} className={i < 3 ? '' : 'hidden [@media(min-height:50.625rem)]:block'}>
+            <Link
+              href={r.href} title={r.detail ? `${r.titre}, ${r.detail}` : r.titre}
+              className="block truncate rounded-lg px-3 py-[7px] text-[13px] font-medium text-[rgba(247,245,241,0.8)] transition-colors hover:bg-white/[0.06] hover:text-white"
+            >
+              {r.titre}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

@@ -1,16 +1,16 @@
 # Reprise de l'interface
 
-État au 23 décembre 2026 : diagnostic de l'interface après le sprint 3 (14 écrans, ordinateur et téléphone, sur une copie locale aux données inventées), trois lots proposés, les lots 1 et 2 lancés par Alvin le même jour. Derrière `SUIVI_ACTIF`. Aucune migration.
+État au 23 décembre 2026 : diagnostic de l'interface après le sprint 3 (14 écrans, ordinateur et téléphone, sur une copie locale aux données inventées), trois lots proposés, tous lancés par Alvin le même jour. Derrière `SUIVI_ACTIF`. Aucune migration.
 
 - **Lot 1, gestes et finitions** : ce document, à partir d'ici.
 - **Lot 2, les deux fiches** : opération et client (frise des étapes, bandeau de chiffres, fil au centre, infos en lecture, un seul bouton principal). Écrit et vérifié : `lot-2-fiches.md`.
-- **Lot 3, début du sprint 4** : « Aujourd'hui », recherche unique, derniers dossiers, puis les tâches. À lancer.
+- **Lot 3, début du sprint 4** : « Aujourd'hui », recherche unique, derniers dossiers. Écrit et vérifié : `lot-3-aujourdhui.md`. Les tâches ensuite, plan validé : `docs/v2/sprint-4/README.md`.
 
 ## 1. Ce qui change
 
 | Écran | Avant | Maintenant |
 |---|---|---|
-| Arrivée | « Mes projets », vide pour la déco | Opérations (`app/page.tsx`, logo) |
+| Arrivée | « Mes projets », vide pour la déco | Opérations (`app/page.tsx`, logo), puis « Aujourd'hui » depuis le lot 3 |
 | Opérations | Tri par dernière modification, pas de recherche | Tri par échéance, recherche par adresse, client ou ville, filtres « En retard » et « Dates à compléter ». Sous 1 280 px, la liste est coupée en « En retard », « Dans les 30 jours », « Plus tard », « Sans échéance » |
 | Opérations, ordinateur | Quatre lignes d'en-tête, colonnes de 210 px qui défilaient | Deux lignes, les six étapes tiennent à partir de 1 280 px |
 | Opérations terminées | Compteurs toujours ouverts, 120 cartes d'un coup | Compteurs repliés (« Compteurs »), 30 cartes à la fois, date de fin sur la carte |
@@ -35,7 +35,7 @@
 
 ## 3. Écarts à la spécification (section 9) et à la modification rapide
 
-1. **Arrivée sur Opérations** en attendant « Aujourd'hui » (sprint 4).
+1. **Arrivée sur Opérations** en attendant « Aujourd'hui » (fait au lot 3).
 2. **Carte d'opération** : le type de bien et la dernière activité ne sont plus sur la carte. Le type est dans le panneau du crayon et la fiche, la dernière activité dans la vue Liste.
 3. **Tâches** (sprint 4) : sur la ligne de l'échéance, la colonne « Tâches » de la vue Liste est retirée.
 4. **« Passer à »** devient une flèche dans la barre de la carte (ordinateur, tablette) ; sur téléphone, par la fiche ou le crayon.

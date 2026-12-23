@@ -1,8 +1,8 @@
 import { createClient } from '@/lib/supabase/client'
 import { ecritureVerifiee, EcritureRefusee } from '@/lib/supabase/ecriture'
 import type { Compte } from '@/lib/supabase/charge'
-import type {
-  Exploitation, Origine, OrigineSaisie, StatutClient, TypeClient,
+import {
+  LIBELLES_STATUT_CLIENT, estClientActif, type Exploitation, type Origine, type OrigineSaisie, type StatutClient, type TypeClient,
 } from '@/lib/data/suivi'
 import { PAYS_PAR_DEFAUT, exempleTelephone, paysTelephone, telephoneE164, telephonePourSaisie } from '@/lib/utils/telephone'
 import { aujourdhuiParis } from '@/lib/utils/dates'
@@ -472,6 +472,21 @@ export async function statutAfficheDe(id: string): Promise<string | null> {
   const { data, error } = await createClient().from('clients_liste').select('statut_affiche').eq('id', id).maybeSingle()
   if (error) throw error
   return (data as { statut_affiche: string } | null)?.statut_affiche ?? null
+}
+
+/**
+ * Clients actifs sans chargé (absent, ou compte désactivé) et clients actifs à compléter : les mêmes que les filtres
+ * « Sans chargé » et « À compléter » de l'écran Clients.
+ */
+export async function compterClientsATraiter(): Promise<{ sansCharge: number; aCompleter: number }> {
+  const supabase = createClient()
+  const actifs = Object.keys(LIBELLES_STATUT_CLIENT).filter(estClientActif)
+  const compter = (colonne: 'a_attribuer' | 'a_completer') =>
+    supabase.from('clients_liste').select('id', { count: 'exact', head: true }).eq('stade', 'client').in('statut_affiche', actifs).eq(colonne, true)
+  const [sansCharge, aCompleter] = await Promise.all([compter('a_attribuer'), compter('a_completer')])
+  if (sansCharge.error) throw sansCharge.error
+  if (aCompleter.error) throw aCompleter.error
+  return { sansCharge: sansCharge.count ?? 0, aCompleter: aCompleter.count ?? 0 }
 }
 
 /** Chargé de chaque client : les droits d'une opération en dépendent (peutModifierOperation). */

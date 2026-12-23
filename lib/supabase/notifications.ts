@@ -88,6 +88,14 @@ export async function compterNonLues(): Promise<number> {
   return count ?? 0
 }
 
+/** Nombre de mentions pas encore lues : ce qui attend une réponse. */
+export async function compterMentions(): Promise<number> {
+  const { count, error } = await createClient().from('notifications').select('id', { count: 'exact', head: true })
+    .eq('type', 'mention').is('lue_le', null)
+  if (error) throw error
+  return count ?? 0
+}
+
 /** Ouvrir une notification la marque lue (heure posée par la base ; déjà lue, rien ne change). */
 export async function marquerLue(id: number): Promise<void> {
   const { error } = await createClient().from('notifications').update({ lue_le: new Date().toISOString() }).eq('id', id).is('lue_le', null)

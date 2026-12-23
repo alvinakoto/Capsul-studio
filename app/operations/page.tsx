@@ -36,7 +36,7 @@ import {
 import { ETAPES, LIBELLES_ETAPE, LIBELLES_ETAPE_COURTS, LIBELLES_NATURE, NATURES_OPERATION, type Etape, type NatureOperation } from '@/lib/data/suivi'
 
 // Écran Opérations (spécification v2, section 9, écran 2), derrière le drapeau
-// SUIVI_ACTIF, page d'arrivée de Studio. En cours : colonnes par étape à partir de 1 280 px,
+// SUIVI_ACTIF. En cours : colonnes par étape à partir de 1 280 px,
 // liste coupée par urgence en dessous. Pas de glisser-déposer :
 // l'étape change par sa feuille, sur l'opération. Onglet Terminées : compteurs
 // par année, ville et chargé.

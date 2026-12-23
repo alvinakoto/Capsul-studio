@@ -644,16 +644,24 @@ function avecComplements(lignes: LigneVueTableau[], complements: LigneComplement
   })
 }
 
+const OUVERTES = ['en_cours', 'standby']
+
 /**
  * Toutes les opérations visibles, avec ce qu'en montrent les cartes (vue operations_tableau). Le début des
  * travaux et l'achat comptant ne sont pas dans la vue : lus à part pour les opérations ouvertes, ils servent aux
  * dates à compléter (lib/data/listeOperations.ts). Sans cette lecture, la liste s'affiche quand même.
  */
-export async function listerTableau(): Promise<LigneTableau[]> {
+export const listerTableau = (): Promise<LigneTableau[]> => lireTableau(false)
+
+/** Les opérations en cours et en standby seulement (« Aujourd'hui », pastille du menu). */
+export const listerOperationsOuvertes = (): Promise<LigneTableau[]> => lireTableau(true)
+
+async function lireTableau(ouvertes: boolean): Promise<LigneTableau[]> {
   const supabase = createClient()
+  const lignes = supabase.from('operations_tableau').select('*').order('updated_at', { ascending: false })
   const [{ data, error }, complements] = await Promise.all([
-    supabase.from('operations_tableau').select('*').order('updated_at', { ascending: false }),
-    supabase.from('operations').select(COLONNES_COMPLEMENT).in('statut', ['en_cours', 'standby']),
+    ouvertes ? lignes.in('statut', OUVERTES) : lignes,
+    supabase.from('operations').select(COLONNES_COMPLEMENT).in('statut', OUVERTES),
   ])
   if (error) throw error
   if (complements.error) console.error('Dates complémentaires des opérations illisibles :', complements.error)
@@ -713,6 +721,13 @@ export async function mesOperations(userId: string): Promise<Set<string>> {
   const { data, error } = await createClient().from('operation_membres').select('operation_id').eq('user_id', userId)
   if (error) throw error
   return new Set((data as { operation_id: string }[]).map((l) => l.operation_id))
+}
+
+/** Mon rôle sur chaque opération où j'interviens : ce qui me regarde dans « Aujourd'hui ». */
+export async function mesRoles(userId: string): Promise<Map<string, RoleIntervenant>> {
+  const { data, error } = await createClient().from('operation_membres').select('operation_id, role').eq('user_id', userId)
+  if (error) throw error
+  return new Map((data as { operation_id: string; role: RoleIntervenant }[]).map((l) => [l.operation_id, l.role]))
 }
 
 // ─── Vue Gantt (docs/v2/vue-gantt) ────────────────────────────────────────────
@@ -895,6 +910,17 @@ const REFUS_INTERVENANT =
 const REFUS_FICHE =
   'Modification refusée : seul le propriétaire d’une fiche la rattache à un client ou l’en retire. Rechargez la page.'
 
+// La pastille du menu et « Aujourd'hui » se relisent après chaque écriture d'une opération, d'où qu'elle vienne
+// (fiche, listes, Gantt) : toutes passent par les fonctions ci-dessous.
+const abonnesOperations = new Set<() => void>()
+const prevenirOperations = () => abonnesOperations.forEach((f) => f())
+
+/** Appelle `f` après chaque écriture d'une opération ou de ses intervenants ; rend de quoi se désabonner. */
+export function surOperationsModifiees(f: () => void): () => void {
+  abonnesOperations.add(f)
+  return () => { abonnesOperations.delete(f) }
+}
+
 export interface NouvelleOperation {
   clientId: string
   ficheId: string | null
@@ -931,6 +957,7 @@ export async function creerOperation(saisie: NouvelleOperation): Promise<string>
     ...saisie.montants,
   }
   const [ligne] = await ecritureVerifiee(createClient().from('operations').insert(colonnes).select('id'), REFUS_OPERATION)
+  prevenirOperations()
   return (ligne as { id: string }).id
 }
 
@@ -938,6 +965,7 @@ export async function creerOperation(saisie: NouvelleOperation): Promise<string>
 export async function modifierOperation(id: string, colonnes: ColonnesOperation): Promise<void> {
   if (Object.keys(colonnes).length === 0) return
   await ecritureVerifiee(createClient().from('operations').update(colonnes).eq('id', id).select('id'), REFUS_OPERATION)
+  prevenirOperations()
 }
 
 /**
@@ -962,6 +990,7 @@ export async function ajouterIntervenant(operationId: string, userId: string, ro
     createClient().from('operation_membres').insert({ operation_id: operationId, user_id: userId, role }).select(COLONNES_INTERVENANT),
     REFUS_INTERVENANT,
   )
+  prevenirOperations()
   return ligneVersIntervenant(ligne as unknown as LigneIntervenant)
 }
 
@@ -973,6 +1002,7 @@ export async function retirerIntervenant(operationId: string, userId: string): P
     createClient().from('operation_membres').delete().eq('operation_id', operationId).eq('user_id', userId).select('user_id'),
     REFUS_INTERVENANT,
   )
+  prevenirOperations()
 }
 
 export async function ajouterPartenaireOperation(

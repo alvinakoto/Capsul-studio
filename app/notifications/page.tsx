@@ -6,6 +6,8 @@ import { CheckCheckIcon, MailIcon } from 'lucide-react'
 import { Alerte } from '@/components/clients/champs'
 import { useNotifications } from '@/components/layout/notifications'
 import { useUtilisateur } from '@/components/layout/utilisateur'
+import { AUJOURDHUI } from '@/components/layout/navigation'
+import { LienRetour } from '@/components/layout/retour'
 import { Nombre } from '@/components/ui/filtres'
 import { Quand } from '@/components/ui/quand'
 import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
@@ -141,6 +143,7 @@ export default function NotificationsPage() {
 
   return (
     <div className="max-w-[880px] mx-auto px-4 md:px-10 py-6 lg:py-8">
+      <LienRetour href={AUJOURDHUI} libelle="Aujourd’hui" />
       <h1 className="cs-h1">Notifications</h1>
       <div className="mt-4 flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="cs-seg" role="group" aria-label="Notifications affichées">

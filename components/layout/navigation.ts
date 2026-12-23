@@ -1,7 +1,7 @@
 'use client'
 
 import {
-  FilePlusIcon, FolderKanbanIcon, HandshakeIcon, HousePlusIcon, LayoutGridIcon, MapPinIcon, UserRoundPlusIcon, UsersRoundIcon,
+  FilePlusIcon, FolderKanbanIcon, HandshakeIcon, HousePlusIcon, LayoutGridIcon, MapPinIcon, SunIcon, UserRoundPlusIcon, UsersRoundIcon,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -14,19 +14,23 @@ export interface EntreeNav {
   href: string
   label: string
   Icone: LucideIcon
-  /** Absente de la barre du bas (téléphone) : proposée dans le panneau Compte, pour garder 5 onglets. */
+  /** Absente de la barre du bas (téléphone) : proposée dans le panneau du compte, pour garder 5 onglets. */
   horsBarreMobile?: boolean
 }
+
+/** Page d'arrivée du suivi : ce qui attend, avec la pastille du menu. */
+export const AUJOURDHUI = '/aujourdhui'
 
 export const NAV: { actuelle: EntreeNav[]; suivi: EntreeNav[] } = {
   actuelle: [
     { href: '/projets', label: 'Projets', Icone: LayoutGridIcon },
     { href: '/villes', label: 'Villes', Icone: MapPinIcon },
   ],
-  // Ordre de la spécification (section 9) : Opérations, Clients, Fiches, Villes (Aujourd'hui viendra en tête),
-  // puis Partenaires (docs/v2/partenaires). Sur téléphone, Villes et Partenaires passent dans le panneau Compte :
-  // Opérations, Clients, Nouveau, Fiches, Compte.
+  // Ordre de la spécification (section 9) : Aujourd'hui, Opérations, Clients, Fiches, Villes, puis Partenaires
+  // (docs/v2/partenaires). Sur téléphone : Aujourd'hui, Opérations, Nouveau, Clients, Fiches ; Villes et Partenaires
+  // sont dans le panneau du compte, ouvert par l'avatar en tête d'« Aujourd'hui ».
   suivi: [
+    { href: AUJOURDHUI, label: 'Aujourd’hui', Icone: SunIcon },
     { href: '/operations', label: 'Opérations', Icone: FolderKanbanIcon },
     { href: '/clients', label: 'Clients', Icone: UsersRoundIcon },
     { href: '/projets', label: 'Fiches', Icone: LayoutGridIcon },
@@ -39,12 +43,12 @@ export function entreesNav(suiviActif: boolean): EntreeNav[] {
   return suiviActif ? NAV.suivi : NAV.actuelle
 }
 
-/** Page d'arrivée (connexion, logo) : les opérations en suivi, les fiches sinon. « Aujourd'hui » viendra au sprint 4. */
+/** Page d'arrivée (connexion, logo) : « Aujourd'hui » en suivi, les fiches sinon. */
 export function accueil(suiviActif: boolean): string {
-  return suiviActif ? '/operations' : '/projets'
+  return suiviActif ? AUJOURDHUI : '/projets'
 }
 
-/** Page des notifications (cloche de la barre latérale, onglet Compte du téléphone). */
+/** Page des notifications, ouverte depuis « Aujourd'hui » et le panneau du compte : l'entrée « Aujourd'hui » y reste active. */
 export const NOTIFICATIONS = '/notifications'
 
 export const NOUVEAU_PROJET = '/projets/nouveau'
@@ -68,5 +72,6 @@ export const NOUVEAU: EntreeNav[] = [
  */
 export function estActif(pathname: string, href: string): boolean {
   if (pathname === NOUVEAU_PROJET || pathname === NOUVEAU_CLIENT || pathname === NOUVELLE_OPERATION) return href === pathname
+  if (href === AUJOURDHUI && pathname === NOTIFICATIONS) return true
   return pathname === href || pathname.startsWith(href + '/')
 }

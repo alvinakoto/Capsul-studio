@@ -7,6 +7,8 @@ import SuiviClavier from './SuiviClavier'
 import EcranAttente from './EcranAttente'
 import { UtilisateurProvider, useUtilisateur } from './utilisateur'
 import { BandeauIncidents, NotificationsProvider } from './notifications'
+import { AttenteProvider } from './attente'
+import { RechercheProvider } from './recherche'
 import { SuiviProvider } from './suivi'
 import { SuiviNavigation } from './retour'
 
@@ -17,8 +19,9 @@ const NO_SIDEBAR_PATHS = ['/login', '/inscription', '/mot-de-passe-oublie', '/re
  * (lib/drapeauSuivi.ts) et transmis à la navigation.
  * Hors pages d'authentification, le compte connecté est lu une fois
  * (UtilisateurProvider) ; un compte inactif voit l'écran d'attente. Les
- * notifications du compte (cloche, compteur, bandeau des admins) sont lues une
- * fois aussi (NotificationsProvider).
+ * notifications du compte (compteur, bandeau des admins) et ce qui l'attend
+ * (pastille d'« Aujourd'hui ») sont lus une fois aussi (NotificationsProvider,
+ * AttenteProvider). La recherche s'ouvre de partout (RechercheProvider).
  */
 export default function AppLayout({ children, suiviActif }: { children: React.ReactNode; suiviActif: boolean }) {
   const pathname = usePathname()
@@ -42,6 +45,8 @@ function Application({ children, suiviActif }: { children: React.ReactNode; suiv
 
   return (
     <NotificationsProvider>
+    <AttenteProvider>
+    <RechercheProvider>
     <div className="flex min-h-screen">
       <a href="#contenu" className="cs-evitement">Aller au contenu</a>
       <Sidebar suiviActif={suiviActif} />
@@ -66,6 +71,8 @@ function Application({ children, suiviActif }: { children: React.ReactNode; suiv
       <SuiviClavier />
       <SuiviNavigation />
     </div>
+    </RechercheProvider>
+    </AttenteProvider>
     </NotificationsProvider>
   )
 }

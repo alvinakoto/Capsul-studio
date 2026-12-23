@@ -13,15 +13,12 @@ let pagesVues = 0
 // Adresse de la première page du document (module chargé par AppLayout, dès l'arrivée)
 const cheminInitial = typeof window === 'undefined' ? '' : window.location.pathname
 
-/**
- * Tenu par SuiviNavigation (AppLayout), toujours monté : retours de l'historique (popstate, aussi celui de
- * router.back()) et pages affichées depuis le chargement du document.
- */
-export function suivreRetours(): () => void {
-  const surRetour = () => { dernierRetour = performance.now() }
-  window.addEventListener('popstate', surRetour)
-  return () => window.removeEventListener('popstate', surRetour)
-}
+// Retours de l'historique (popstate, aussi celui de router.back()), écoutés dès le chargement du module : Next affiche la
+// page d'avant pendant sa propre écoute, posée au premier affichage, et cette page doit déjà savoir qu'on y revient. Une
+// écoute posée plus tard (AppLayout monté après une connexion) passerait après la sienne.
+if (typeof window !== 'undefined') window.addEventListener('popstate', () => { dernierRetour = performance.now() })
+
+/** Tenu par SuiviNavigation (AppLayout), toujours monté : pages affichées depuis le chargement du document. */
 export function notePageVue() { pagesVues += 1 }
 
 /** La page qui s'affiche vient-elle d'un retour dans l'historique, ou d'un rechargement ? */

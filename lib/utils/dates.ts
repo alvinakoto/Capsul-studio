@@ -16,12 +16,15 @@ export function decalerJours(iso: string, jours: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+/** « 1er janvier » : en français, le premier du mois ne se dit pas « 1 janvier ». */
+export const premierDuMois = (t: string): string => t.replace(/(^|\s)1 (?=\p{L})/u, '$11er ')
+
 /** « 4 décembre 2026 » pour une date sans heure ou un horodatage. */
 export function dateLongue(valeur: string | null | undefined): string {
   if (!valeur) return ''
   const d = /^\d{4}-\d{2}-\d{2}$/.test(valeur) ? new Date(`${valeur}T12:00:00Z`) : new Date(valeur)
   if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' })
+  return premierDuMois(d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' }))
 }
 
 /** « 15 octobre », avec l'année si ce n'est pas celle d'aujourd'hui (« 16 janvier 2027 », ou « 16 janv. 2027 » en court). */
@@ -29,7 +32,7 @@ export function jourEtMois(iso: string, court = false, aujourdhui: string = aujo
   const complete = dateLongue(iso)
   if (iso.slice(0, 4) === aujourdhui.slice(0, 4)) return complete.replace(/ \d{4}$/, '')
   return court
-    ? new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Paris' })
+    ? premierDuMois(new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Paris' }))
     : complete
 }
 
@@ -58,8 +61,8 @@ export function quand(iso: string, maintenant: Date = new Date()): string {
   const jours = Math.round((Date.parse(`${aujourdhui}T12:00:00Z`) - Date.parse(`${jour}T12:00:00Z`)) / 86_400_000)
   const nom = jours === 0 ? 'aujourd’hui' : jours === 1 ? 'hier' : jours > 1 && jours < 7
     ? JOURS_SEMAINE[new Date(`${jour}T12:00:00Z`).getUTCDay()]
-    : d.toLocaleDateString('fr-FR', {
+    : premierDuMois(d.toLocaleDateString('fr-FR', {
       day: 'numeric', month: 'short', timeZone: 'Europe/Paris', ...(jour.slice(0, 4) === aujourdhui.slice(0, 4) ? {} : { year: 'numeric' }),
-    })
-  return `${nom} à ${heure(d)}`
+    }))
+  return `${nom} à\u00a0${heure(d)}`   // l'heure ne se sépare pas de son « à »
 }

@@ -18,6 +18,7 @@ import {
 import { listerVilles } from '@/lib/supabase/villes'
 import type { Ville } from '@/lib/data/villes'
 import { useTitrePage } from '@/lib/hooks/titrePage'
+import { useNoterRecent } from '@/components/layout/recents'
 
 // Fiche d'un client (spécification v2, section 9, écran 5), derrière le drapeau SUIVI_ACTIF.
 
@@ -81,6 +82,11 @@ export default function ClientPage() {
       })
     return () => { annule = true }
   }, [id])
+
+  useNoterRecent(
+    titre ? { type: 'client', id, titre, detail: null } : null,
+    donnees && !donnees.client && donnees.moi?.actif ? { type: 'client', id } : null,
+  )
 
   if (erreur) return (
     <div className={`${LARGEUR_FICHE} py-8`}>
