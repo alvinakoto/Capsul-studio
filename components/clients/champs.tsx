@@ -52,8 +52,9 @@ export function GroupePuces({ id, legende, aide, erreur, requis, children }: {
   children: ReactNode
 }) {
   return (
-    // Pas de display: grid sur un fieldset (mal rendu par d'anciens Safari) : espacements sur les enfants
-    <fieldset className="m-0 min-w-0 border-0 p-0" aria-describedby={erreur ? `${id}-erreur` : aide ? `${id}-aide` : undefined}>
+    // Pas de display: grid sur un fieldset (mal rendu par d'anciens Safari) : espacements sur les enfants.
+    // Pas de `m-0` non plus : il annulerait l'espacement du parent (space-y-*), et le champ suivant se collerait
+    <fieldset className="min-w-0 border-0 p-0" aria-describedby={erreur ? `${id}-erreur` : aide ? `${id}-aide` : undefined}>
       <legend className="cs-field-label p-0">
         {legende}
         {requis && <span aria-hidden="true" style={{ color: 'var(--cs-gold-ink)' }}> *</span>}

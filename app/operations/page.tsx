@@ -455,8 +455,9 @@ function PageOperations() {
       {donnees && onglet === 'en_cours' && parOnglet.en_cours.length > 0 && (
         <div className={gantt || liste ? 'lg:hidden' : undefined}>
           {/* Colonnes d'au moins 210 px, repliables en bande étroite (clic sur l'en-tête, choix gardé dans le
-              navigateur) : le tableau défile à l'horizontale quand l'écran est juste */}
-          <div className="mt-6 hidden xl:block overflow-x-auto pb-2">
+              navigateur) : le tableau défile à l'horizontale quand l'écran est juste. `relative` : sans lui, les
+              textes réservés aux lecteurs d'écran (position absolue) élargissent toute la page */}
+          <div className="relative mt-6 hidden xl:block overflow-x-auto pb-2">
           <div className="flex gap-3 items-start">
             {ETAPES_EN_COURS.map((e) => {
               const colonne = visibles.filter((o) => o.etape === e)

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { AtSignIcon, HardHatIcon, SendHorizontalIcon } from 'lucide-react'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -13,7 +13,9 @@ import { lireBrouillon, useBrouillon, type Brouillon } from '@/lib/hooks/brouill
 // à l'affichage, mentions par « @ » (liste des comptes actifs, sans soi), bouton « Point chantier » qui
 // préremplit Avancement, Observations et Avis du client. Le brouillon est gardé sur l'appareil (par opération ou
 // par client) et n'est effacé qu'une fois le commentaire enregistré par la base. Ctrl ou ⌘ + Entrée publie.
-// La liste des mentions s'ouvre au-dessus du champ : le clavier du téléphone occupe le bas de l'écran.
+// Le texte occupe toute la largeur, les actions tiennent sur une barre en dessous. La liste des mentions s'ouvre
+// quand on tape (jamais seule, en ouvrant ou en parcourant un texte), juste au-dessus de la ligne du curseur : le
+// clavier du téléphone occupe le bas de l'écran.
 
 interface Props {
   /** Brouillon gardé sur l'appareil ; null pour la modification d'un commentaire (pas de brouillon). */
@@ -28,6 +30,31 @@ interface Props {
   libelleEnvoyer?: string
   placeholder?: string
   autoFocus?: boolean
+}
+
+/** Boutons d'aide à la saisie, à gauche de la barre. */
+const OUTIL =
+  'inline-flex h-[38px] min-w-[38px] items-center justify-center gap-1.5 rounded-[9px] px-2 text-[12.5px] font-semibold text-[var(--cs-mist)] ' +
+  'transition-colors hover:bg-[var(--cs-ivory)] hover:text-[var(--cs-navy)] focus-visible:outline-2 focus-visible:outline-[var(--cs-navy)] ' +
+  'pointer-coarse:h-11 pointer-coarse:min-w-11'
+
+/** Position de la ligne du curseur dans le champ : le texte qui précède est remis en page dans une copie invisible. */
+function ligneDuCurseur(el: HTMLTextAreaElement, curseur: number): { haut: number; ligne: number } {
+  const style = getComputedStyle(el)
+  const copie = document.createElement('div')
+  for (const p of ['font', 'letterSpacing', 'lineHeight', 'padding', 'border', 'boxSizing', 'tabSize'] as const) copie.style[p] = style[p]
+  Object.assign(copie.style, {
+    position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px', width: `${el.offsetWidth}px`,
+    whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
+  })
+  copie.textContent = el.value.slice(0, curseur)
+  const repere = document.createElement('span')
+  repere.textContent = '\u200b'
+  copie.appendChild(repere)
+  document.body.appendChild(copie)
+  const mesure = { haut: repere.offsetTop, ligne: repere.offsetHeight }
+  copie.remove()
+  return mesure
 }
 
 /** Après un envoi réussi, une saisie neuve (son brouillon repart de zéro). */
@@ -45,9 +72,11 @@ function Saisie({
   const [curseur, setCurseur] = useState(0)
   const [choix, setChoix] = useState(0)
   const [fermee, setFermee] = useState<number | null>(null)   // « @ » dont la liste a été fermée (Échap)
+  const [frappe, setFrappe] = useState(false)                 // liste demandée : on vient de taper, ou « @ » touché
   const [envoi, setEnvoi] = useState(false)
   const curseurVoulu = useRef<number | null>(null)
   const champ = useRef<HTMLTextAreaElement | null>(null)
+  const liste = useRef<HTMLUListElement | null>(null)
   const idListe = useId()
 
   const { effacer } = useBrouillon(cleBrouillon ?? 'commentaire.modification', texte, {
@@ -72,13 +101,26 @@ function Saisie({
   }, [texte])
 
   const enCours = mentionEnCours(texte, curseur)
-  const propositions = enCours && enCours.debut !== fermee ? comptesProposes(enCours.recherche, comptes, moi) : []
+  const propositions = frappe && enCours && enCours.debut !== fermee ? comptesProposes(enCours.recherche, comptes, moi) : []
   const ouverte = propositions.length > 0
   const longueur = contenuAvecJetons(texte, comptes).length
   const trop = longueur > MAX_COMMENTAIRE
   const vide = texte.trim() === ''
 
   const lireCurseur = (el: HTMLTextAreaElement) => setCurseur(el.selectionStart ?? el.value.length)
+
+  // Liste posée contre la ligne du curseur : au-dessus, ou en dessous quand la place manque en haut
+  useLayoutEffect(() => {
+    const el = champ.current
+    const ul = liste.current
+    if (!ouverte || !el || !ul) return
+    const { haut, ligne } = ligneDuCurseur(el, curseur)
+    const surEcran = el.getBoundingClientRect().top + haut
+    const hauteurEcran = window.visualViewport?.height ?? window.innerHeight
+    const dessous = surEcran < ul.offsetHeight + 12 && hauteurEcran - surEcran - ligne > surEcran
+    ul.style.top = dessous ? `${el.offsetTop + haut + ligne + 4}px` : 'auto'
+    ul.style.bottom = dessous ? 'auto' : `calc(100% - ${el.offsetTop + haut - 4}px)`
+  }, [ouverte, curseur, texte, propositions.length])
 
   const choisir = (nom: string) => {
     if (!enCours) return
@@ -87,6 +129,7 @@ function Saisie({
     setTexte(r.texte)
     setCurseur(r.curseur)
     setChoix(0)
+    setFrappe(false)
   }
 
   const inserer = (morceau: string, placerApres?: string) => {
@@ -107,6 +150,7 @@ function Saisie({
     const debut = el?.selectionStart ?? texte.length
     const avant = texte.slice(0, debut)
     inserer(avant === '' || /\s$/.test(avant) ? '@' : ' @')
+    setFrappe(true)
   }
 
   const pointDeChantier = () => {
@@ -129,6 +173,12 @@ function Saisie({
   }
 
   const surTouche = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // Publier passe avant la liste : un message qui finit par une mention se publie aussi au clavier
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault()
+      void envoyer()
+      return
+    }
     if (ouverte) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
@@ -147,32 +197,19 @@ function Saisie({
         return
       }
     }
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault()
-      void envoyer()
-    }
     if (e.key === 'Escape' && onAnnuler) onAnnuler()
   }
 
   return (
     <div className="rounded-[11px] border border-[var(--cs-line)] bg-white transition-[border-color,box-shadow] focus-within:border-[var(--cs-navy)] focus-within:shadow-[0_0_0_3px_rgba(14,34,64,.08)]">
-      <div className="flex flex-wrap items-center gap-1 px-2 pt-1.5">
-        <button type="button" onClick={mentionner} className="cs-cible inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold hover:bg-[var(--cs-ivory)]" style={{ color: 'var(--cs-mist)' }}>
-          <AtSignIcon size={14} aria-hidden="true" /> Mentionner
-        </button>
-        {pointChantier && (
-          <button type="button" onClick={pointDeChantier} className="cs-cible inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold hover:bg-[var(--cs-ivory)]" style={{ color: 'var(--cs-mist)' }}>
-            <HardHatIcon size={14} aria-hidden="true" /> Point chantier
-          </button>
-        )}
-      </div>
-      <div className="relative">
+      <div className="relative px-2 pt-1.5">
         {ouverte && (
           <ul
+            ref={liste}
             id={idListe}
             role="listbox"
             aria-label="Personnes à mentionner"
-            className="absolute bottom-full left-2 right-2 z-20 mb-1 max-h-56 overflow-y-auto rounded-[10px] bg-white py-1 shadow-lg"
+            className="absolute left-2 z-20 max-h-56 w-[min(260px,calc(100%-16px))] overflow-y-auto rounded-[10px] bg-white py-1 shadow-lg"
             style={{ border: '1px solid var(--cs-line)' }}
           >
             {propositions.map((p, i) => (
@@ -192,33 +229,42 @@ function Saisie({
             ))}
           </ul>
         )}
-        <div className="flex flex-wrap items-end gap-2 px-2 pb-2 pt-1">
-          <Textarea
-            ref={champ}
-            minRows={2}
-            value={texte}
-            autoFocus={autoFocus}
-            placeholder={placeholder}
-            aria-label="Commentaire"
-            role="combobox"
-            aria-expanded={ouverte}
-            aria-controls={ouverte ? idListe : undefined}
-            aria-activedescendant={ouverte ? `${idListe}-${Math.min(choix, propositions.length - 1)}` : undefined}
-            aria-autocomplete="list"
-            onChange={(e) => { setTexte(e.target.value); lireCurseur(e.target); setChoix(0) }}
-            onSelect={(e) => lireCurseur(e.currentTarget)}
-            onKeyDown={surTouche}
-            className="min-h-0 min-w-0 flex-1 basis-[18rem] border-0 px-1.5 py-1.5 hover:border-0 focus-visible:shadow-none"
-          />
-          <div className="ml-auto flex shrink-0 items-center gap-1.5">
-            {onAnnuler && (
-              <button type="button" onClick={onAnnuler} className="cs-btn" disabled={envoi}>Annuler</button>
-            )}
-            <button type="button" onClick={() => void envoyer()} disabled={vide || trop || envoi} className="cs-btn cs-btn-primary">
-              <SendHorizontalIcon size={15} aria-hidden="true" />
-              {envoi ? 'Envoi…' : libelleEnvoyer}
-            </button>
-          </div>
+        <Textarea
+          ref={champ}
+          minRows={2}
+          value={texte}
+          autoFocus={autoFocus}
+          placeholder={placeholder}
+          aria-label="Commentaire"
+          role="combobox"
+          aria-expanded={ouverte}
+          aria-controls={ouverte ? idListe : undefined}
+          aria-activedescendant={ouverte ? `${idListe}-${Math.min(choix, propositions.length - 1)}` : undefined}
+          aria-autocomplete="list"
+          onChange={(e) => { setTexte(e.target.value); lireCurseur(e.target); setChoix(0); setFrappe(true) }}
+          onSelect={(e) => lireCurseur(e.currentTarget)}
+          onBlur={() => setFrappe(false)}
+          onKeyDown={surTouche}
+          className="min-h-0 border-0 px-1.5 py-1.5 hover:border-0 focus-visible:shadow-none"
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-1 px-2 pb-2 pt-1">
+        <button type="button" onClick={mentionner} aria-label="Mentionner quelqu’un" title="Mentionner quelqu’un" className={OUTIL}>
+          <AtSignIcon size={16} aria-hidden="true" />
+        </button>
+        {pointChantier && (
+          <button type="button" onClick={pointDeChantier} className={OUTIL}>
+            <HardHatIcon size={16} aria-hidden="true" /> Point chantier
+          </button>
+        )}
+        <div className="ml-auto flex items-center gap-1.5">
+          {onAnnuler && (
+            <button type="button" onClick={onAnnuler} className="cs-btn" disabled={envoi}>Annuler</button>
+          )}
+          <button type="button" onClick={() => void envoyer()} disabled={vide || trop || envoi} className="cs-btn cs-btn-primary">
+            <SendHorizontalIcon size={15} aria-hidden="true" />
+            {envoi ? 'Envoi…' : libelleEnvoyer}
+          </button>
         </div>
       </div>
       {longueur > MAX_COMMENTAIRE - 500 && (

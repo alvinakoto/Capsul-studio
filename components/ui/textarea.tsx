@@ -26,12 +26,27 @@ function Textarea({ className, minRows = 3, value, onInput, ref: refExterne, ...
     const el = ref.current
     if (!el) return
     el.style.height = 'auto'
-    el.style.height = `${el.scrollHeight}px`
+    // Champ dans un onglet caché : rien à mesurer (0), il garde sa hauteur de départ
+    if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`
   }, [])
 
   React.useEffect(() => {
     resize()
   }, [value, resize])
+
+  // La largeur change (onglet affiché, téléphone tourné, fenêtre redimensionnée) : le texte se remet en page
+  React.useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let largeur = el.clientWidth
+    const observateur = new ResizeObserver(() => {
+      if (el.clientWidth === largeur) return
+      largeur = el.clientWidth
+      resize()
+    })
+    observateur.observe(el)
+    return () => observateur.disconnect()
+  }, [resize])
 
   return (
     <textarea
