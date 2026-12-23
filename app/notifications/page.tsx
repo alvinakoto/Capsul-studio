@@ -6,53 +6,69 @@ import { CheckCheckIcon, MailIcon } from 'lucide-react'
 import { Alerte } from '@/components/clients/champs'
 import { useNotifications } from '@/components/layout/notifications'
 import { useUtilisateur } from '@/components/layout/utilisateur'
+import { Nombre } from '@/components/ui/filtres'
+import { Quand } from '@/components/ui/quand'
+import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
+import { useTitrePage } from '@/lib/hooks/titrePage'
 import { horodatage } from '@/lib/data/activites'
 import { PAGE_FIL, fusionnerPage } from '@/lib/data/fil'
+import { extraitCommentaire } from '@/lib/data/mentions'
 import { dossierNotification, texteNotification } from '@/lib/data/notifications'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
 import {
-  etatPlanification, listerNotifications, mailsReels, marquerLue, toutMarquerLu, type Incident, type Notification,
+  etatPlanification, listerMentionsNonLues, listerNotifications, mailsReels, marquerLue, toutMarquerLu, type Incident,
+  type Notification,
 } from '@/lib/supabase/notifications'
 
-// Page Notifications (v2, sprint 3, spécification section 6), derrière le drapeau SUIVI_ACTIF : les
-// notifications du compte, de la plus récente à la plus ancienne. Ouvrir une notification la marque lue et mène à
-// son lien (le commentaire dans le fil, l'opération). « Tout marquer comme lu ». Une notification partie aussi par
-// mail le dit (« Mail simulé » hors de la production : la recette et les previews n'envoient aucun vrai mail).
-// Admins : état des tâches planifiées sur 7 jours (le bandeau rouge y mène).
+// Page Notifications (v2, sprint 3, spécification section 6), derrière le drapeau SUIVI_ACTIF. En tête, « On vous
+// attend » : les mentions pas encore lues, même anciennes. Puis les autres notifications du compte, de la plus récente
+// à la plus ancienne, toutes ou les non lues. Ouvrir une notification la marque lue et mène à son lien (le commentaire
+// dans le fil, l'opération). « Tout marquer comme lu ». Une notification partie aussi par mail le dit (« Mail simulé »
+// hors de la production : la recette et les previews n'envoient aucun vrai mail). Admins : état des tâches planifiées
+// sur 7 jours (le bandeau rouge y mène).
+
+type Vue = 'toutes' | 'non_lues'
+const VUES: { id: Vue; libelle: string }[] = [{ id: 'toutes', libelle: 'Toutes' }, { id: 'non_lues', libelle: 'Non lues' }]
+const validerVue = parmi(['toutes', 'non_lues'] as const)
 
 export default function NotificationsPage() {
+  useTitrePage('Notifications')
   const router = useRouter()
   const { admin } = useUtilisateur()
   const { nonLues, recompter } = useNotifications()
-  const [liste, setListe] = useState<Notification[] | null>(null)
-  const [comptes, setComptes] = useState<Compte[]>([])
-  const [complet, setComplet] = useState(true)
+  const [vue, setVue] = useEtatGarde<Vue>('capsul.notifications.vue', 'toutes', { portee: 'onglet', valider: validerVue })
+  // Liste lue pour une vue ; en changeant de vue, elle est filtrée ici en attendant la nouvelle lecture
+  const [lue, setLue] = useState<{ vue: Vue; liste: Notification[]; complet: boolean } | null>(null)
+  const [mentions, setMentions] = useState<Notification[]>([])
+  const [comptes, setComptes] = useState<Compte[] | null>(null)
   const [chargement, setChargement] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
   const [incidents, setIncidents] = useState<Incident[] | null>(null)
   // Hors de la production, les mails sont simulés (la liste se lit après le premier rendu : pas d'écart avec le serveur)
   const [mailsSimules] = useState(() => typeof window !== 'undefined' && !mailsReels(window.location.hostname))
 
-  const nomCompte = useCallback((id: string) => comptes.find((c) => c.id === id)?.nom ?? null, [comptes])
-
-  // Première lecture, puis à chaque nouvelle notification ou lecture ailleurs (le compteur change)
+  // Première lecture, puis à chaque changement de vue, nouvelle notification ou lecture ailleurs (le compteur change)
   useEffect(() => {
     let annule = false
-    listerNotifications()
-      .then((page) => {
+    Promise.all([listerNotifications(vue === 'non_lues'), listerMentionsNonLues()])
+      .then(([page, attendues]) => {
         if (annule) return
-        setListe((l) => (l ? fusionnerPage(l, page) : page))
-        setComplet((c) => (page.length < PAGE_FIL ? true : c && page.length < PAGE_FIL))
+        setLue((l) => (l && l.vue === vue
+          ? { vue, liste: fusionnerPage(l.liste, page), complet: page.length < PAGE_FIL || l.complet }
+          : { vue, liste: page, complet: page.length < PAGE_FIL }))
+        setMentions(attendues)
         setErreur(null)
       })
       .catch(() => { if (!annule) setErreur('Impossible de charger les notifications. Vérifiez la connexion, puis rechargez la page.') })
     return () => { annule = true }
-  }, [nonLues])
+  }, [nonLues, vue])
 
   useEffect(() => {
     let annule = false
-    chargerEquipe(createClient()).then((e) => { if (!annule) setComptes(e.comptes) }).catch(() => undefined)
+    chargerEquipe(createClient())
+      .then((e) => { if (!annule) setComptes(e.comptes) })
+      .catch(() => { if (!annule) setComptes([]) })
     return () => { annule = true }
   }, [])
 
@@ -63,9 +79,17 @@ export default function NotificationsPage() {
     return () => { annule = true }
   }, [admin])
 
+  /** Marque des lignes comme lues à l'écran, sans attendre la relecture. */
+  const lireLocalement = useCallback((concernee: (n: Notification) => boolean) => {
+    const maintenant = new Date().toISOString()
+    const passer = (l: Notification[]) => l.map((n) => (!n.lueLe && concernee(n) ? { ...n, lueLe: maintenant } : n))
+    setLue((l) => l && { ...l, liste: passer(l.liste) })
+    setMentions(passer)
+  }, [])
+
   const ouvrir = async (n: Notification) => {
     if (!n.lueLe) {
-      setListe((l) => l?.map((x) => (x.id === n.id ? { ...x, lueLe: new Date().toISOString() } : x)) ?? l)
+      lireLocalement((x) => x.id === n.id)
       await marquerLue(n.id).catch(() => undefined)
       recompter()
     }
@@ -76,8 +100,7 @@ export default function NotificationsPage() {
     setErreur(null)
     try {
       await toutMarquerLu()
-      const maintenant = new Date().toISOString()
-      setListe((l) => l?.map((x) => (x.lueLe ? x : { ...x, lueLe: maintenant })) ?? l)
+      lireLocalement(() => true)
       recompter()
     } catch {
       setErreur('Les notifications n’ont pas pu être marquées comme lues. Réessayez.')
@@ -85,13 +108,14 @@ export default function NotificationsPage() {
   }
 
   const suite = async () => {
-    const dernier = liste?.[liste.length - 1]
+    const dernier = lue?.liste[lue.liste.length - 1]
     if (!dernier) return
     setChargement(true)
     try {
-      const page = await listerNotifications({ creeLe: dernier.creeLe, id: dernier.id })
-      setListe((l) => [...(l ?? []), ...page.filter((p) => !(l ?? []).some((x) => x.id === p.id))])
-      setComplet(page.length < PAGE_FIL)
+      const page = await listerNotifications(vue === 'non_lues', { creeLe: dernier.creeLe, id: dernier.id })
+      setLue((l) => l && l.vue === vue
+        ? { ...l, liste: [...l.liste, ...page.filter((p) => !l.liste.some((x) => x.id === p.id))], complet: page.length < PAGE_FIL }
+        : l)
     } catch {
       setErreur('Impossible de charger la suite. Réessayez.')
     } finally {
@@ -99,79 +123,78 @@ export default function NotificationsPage() {
     }
   }
 
-  const aLire = useMemo(() => (liste ?? []).some((n) => !n.lueLe), [liste])
+  const attendues = useMemo(() => mentions.filter((n) => !n.lueLe), [mentions])
+  const autres = useMemo(() => {
+    const enTete = new Set(attendues.map((n) => n.id))
+    return (lue?.liste ?? []).filter((n) => !enTete.has(n.id) && (vue === 'toutes' || !n.lueLe))
+  }, [lue, attendues, vue])
+  const resteALire = !!nonLues || attendues.length > 0 || autres.some((n) => !n.lueLe)
+  const pret = lue !== null && comptes !== null
+
+  const lignes = (liste: Notification[]) => (
+    <ul className="cs-card divide-y divide-[var(--cs-line-soft)] overflow-hidden">
+      {liste.map((n) => (
+        <LigneNotification key={n.id} n={n} comptes={comptes ?? []} mailsSimules={mailsSimules} onOuvrir={() => void ouvrir(n)} />
+      ))}
+    </ul>
+  )
 
   return (
-    <div className="max-w-[880px] mx-auto px-4 md:px-10 py-8">
-      <div className="flex items-end justify-between gap-5 flex-wrap">
-        <div>
-          <p className="cs-eyebrow">Capsul Studio</p>
-          <h1 className="cs-h1 mt-1.5">Notifications</h1>
-          {liste && (
-            <p className="text-[13.5px] mt-1" style={{ color: 'var(--cs-mist)' }}>
-              {nonLues ? `${nonLues} non lue${nonLues > 1 ? 's' : ''}` : 'Tout est lu'}
-            </p>
-          )}
+    <div className="max-w-[880px] mx-auto px-4 md:px-10 py-6 lg:py-8">
+      <h1 className="cs-h1">Notifications</h1>
+      <div className="mt-4 flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="cs-seg" role="group" aria-label="Notifications affichées">
+          {VUES.map((v) => (
+            <button key={v.id} type="button" aria-pressed={vue === v.id} onClick={() => setVue(v.id)} className="!px-3">
+              {v.libelle}{v.id === 'non_lues' && !!nonLues && <> <Nombre n={nonLues} /></>}
+            </button>
+          ))}
         </div>
-        <button type="button" onClick={() => void toutLire()} disabled={!aLire} className="cs-btn">
-          <CheckCheckIcon size={16} aria-hidden="true" />
-          Tout marquer comme lu
-        </button>
+        {resteALire && (
+          <button type="button" onClick={() => void toutLire()} className="cs-link cs-cible inline-flex items-center gap-1.5 text-[13px]">
+            <CheckCheckIcon size={15} aria-hidden="true" />
+            <span className="sm:hidden">Tout marquer lu</span>
+            <span className="hidden sm:inline">Tout marquer comme lu</span>
+          </button>
+        )}
       </div>
 
       {erreur && <Alerte ton="erreur" className="mt-5">{erreur}</Alerte>}
 
-      <div className="mt-6">
-        {!liste ? (
-          <div className="space-y-2" aria-hidden="true">
-            {[64, 64, 64].map((h, i) => <div key={i} className="rounded-xl animate-pulse" style={{ height: h, backgroundColor: 'var(--cs-stone)' }} />)}
-          </div>
-        ) : liste.length === 0 ? (
-          <p className="cs-hint">
-            Aucune notification. Vous serez prévenu quand quelqu’un vous mentionne, commente une opération où vous intervenez,
-            change l’étape de l’une des vôtres ou la rejoint.
-          </p>
+      <div className="mt-5">
+        {!pret ? (
+          !erreur && (
+            <div className="space-y-2" aria-hidden="true">
+              {[64, 64, 64].map((h, i) => <div key={i} className="rounded-xl animate-pulse" style={{ height: h, backgroundColor: 'var(--cs-stone)' }} />)}
+            </div>
+          )
         ) : (
-          <ul className="cs-card divide-y" style={{ borderColor: 'var(--cs-line)' }}>
-            {liste.map((n) => {
-              const dossier = dossierNotification(n)
-              return (
-                <li key={n.id}>
-                  <button
-                    type="button"
-                    onClick={() => void ouvrir(n)}
-                    className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--cs-ivory)]"
-                    style={{ borderColor: 'var(--cs-line)' }}
-                  >
-                    <span
-                      className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: n.lueLe ? 'transparent' : 'var(--cs-gold)' }}
-                      aria-hidden="true"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className={`block text-[13.5px] leading-snug [overflow-wrap:anywhere] ${n.lueLe ? 'font-medium' : 'font-bold'}`} style={{ color: 'var(--cs-ink)' }}>
-                        {texteNotification(n, nomCompte)}
-                        {!n.lueLe && <span className="sr-only"> (non lue)</span>}
-                      </span>
-                      {dossier && <span className="block text-[12.5px] [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}>{dossier}</span>}
-                      {n.extrait && <span className="mt-0.5 block text-[12.5px] [overflow-wrap:anywhere]" style={{ color: 'var(--cs-mist)' }}>« {n.extrait} »</span>}
-                      <span className="cs-hint mt-0.5 flex flex-wrap items-center gap-x-2">
-                        <time dateTime={n.creeLe}>{horodatage(n.creeLe)}</time>
-                        {n.emailEnvoyeLe && (
-                          <span className="inline-flex items-center gap-1">
-                            <MailIcon size={12} aria-hidden="true" />
-                            {mailsSimules ? 'Mail simulé (recette)' : 'Envoyé par mail'}
-                          </span>
-                        )}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+          <>
+            {attendues.length > 0 && (
+              <section aria-labelledby="titre-attendues" className="mb-7">
+                <h2 id="titre-attendues" className="cs-h3 mb-2">On vous attend</h2>
+                {lignes(attendues)}
+              </section>
+            )}
+            {autres.length > 0 ? (
+              <section aria-labelledby={attendues.length > 0 ? 'titre-autres' : undefined}>
+                {attendues.length > 0 && <h2 id="titre-autres" className="cs-h3 mb-2">Autres notifications</h2>}
+                {lignes(autres)}
+              </section>
+            ) : attendues.length === 0 && (vue === 'non_lues' ? (
+              <p className="cs-hint">
+                Tout est lu.{' '}
+                <button type="button" onClick={() => setVue('toutes')} className="cs-link cs-cible">Voir toutes les notifications</button>
+              </p>
+            ) : (
+              <p className="cs-hint">
+                Aucune notification. Elles arrivent ici quand quelqu’un vous mentionne, commente une opération où vous
+                intervenez, change l’étape de l’une des vôtres ou la rejoint.
+              </p>
+            ))}
+          </>
         )}
-        {liste && !complet && (
+        {pret && lue.vue === vue && !lue.complet && (
           <button type="button" onClick={suite} disabled={chargement} className="cs-btn mt-4">
             {chargement ? 'Chargement…' : 'Voir les plus anciennes'}
           </button>
@@ -198,5 +221,40 @@ export default function NotificationsPage() {
         </section>
       )}
     </div>
+  )
+}
+
+/** Une notification : qui a fait quoi, le dossier, le début du message, quand. Non lue : en gras, avec un point or. */
+function LigneNotification({ n, comptes, mailsSimules, onOuvrir }: {
+  n: Notification
+  comptes: Compte[]
+  mailsSimules: boolean
+  onOuvrir: () => void
+}) {
+  const dossier = dossierNotification(n)
+  const extrait = extraitCommentaire(n.contenu, comptes)
+  return (
+    <li>
+      <button type="button" onClick={onOuvrir} className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--cs-ivory)] focus-visible:outline-offset-[-2px]">
+        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: n.lueLe ? 'transparent' : 'var(--cs-gold)' }} aria-hidden="true" />
+        <span className="min-w-0 flex-1">
+          <span className={`block text-[14px] leading-snug [overflow-wrap:anywhere] ${n.lueLe ? 'font-medium' : 'font-bold'}`} style={{ color: 'var(--cs-ink)' }}>
+            {texteNotification(n, (id) => comptes.find((c) => c.id === id)?.nom ?? null)}
+            {!n.lueLe && <span className="sr-only"> (non lue)</span>}
+          </span>
+          {dossier && <span className="block text-[13px] [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}>{dossier}</span>}
+          {extrait && <span className="mt-0.5 block text-[13px] [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>« {extrait} »</span>}
+          <span className="cs-hint mt-0.5 flex flex-wrap items-center gap-x-2">
+            <Quand iso={n.creeLe} />
+            {n.emailEnvoyeLe && (
+              <span className="inline-flex items-center gap-1">
+                <MailIcon size={12} aria-hidden="true" />
+                {mailsSimules ? 'Mail simulé (recette)' : 'Envoyé par mail'}
+              </span>
+            )}
+          </span>
+        </span>
+      </button>
+    </li>
   )
 }

@@ -28,13 +28,13 @@ Défauts trouvés au passage et corrigés :
 
 | Type d'état | Exemples | Où | Durée |
 |---|---|---|---|
-| Préférences d'affichage | vue cartes/tableau, vue Colonnes/Liste/Gantt, tri, colonnes repliées, groupes du Gantt repliés, réglages du Gantt, panneaux Critères et Filtres ouverts, lots dépliés d'un immeuble, saisie en € ou en % | appareil (`localStorage`) | jusqu'à ce qu'on les change ; gardées à la déconnexion |
+| Préférences d'affichage | vue cartes/tableau, vue Colonnes/Liste/Gantt, tri, colonnes repliées, groupes du Gantt repliés, réglages du Gantt, panneaux Critères et Compteurs ouverts, lots dépliés d'un immeuble, saisie en € ou en % | appareil (`localStorage`) | jusqu'à ce qu'on les change ; gardées à la déconnexion |
 | Où l'on est, filtres | onglet des opérations (En cours, Terminées, Abandonnées), filtres des listes (puces, ville, référent, critères) | appareil | jusqu'à ce qu'on les change ; effacés à la déconnexion et au changement de compte |
-| Le temps de l'onglet | recherche tapée, « Afficher plus », position dans une liste, onglet Infos/Fil d'une opération (téléphone), période choisie du Gantt, chemin du lien retour | onglet (`sessionStorage`) | oubliés à la fermeture de l'onglet |
+| Le temps de l'onglet | recherche tapée, « En retard » et « Dates à compléter », « Toutes / Non lues » des notifications, « Afficher plus », position dans une liste, onglet Infos/Fil d'une opération (téléphone), période choisie du Gantt, chemin du lien retour | onglet (`sessionStorage`) | oubliés à la fermeture de l'onglet |
 | Saisies non enregistrées | nouveau projet, modification d'un projet, nouvelle opération, nouveau client | brouillon sur l'appareil | effacé à l'enregistrement, par « Repartir de zéro » ou « Annuler », à la déconnexion, après 7 jours |
 | Éphémère | menus, fenêtres, feuilles d'action, panneau du Gantt ouvert, bulles, messages | jamais gardé | |
 
-Chaque onglet travaille de son côté : un filtre changé dans un autre onglet ne bouge pas celui-ci ; la dernière modification sert à la prochaine ouverture. Un filtre retrouvé qui ne correspond plus à rien (ville sans opération, référent parti, type de bien disparu) est ignoré, jamais appliqué en silence.
+Chaque onglet travaille de son côté : un filtre changé dans un autre onglet ne bouge pas celui-ci ; la dernière modification sert à la prochaine ouverture. Un filtre retrouvé qui ne correspond plus à rien (ville sans opération, référent parti, type de bien disparu) est ignoré, jamais appliqué en silence. La liste des clients s'ouvre sur les actifs (depuis le 23 décembre 2026) : « Tous » se choisit, et se garde.
 
 ## 3. Mécanisme (importer, ne jamais recopier)
 

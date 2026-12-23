@@ -106,6 +106,9 @@ export interface LigneTableau {
   dateFinTravauxPrevue: string | null
   dateLivraisonPrevue: string | null
   dateCloture: string | null
+  /** Hors de la vue : lus à part pour les opérations ouvertes (listerTableau) ; absents : inconnus. */
+  dateDebutTravaux?: string | null
+  comptant?: boolean
   repriseNotion: boolean
   /** Prochaine échéance des tâches ouvertes (sprint 4). */
   prochaineEcheance: string | null
@@ -440,7 +443,7 @@ export function joursEntre(a: string, b: string): number {
 }
 
 export interface Echeance {
-  /** « Compromis », « Prêt », « Acte », « Fin des travaux », « Livraison », « Tâche ». */
+  /** « Compromis », « Prêt », « Acte », « Début des travaux », « Fin des travaux », « Livraison », « Tâche ». */
   libelle: string
   date: string
   /** Colonne de l'opération qui porte cette date (modification rapide) ; null pour une tâche. */
@@ -455,13 +458,13 @@ type DatesEcheance = Pick<
   LigneTableau,
   'etape' | 'statut' | 'dateLimitePret' | 'dateAccordPret' | 'dateActePrevue' | 'dateActe' | 'dateFinTravauxPrevue'
   | 'dateLivraisonPrevue' | 'prochaineEcheance'
-> & Partial<Pick<LigneTableau, 'dateCompromisPrevue'>>
+> & Partial<Pick<LigneTableau, 'dateCompromisPrevue' | 'dateDebutTravaux'>>
 
 /**
  * Prochaine échéance du dossier : la plus proche des dates prévues encore
  * utiles à l'étape en cours (compromis prévu en Offre validée, limite de prêt tant que le prêt n'est pas accordé,
- * acte prévu jusqu'à l'acte, fin des travaux prévue pendant l'acte et les
- * travaux, livraison prévue pendant les travaux et la décoration), ou de la
+ * acte prévu jusqu'à l'acte, début des travaux une fois l'acte signé, fin des travaux prévue pendant l'acte et
+ * les travaux, livraison prévue pendant les travaux et la décoration), ou de la
  * prochaine tâche. Rien pour une opération terminée ou abandonnée.
  */
 export function prochaineEcheance(o: DatesEcheance, aujourdhui: string = aujourdhuiParis()): Echeance | null {
@@ -472,6 +475,7 @@ export function prochaineEcheance(o: DatesEcheance, aujourdhui: string = aujourd
     { libelle: 'Compromis', cle: 'date_compromis_prevue', date: rang === rangEtape('offre_validee') ? o.dateCompromisPrevue ?? null : null },
     { libelle: 'Prêt', cle: 'date_limite_pret', date: rang <= rangEtape('compromis') && !o.dateAccordPret ? o.dateLimitePret : null, pret: true },
     { libelle: 'Acte', cle: 'date_acte_prevue', date: rang <= rangEtape('compromis') && !o.dateActe ? o.dateActePrevue : null },
+    { libelle: 'Début des travaux', cle: 'date_debut_travaux', date: rang === rangEtape('acte_authentique') ? o.dateDebutTravaux ?? null : null },
     {
       libelle: 'Fin des travaux',
       cle: 'date_fin_travaux_prevue',
@@ -547,13 +551,14 @@ const DATE_DE_LA_LIGNE: Partial<Record<DateOperation, keyof LigneTableau>> = {
   date_accord_pret: 'dateAccordPret',
   date_acte_prevue: 'dateActePrevue',
   date_acte: 'dateActe',
+  date_debut_travaux: 'dateDebutTravaux',
   date_fin_travaux_prevue: 'dateFinTravauxPrevue',
   date_livraison_prevue: 'dateLivraisonPrevue',
 }
 
 export function dateDeLaLigne(o: LigneTableau, cle: DateOperation): string | null {
   const champ = DATE_DE_LA_LIGNE[cle]
-  return champ ? (o[champ] as string | null) : null
+  return champ ? (o[champ] as string | null | undefined) ?? null : null
 }
 
 /** La ligne telle que la base la rendra après ces colonnes (en attendant la relecture de la liste). */
@@ -578,11 +583,24 @@ export function fusionnerColonnes(o: LigneTableau, c: ColonnesOperation, villes:
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** Toutes les opérations visibles, avec ce qu'en montrent les cartes (vue operations_tableau). */
+/**
+ * Toutes les opérations visibles, avec ce qu'en montrent les cartes (vue operations_tableau). Le début des
+ * travaux et l'achat comptant ne sont pas dans la vue : lus à part pour les opérations ouvertes, ils servent aux
+ * dates à compléter (lib/data/listeOperations.ts). Sans cette lecture, la liste s'affiche quand même.
+ */
 export async function listerTableau(): Promise<LigneTableau[]> {
-  const { data, error } = await createClient().from('operations_tableau').select('*').order('updated_at', { ascending: false })
+  const supabase = createClient()
+  const [{ data, error }, complements] = await Promise.all([
+    supabase.from('operations_tableau').select('*').order('updated_at', { ascending: false }),
+    supabase.from('operations').select('id, date_debut_travaux, financement_mode').in('statut', ['en_cours', 'standby']),
+  ])
   if (error) throw error
-  return (data as LigneVueTableau[]).map(ligneVersTableau)
+  if (complements.error) console.error('Dates complémentaires des opérations illisibles :', complements.error)
+  const parId = new Map(((complements.data ?? []) as { id: string; date_debut_travaux: string | null; financement_mode: string | null }[]).map((l) => [l.id, l]))
+  return (data as LigneVueTableau[]).map((l) => {
+    const c = parId.get(l.id)
+    return c ? { ...ligneVersTableau(l), dateDebutTravaux: c.date_debut_travaux, comptant: c.financement_mode === 'comptant' } : ligneVersTableau(l)
+  })
 }
 
 /** Opérations d'un client. */

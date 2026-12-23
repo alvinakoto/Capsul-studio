@@ -1,7 +1,8 @@
 'use client'
 
-import type { CSSProperties, ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { CheckIcon, ChevronDownIcon } from 'lucide-react'
+import { lireMontant, montantSaisi } from '@/lib/utils/format'
 
 // Champs des écrans du suivi (clients) : étiquette, aide et erreur reliées au
 // champ, puces, liste déroulante native (sélecteur du téléphone sur iPhone et
@@ -16,7 +17,7 @@ export const decritPar = (id: string, erreur?: string | null, aide?: string | nu
   erreur ? `${id}-erreur` : aide ? `${id}-aide` : undefined
 
 function SousChamp({ id, erreur, aide }: { id: string; erreur?: string | null; aide?: ReactNode }) {
-  if (erreur) return <p id={`${id}-erreur`} className="text-[11.5px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreur}</p>
+  if (erreur) return <p id={`${id}-erreur`} className="text-[13px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreur}</p>
   if (aide) return <p id={`${id}-aide`} className="cs-hint">{aide}</p>
   return null
 }
@@ -65,10 +66,12 @@ export function GroupePuces({ id, legende, aide, erreur, requis, children }: {
   )
 }
 
-export function Puce({ actif, onClick, disabled, children }: {
+export function Puce({ actif, onClick, disabled, alerte = false, children }: {
   actif: boolean
   onClick: () => void
   disabled?: boolean
+  /** En rouge : quelque chose attend (« En retard 6 »). */
+  alerte?: boolean
   children: ReactNode
 }) {
   return (
@@ -77,10 +80,12 @@ export function Puce({ actif, onClick, disabled, children }: {
       aria-pressed={actif}
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cs-navy)] ${
+      className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cs-navy)] ${
         actif
-          ? 'border-[var(--cs-navy)] bg-[var(--cs-navy)] text-white'
-          : 'border-[var(--cs-line)] bg-white text-[var(--cs-ink)] hover:border-[var(--cs-mist)]'
+          ? alerte ? 'border-[var(--cs-neg)] bg-[var(--cs-neg)] text-white' : 'border-[var(--cs-navy)] bg-[var(--cs-navy)] text-white'
+          : alerte
+            ? 'border-[#EBC3BC] bg-[var(--cs-neg-wash)] text-[var(--cs-neg)] hover:border-[var(--cs-neg)]'
+            : 'border-[var(--cs-line)] bg-white text-[var(--cs-ink)] hover:border-[var(--cs-mist)]'
       }`}
     >
       {actif && <CheckIcon size={14} strokeWidth={2.6} aria-hidden="true" />}
@@ -118,7 +123,7 @@ export function Selecteur({ id, valeur, onChange, erreur, aide, disabled, childr
   )
 }
 
-/** Montant en euros (vide permis). */
+/** Montant en euros (vide permis), avec ses milliers : « 276 000 ». Le texte tapé reste tel quel jusqu'à la sortie du champ. */
 export function SaisieMontant({ id, valeur, onChange, erreur, aide, placeholder }: {
   id: string
   valeur: number | ''
@@ -127,17 +132,23 @@ export function SaisieMontant({ id, valeur, onChange, erreur, aide, placeholder 
   aide?: string | null
   placeholder?: string
 }) {
+  const [tape, setTape] = useState<string | null>(null)
   return (
     <div className="relative">
       <input
         id={id}
-        type="number"
+        type="text"
         inputMode="decimal"
-        min={0}
-        step={1000}
-        value={valeur}
+        autoComplete="off"
+        value={tape ?? montantSaisi(valeur)}
         placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))}
+        onChange={(e) => {
+          const montant = lireMontant(e.target.value)
+          if (montant === null) return
+          setTape(e.target.value)
+          onChange(montant)
+        }}
+        onBlur={() => setTape(null)}
         aria-invalid={erreur ? true : undefined}
         aria-describedby={decritPar(id, erreur, aide)}
         className="cs-input pr-9"

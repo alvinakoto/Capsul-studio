@@ -58,9 +58,9 @@ function LigneACocher({ id, coche, deja, verrouille, onChange, titre, details }:
         />
         <span className="min-w-0 flex-1">
           <span className="block text-[13.5px] font-semibold [overflow-wrap:anywhere]" style={{ color: inactif && !deja ? 'var(--cs-mist)' : 'var(--cs-ink)' }}>{titre}</span>
-          <span className="block text-[12px]" style={{ color: 'var(--cs-mist)' }}>{details}</span>
+          <span className="block text-[13px]" style={{ color: 'var(--cs-mist)' }}>{details}</span>
         </span>
-        {deja && <span className="shrink-0 text-[11.5px] font-semibold" style={{ color: 'var(--cs-mist)' }}>Déjà associé</span>}
+        {deja && <span className="shrink-0 text-[13px] font-semibold" style={{ color: 'var(--cs-mist)' }}>Déjà associé</span>}
         {verrouille && !deja && <LockIcon size={15} strokeWidth={2} aria-label="Modification réservée" className="mt-0.5 shrink-0" style={{ color: 'var(--cs-mist)' }} />}
       </label>
     </li>
@@ -83,11 +83,11 @@ function Recherche({ valeur, onChange, placeholder, libelle }: { valeur: string;
 function Selection({ libres, coches, onChange }: { libres: string[]; coches: Set<string>; onChange: (s: Set<string>) => void }) {
   const toutes = libres.length > 0 && libres.every((id) => coches.has(id))
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]" style={{ color: 'var(--cs-mist)' }}>
+    <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]" style={{ color: 'var(--cs-mist)' }}>
       <span aria-live="polite">{coches.size === 0 ? 'Rien de coché' : `${coches.size} coché${coches.size > 1 ? 's' : ''}`}</span>
       {libres.length > 0 && (
         <button
-          type="button" className="cs-link cs-cible text-[12.5px]"
+          type="button" className="cs-link cs-cible text-[13px]"
           onClick={() => {
             const suite = new Set(coches)
             libres.forEach((id) => (toutes ? suite.delete(id) : suite.add(id)))

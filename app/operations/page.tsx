@@ -3,19 +3,20 @@
 import { Suspense, useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { ChevronDownIcon, ChevronRightIcon, PlusIcon, SlidersHorizontalIcon } from 'lucide-react'
+import { CalendarPlusIcon, ChartColumnIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, PlusIcon } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
-import CarteOperation from '@/components/operations/CarteOperation'
 import VueGantt from '@/components/operations/gantt/VueGantt'
 import {
-  ContexteListeOperations, PanneauOperation, SANS_REFERENT, colonnesOperations, type ChampOperation, type ListeOperations,
+  CarteOperationModifiable, ContexteListeOperations, PanneauOperation, SANS_REFERENT, colonnesOperations, type ListeOperations,
 } from '@/components/operations/EditionOperation'
+import { COULEURS_ETAPE } from '@/components/operations/PastilleEtape'
 import { FeuilleAbandon, FeuilleEtape, FeuilleFinDossier } from '@/components/operations/FeuillesOperation'
 import { MessageFlottant } from '@/components/ui/message'
 import { Tableau, useEcran, useEcranLarge } from '@/components/ui/tableau'
-import { booleen, listeDe, parmi, texte, useEtatGarde, type Valider } from '@/lib/hooks/etatGarde'
+import { booleen, listeDe, nombrePositif, parmi, texte, useEtatGarde, type Valider } from '@/lib/hooks/etatGarde'
 import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
-import { Alerte, Puce, Selecteur } from '@/components/clients/champs'
+import { useTitrePage } from '@/lib/hooks/titrePage'
+import { Alerte, Puce } from '@/components/clients/champs'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
 import { chargesDesClients, modifierClient } from '@/lib/supabase/clients'
@@ -26,17 +27,23 @@ import {
 } from '@/lib/supabase/operations'
 import { listerVilles } from '@/lib/supabase/villes'
 import type { Ville } from '@/lib/data/villes'
-import { Filtre, Nombre } from '@/components/ui/filtres'
 import {
-  ETAPES, LIBELLES_ETAPE, LIBELLES_NATURE, LIBELLES_STATUT_OPERATION, NATURES_OPERATION, type Etape,
-  type NatureOperation,
-} from '@/lib/data/suivi'
+  AfficherPlus, ChampRecherche, EnteteListe, Filtre, Nombre, OngletsListe, PuceDepliante, PuceListe, RangeeFiltres, Resultats,
+} from '@/components/ui/filtres'
+import {
+  correspondOperation, datesACompleter, estEnRetard, sectionsUrgence, trierParCloture, trierParUrgence,
+} from '@/lib/data/listeOperations'
+import { ETAPES, LIBELLES_ETAPE, LIBELLES_ETAPE_COURTS, LIBELLES_NATURE, NATURES_OPERATION, type Etape, type NatureOperation } from '@/lib/data/suivi'
 
 // Écran Opérations (spécification v2, section 9, écran 2), derrière le drapeau
-// SUIVI_ACTIF. En cours : colonnes par étape à partir de 1 280 px, puces
-// d'étapes avec compteurs puis liste en dessous. Pas de glisser-déposer :
+// SUIVI_ACTIF, page d'arrivée de Studio. En cours : colonnes par étape à partir de 1 280 px,
+// liste coupée par urgence en dessous. Pas de glisser-déposer :
 // l'étape change par sa feuille, sur l'opération. Onglet Terminées : compteurs
 // par année, ville et chargé.
+// Ce qui presse d'abord (lot 1 de la reprise de l'interface, décembre 2026 ; règles : lib/data/listeOperations.ts) :
+// tri par échéance, filtres « En retard » et « Dates à compléter », recherche par adresse, client ou ville. Le nombre
+// d'un filtre est celui des opérations qu'il laisserait, les autres filtres gardés. Une recherche qui ne trouve rien
+// dans l'onglet ou avec les filtres montre ce qu'elle trouve ailleurs.
 // Vue Gantt (docs/v2/vue-gantt) : à partir de 1 024 px, sur l'onglet En cours,
 // choisie par la bascule Colonnes | Gantt et gardée dans l'adresse (?vue=gantt).
 // Les filtres de la page s'y appliquent.
@@ -63,6 +70,11 @@ const validerCompteur: Valider<Compteur> = (v) => {
 }
 const validerRepliees = listeDe(ETAPES_EN_COURS)
 const AUCUNE_ETAPE: Etape[] = []
+/** Cartes affichées d'un coup sur les onglets Terminées et Abandonnées. */
+const PAGE = 30
+const VIDES: Record<Onglet, string> = {
+  en_cours: 'Aucune opération en cours', terminees: 'Aucune opération terminée', abandonnees: 'Aucune opération abandonnée',
+}
 
 interface Donnees {
   operations: LigneTableau[]
@@ -109,6 +121,7 @@ export default function OperationsPage() {
 }
 
 function PageOperations() {
+  useTitrePage('Opérations')
   // Vue : celle de l'adresse (?vue=, lien partagé, retour arrière), sinon la dernière choisie sur cet appareil
   const v = useSearchParams().get('vue')
   const vueAdresse = validerVue(v)
@@ -136,11 +149,16 @@ function PageOperations() {
   const [statut, setStatut] = useEtatGarde<'en_cours' | 'standby' | null>('capsul.filtre.operations.statut', null, { valider: validerStatut })
   const [etape, setEtape] = useEtatGarde<Etape | null>('capsul.filtre.operations.etape', null, { valider: validerEtape })
   const [compteurGarde, setCompteur] = useEtatGarde<Compteur | null>('capsul.filtre.operations.compteur', null, { valider: validerCompteur })
+  // Recherche, « En retard » et « Dates à compléter » : le besoin du moment, gardé pour l'onglet du navigateur seulement
+  const [recherche, setRecherche] = useEtatGarde('capsul.operations.recherche', '', { portee: 'onglet', valider: texte })
+  const [retard, setRetard] = useEtatGarde('capsul.operations.retard', false, { portee: 'onglet', valider: booleen })
+  const [dates, setDates] = useEtatGarde('capsul.operations.dates', false, { portee: 'onglet', valider: booleen })
+  const [nbAffichees, setNbAffichees] = useEtatGarde('capsul.operations.nombre', PAGE, { portee: 'onglet', valider: nombrePositif })
+  // Onglet Terminées : compteurs par année, ville et chargé, repliés par défaut
+  const [compteursOuverts, setCompteursOuverts] = useEtatGarde('capsul.pref.operations-compteurs', false, { valider: booleen })
   // Colonnes repliées du tableau (≥ 1 280 px)
   const [repliees, setRepliees] = useEtatGarde<Etape[]>('capsul.colonnes-repliees', AUCUNE_ETAPE, { valider: validerRepliees })
   const basculerColonne = (e: Etape) => setRepliees((r) => (r.includes(e) ? r.filter((x) => x !== e) : [...r, e]))
-  // Sur téléphone, les filtres secondaires se replient derrière un bouton
-  const [filtresOuverts, setFiltresOuverts] = useEtatGarde('capsul.pref.operations-filtres-ouverts', false, { valider: booleen })
 
   useEffect(() => {
     const supabase = createClient()
@@ -176,7 +194,7 @@ function PageOperations() {
 
   // ─── Modification rapide ───────────────────────────────────────────────────
   const [epingles, setEpingles] = useState<ReadonlySet<string>>(() => new Set())
-  const [panneau, setPanneau] = useState<{ id: string; champ: ChampOperation | null } | null>(null)
+  const [panneau, setPanneau] = useState<string | null>(null)
   const [feuilleEtape, setFeuilleEtape] = useState<{ operation: Operation; cible: Etape | null } | null>(null)
   const [feuilleAbandon, setFeuilleAbandon] = useState<LigneTableau | null>(null)
   const [finDossier, setFinDossier] = useState<{ clientId: string; nom: string } | null>(null)
@@ -243,10 +261,10 @@ function PageOperations() {
       }
       await relire()
     },
-    ouvrirPanneau: (o, champ) => setPanneau({ id: o.id, champ }),
+    ouvrirPanneau: (o) => setPanneau(o.id),
     epingler,
   }), [moi, comptes, villes, chargesClients, jinterviens, relire, epingler])
-  const operationPanneau = panneau ? operations.find((o) => o.id === panneau.id) ?? null : null
+  const operationPanneau = panneau ? operations.find((o) => o.id === panneau) ?? null : null
 
   /** Feuille d'étape validée : écriture, relecture, et au passage en Terminée la question de fin du dernier dossier. */
   const passerEtape = async (etape: Etape, complement: ColonnesOperation): Promise<boolean> => {
@@ -273,6 +291,9 @@ function PageOperations() {
   const chargeCompte = (o: LigneTableau) =>
     donnees?.historiques.get(o.id) ?? nomCompte(o.chargeId) ?? SANS_REFERENT
 
+  // Retour depuis une opération, rechargement : même position dans la page
+  useDefilementGarde('operations', !!donnees)
+
   const parOnglet = {
     en_cours: operations.filter((o) => o.statut === 'en_cours' || o.statut === 'standby'),
     terminees: operations.filter((o) => o.statut === 'terminee'),
@@ -291,35 +312,50 @@ function PageOperations() {
   const compteur = compteurGarde && parOnglet.terminees.some((o) => valeurCompteur(compteurGarde.type, o) === compteurGarde.valeur)
     ? compteurGarde
     : null
-  // Retour depuis une opération, rechargement : même position dans la page
-  useDefilementGarde('operations', !!donnees)
 
-  /** Filtres communs, sans le statut ni le compteur des terminées (qui restent ainsi tous visibles). Une
-   * opération qu'on modifie reste affichée jusqu'à la fermeture de sa fenêtre ou de son panneau. */
-  const filtrerSansCompteur = (lignes: LigneTableau[]) => lignes.filter((o) => epingles.has(o.id) || panneau?.id === o.id || (
-    (!miennes || estMienne(o)) && (!ville || o.villeNom === ville) && (!charge || o.chargeId === charge) && (!nature || o.nature === nature)))
+  const enCours = onglet === 'en_cours'
+  const cherche = recherche.trim() !== ''
+  const trouve = (o: LigneTableau) => correspondOperation(o, recherche)
+  // Chaque filtre, vrai quand il n'est pas posé (ou ne concerne pas l'onglet). Étape : la liste sous 1 280 px seulement
+  // (les colonnes sont les étapes), gardée pour y revenir
+  const etapeFiltre = enCours && !ecranColonnes ? etape : null
+  const filtres = {
+    recherche: trouve,
+    miennes: (o: LigneTableau) => !miennes || estMienne(o),
+    retard: (o: LigneTableau) => !enCours || !retard || estEnRetard(o),
+    dates: (o: LigneTableau) => !enCours || !dates || datesACompleter(o).length > 0,
+    etape: (o: LigneTableau) => !etapeFiltre || o.etape === etapeFiltre,
+    ville: (o: LigneTableau) => !ville || o.villeNom === ville,
+    charge: (o: LigneTableau) => !charge || o.chargeId === charge,
+    nature: (o: LigneTableau) => !nature || o.nature === nature,
+    statut: (o: LigneTableau) => !enCours || !statut || o.statut === statut,
+    compteur: (o: LigneTableau) => onglet !== 'terminees' || !compteur || valeurCompteur(compteur.type, o) === compteur.valeur,
+  }
+  type Cle = keyof typeof filtres
+  const passe = (o: LigneTableau, sauf?: Cle) => (Object.keys(filtres) as Cle[]).every((c) => c === sauf || filtres[c](o))
+  /** Opérations de l'onglet que ce filtre laisserait, les autres filtres gardés : le nombre affiché à côté de lui. */
+  const nombreAvec = (cle: Cle, test: (o: LigneTableau) => boolean) => parOnglet[onglet].filter((o) => passe(o, cle) && test(o)).length
 
-  const filtrer = (lignes: LigneTableau[]) => filtrerSansCompteur(lignes).filter((o) =>
-    (onglet !== 'en_cours' || !statut || o.statut === statut)
-    && (onglet !== 'terminees' || !compteur
-      || valeurCompteur(compteur.type, o) === compteur.valeur))
-
-  const visibles = filtrer(parOnglet[onglet])
+  // Une opération qu'on modifie reste affichée jusqu'à la fermeture de sa fenêtre ou de son panneau
+  const retenues = parOnglet[onglet].filter((o) => epingles.has(o.id) || panneau === o.id || passe(o))
+  const visibles = enCours ? trierParUrgence(retenues) : trierParCloture(retenues)
   // Opérations retenues par les filtres, passées au Gantt en une chaîne (valeur simple, stable d'un affichage à l'autre)
   const idsVisibles = visibles.map((o) => o.id).join(',')
-  const gantt = vue === 'gantt' && onglet === 'en_cours' && ecranLarge
+  const gantt = vue === 'gantt' && enCours && ecranLarge
   // Liste : le tableau, sur les trois onglets (≥ 1 024 px)
   const liste = vue === 'liste' && ecranLarge
-  // Filtre d'étape : seulement avec les puces d'étapes (En cours, sous 1 280 px) ; gardé pour y revenir
-  const etapeFiltre = onglet === 'en_cours' && !ecranColonnes ? etape : null
-  const visiblesEtape = etapeFiltre ? visibles.filter((o) => o.etape === etapeFiltre) : visibles
-  const filtresActifs = miennes || !!ville || !!charge || !!nature || !!statut || !!etapeFiltre || !!compteur
-  const nbFiltresSecondaires = [ville, charge, nature, statut].filter(Boolean).length
+  const nbFiltres = [miennes, enCours && retard, enCours && dates, etapeFiltre, ville, charge, nature, enCours && statut, onglet === 'terminees' && compteur]
+    .filter(Boolean).length
+  // Ce que la recherche trouve au-delà de l'onglet et des filtres : montré tout de suite si rien n'y répond ici
+  const ailleurs = cherche && visibles.length === 0
+    ? [...trierParUrgence(parOnglet.en_cours.filter(trouve)), ...trierParCloture([...parOnglet.terminees, ...parOnglet.abandonnees].filter(trouve))]
+    : []
 
-  const effacerFiltres = () => {
-    setMiennes(false); setVille(''); setCharge(''); setNature(null); setStatut(null); setEtape(null); setCompteur(null)
+  const retirerFiltres = () => {
+    setMiennes(false); setRetard(false); setDates(false); setVille(''); setCharge(''); setNature(null); setStatut(null); setEtape(null); setCompteur(null)
   }
-  const changerOnglet = (o: Onglet) => { setOnglet(o); setEtape(null); setCompteur(null); setStatut(null) }
+  const effacerFiltres = () => { setRecherche(''); retirerFiltres() }
+  const changerOnglet = (o: Onglet) => { setOnglet(o); setEtape(null); setCompteur(null); setStatut(null); setNbAffichees(PAGE) }
   // Adresse qui demande une vue (lien, retour arrière) : elle devient la vue gardée. L'onglet n'est jamais
   // forcé (hors En cours, la vue Gantt affiche les cartes) : il garderait sinon ses filtres effacés
   const suivreAdresse = useEffectEvent((v: Vue) => setVueGardee(v))
@@ -332,30 +368,47 @@ function PageOperations() {
     </Link>
   )
 
+  // Vue : ordinateur seulement ; le Gantt, sur l'onglet En cours. Posée au bout des filtres ; entre 1 024 et 1 400 px,
+  // à la place de « Nouvelle opération » (le bouton « Nouveau » du menu y suffit), pour garder deux lignes d'en-tête
+  const bascule = (
+    <div className="hidden lg:flex gap-0.5 p-1 rounded-[11px] bg-white" style={{ border: '1px solid var(--cs-line)' }} role="group" aria-label="Vue">
+      <Filtre actif={vue === 'colonnes' || (vue === 'gantt' && !enCours)} onClick={() => changerVue('colonnes')} libelle={enCours ? 'Colonnes' : 'Cartes'} />
+      <Filtre actif={vue === 'liste'} onClick={() => changerVue('liste')} libelle="Liste" />
+      {enCours && <Filtre actif={vue === 'gantt'} onClick={() => changerVue('gantt')} libelle="Gantt" />}
+    </div>
+  )
+
   return (
     <ContexteListeOperations.Provider value={edition}>
-    <div className="max-w-[1440px] mx-auto px-4 md:px-10 py-8">
-      <div className="flex items-end justify-between gap-5 flex-wrap">
-        <div>
-          <p className="cs-eyebrow">Capsul Studio</p>
-          <h1 className="cs-h1 mt-1.5">Opérations</h1>
-          {donnees && (
-            <p className="text-[13.5px] mt-1" style={{ color: 'var(--cs-mist)' }}>
-              {parOnglet.en_cours.length === 0
-                ? 'Aucune opération en cours'
-                : `${parOnglet.en_cours.length} opération${parOnglet.en_cours.length > 1 ? 's' : ''} en cours`}
-            </p>
-          )}
-        </div>
-        {nouvelle}
-      </div>
+    <div className="mx-auto max-w-[1440px] px-4 pb-8 pt-5 md:px-10 lg:px-7 lg:pt-7">
+      <EnteteListe
+        titre="Opérations"
+        onglets={donnees && operations.length > 0 && (
+          <OngletsListe
+            id="operations-onglet" libelle="Opérations affichées" valeur={onglet} onChange={(v) => changerOnglet(v as Onglet)}
+            options={[
+              { valeur: 'en_cours', libelle: 'En cours', nombre: parOnglet.en_cours.filter(trouve).length },
+              { valeur: 'terminees', libelle: 'Terminées', nombre: parOnglet.terminees.filter(trouve).length },
+              { valeur: 'abandonnees', libelle: 'Abandonnées', nombre: parOnglet.abandonnees.filter(trouve).length },
+            ]}
+          />
+        )}
+        recherche={donnees && operations.length > 0 && (
+          <ChampRecherche
+            valeur={recherche} onChange={(v) => { setRecherche(v); setNbAffichees(PAGE) }} placeholder="Adresse, client, ville…"
+            libelle="Rechercher une opération par adresse, client ou ville"
+          />
+        )}
+        vue={donnees && operations.length > 0 && <div className="hidden shrink-0 lg:block min-[87.5rem]:hidden">{bascule}</div>}
+        action={nouvelle} actionEtroite={false}
+      />
 
-      {erreur && <Alerte ton="erreur" className="mt-7">{erreur}</Alerte>}
+      {erreur && <Alerte ton="erreur" className="mt-6">{erreur}</Alerte>}
 
       {!donnees && !erreur && (
-        <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {[...Array(6)].map((_, i) => (
-            <Skeleton key={i} className="h-[150px] rounded-[14px]" style={{ backgroundColor: 'var(--cs-stone)' }} />
+            <Skeleton key={i} className="h-[110px] rounded-[14px]" style={{ backgroundColor: 'var(--cs-stone)' }} />
           ))}
         </div>
       )}
@@ -378,70 +431,67 @@ function PageOperations() {
       )}
 
       {donnees && operations.length > 0 && (
-        <div className="mt-7 space-y-3">
-          {/* Onglets, et la bascule Colonnes | Gantt (ordinateur, onglet En cours) */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-0.5 p-1 rounded-[11px] bg-white w-fit max-w-full" style={{ border: '1px solid var(--cs-line)' }} role="group" aria-label="Opérations affichées">
-              <Filtre actif={onglet === 'en_cours'} onClick={() => changerOnglet('en_cours')} libelle="En cours" nombre={parOnglet.en_cours.length} />
-              <Filtre actif={onglet === 'terminees'} onClick={() => changerOnglet('terminees')} libelle="Terminées" nombre={parOnglet.terminees.length} />
-              <Filtre actif={onglet === 'abandonnees'} onClick={() => changerOnglet('abandonnees')} libelle="Abandonnées" nombre={parOnglet.abandonnees.length} />
-            </div>
-            <div className="hidden lg:flex gap-0.5 p-1 rounded-[11px] bg-white" style={{ border: '1px solid var(--cs-line)' }} role="group" aria-label="Vue">
-              <Filtre actif={vue === 'colonnes' || (vue === 'gantt' && onglet !== 'en_cours')} onClick={() => changerVue('colonnes')} libelle={onglet === 'en_cours' ? 'Colonnes' : 'Cartes'} />
-              <Filtre actif={vue === 'liste'} onClick={() => changerVue('liste')} libelle="Liste" />
-              {onglet === 'en_cours' && <Filtre actif={vue === 'gantt'} onClick={() => changerVue('gantt')} libelle="Gantt" />}
-            </div>
+        <div className="mt-3 space-y-2 lg:mt-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <RangeeFiltres libelle="Filtrer les opérations">
+              <Puce actif={miennes} onClick={() => setMiennes(!miennes)}>
+                Mes opérations <Nombre n={nombreAvec('miennes', estMienne)} />
+              </Puce>
+              {enCours && (
+                <>
+                  <Puce actif={retard} alerte={nombreAvec('retard', (o) => estEnRetard(o)) > 0} onClick={() => setRetard(!retard)}>
+                    <ClockIcon size={14} strokeWidth={2.2} aria-hidden="true" />
+                    En retard <Nombre n={nombreAvec('retard', (o) => estEnRetard(o))} />
+                  </Puce>
+                  <Puce actif={dates} onClick={() => setDates(!dates)}>
+                    <CalendarPlusIcon size={14} strokeWidth={2.1} aria-hidden="true" />
+                    Dates à compléter <Nombre n={nombreAvec('dates', (o) => datesACompleter(o).length > 0)} />
+                  </Puce>
+                  {!ecranColonnes && (
+                    <PuceListe
+                      id="filtre-etape" nom="Étape" toutes="Toutes les étapes" valeur={etape ?? ''} onChange={(v) => setEtape(validerEtape(v) ?? null)}
+                      options={ETAPES_EN_COURS.map((e) => ({ valeur: e, libelle: LIBELLES_ETAPE[e], nombre: nombreAvec('etape', (o) => o.etape === e) }))}
+                    />
+                  )}
+                </>
+              )}
+              <PuceListe
+                id="filtre-ville" nom="Ville" toutes="Toutes les villes" valeur={ville} onChange={setVille}
+                options={villesPresentes.map((v) => ({ valeur: v, libelle: v, nombre: nombreAvec('ville', (o) => o.villeNom === v) }))}
+              />
+              <PuceListe
+                id="filtre-charge" nom="Référent" toutes="Tous les référents" valeur={charge} onChange={setCharge}
+                options={referents.map((c) => ({ valeur: c.id, libelle: `${c.nom}${c.id === moi?.id ? ' (vous)' : ''}`, nombre: nombreAvec('charge', (o) => o.chargeId === c.id) }))}
+              />
+              <PuceListe
+                id="filtre-nature" nom="Nature" toutes="Toutes les natures" valeur={nature ?? ''} onChange={(v) => setNature(validerNature(v) ?? null)}
+                options={NATURES_OPERATION.map((n) => ({ valeur: n, libelle: LIBELLES_NATURE[n], nombre: nombreAvec('nature', (o) => o.nature === n) }))}
+              />
+              {onglet === 'terminees' && parOnglet.terminees.length > 0 && (
+                <PuceDepliante
+                  libelle="Compteurs" icone={<ChartColumnIcon size={14} strokeWidth={2.1} aria-hidden="true" />} nombre={compteur ? 1 : 0}
+                  ouvert={compteursOuverts} onClick={() => setCompteursOuverts(!compteursOuverts)} bloc="operations-compteurs"
+                />
+              )}
+              {enCours && (
+                <PuceListe
+                  id="filtre-statut" nom="Statut" toutes="Actives et standby" valeur={statut ?? ''} onChange={(v) => setStatut(validerStatut(v) ?? null)}
+                  options={[
+                    { valeur: 'en_cours', libelle: 'Actives', nombre: nombreAvec('statut', (o) => o.statut === 'en_cours') },
+                    { valeur: 'standby', libelle: 'Standby', nombre: nombreAvec('statut', (o) => o.statut === 'standby') },
+                  ]}
+                />
+              )}
+            </RangeeFiltres>
+            <div className="ml-auto hidden min-[87.5rem]:block">{bascule}</div>
           </div>
 
-          {/* Filtres : « Mes opérations » toujours visible, les autres repliés sur téléphone */}
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Affiner la liste">
-            <Puce actif={miennes} onClick={() => setMiennes(!miennes)}>
-              Mes opérations <Nombre n={parOnglet[onglet].filter(estMienne).length} />
-            </Puce>
-            <button
-              type="button"
-              onClick={() => setFiltresOuverts(!filtresOuverts)}
-              aria-expanded={filtresOuverts}
-              aria-controls="operations-filtres"
-              className="cs-btn rounded-full px-3.5 md:hidden"
-            >
-              <SlidersHorizontalIcon size={15} strokeWidth={2} aria-hidden="true" />
-              Filtres{nbFiltresSecondaires > 0 ? ` (${nbFiltresSecondaires})` : ''}
-              <ChevronDownIcon size={15} strokeWidth={2} aria-hidden="true" className={`transition-transform ${filtresOuverts ? 'rotate-180' : ''}`} />
-            </button>
-          </div>
-          <div id="operations-filtres" className={`${filtresOuverts ? 'flex' : 'hidden'} md:flex flex-wrap items-center gap-2`} role="group" aria-label="Autres filtres">
-            {onglet === 'en_cours' && (['en_cours', 'standby'] as const).map((s) => (
-              <Puce key={s} actif={statut === s} onClick={() => setStatut(statut === s ? null : s)}>
-                {LIBELLES_STATUT_OPERATION[s]} <Nombre n={parOnglet.en_cours.filter((o) => o.statut === s).length} />
-              </Puce>
-            ))}
-            {NATURES_OPERATION.map((n) => (
-              <Puce key={n} actif={nature === n} onClick={() => setNature(nature === n ? null : n)}>
-                {LIBELLES_NATURE[n]}
-              </Puce>
-            ))}
-            <div className="w-[170px]">
-              <label htmlFor="filtre-ville" className="sr-only">Ville</label>
-              <Selecteur id="filtre-ville" valeur={ville} onChange={setVille}>
-                <option value="">Toutes les villes</option>
-                {villesPresentes.map((v) => <option key={v} value={v}>{v}</option>)}
-              </Selecteur>
-            </div>
-            <div className="w-[190px]">
-              <label htmlFor="filtre-charge" className="sr-only">Référent</label>
-              <Selecteur id="filtre-charge" valeur={charge} onChange={setCharge}>
-                <option value="">Tous les référents</option>
-                {referents.map((c) => <option key={c.id} value={c.id}>{c.nom}{c.id === moi?.id ? ' (vous)' : ''}</option>)}
-              </Selecteur>
-            </div>
-          </div>
-
-          {filtresActifs && (
-            <p className="flex flex-wrap items-center gap-3 text-[12px]" style={{ color: 'var(--cs-mist)' }} aria-live="polite">
-              {(() => { const n = gantt || liste ? visibles.length : visiblesEtape.length; return n === 0 ? 'Aucun résultat' : `${n} résultat${n > 1 ? 's' : ''}` })()}
-              <button type="button" onClick={effacerFiltres} className="cs-link cs-cible text-[12px]">Effacer les filtres</button>
-            </p>
+          {(cherche || nbFiltres > 0) && (
+            <Resultats
+              n={visibles.length}
+              horsFiltres={cherche && nbFiltres > 0 ? parOnglet[onglet].filter(trouve).length - parOnglet[onglet].filter((o) => passe(o)).length : 0}
+              onToutVoir={retirerFiltres} onEffacer={effacerFiltres}
+            />
           )}
         </div>
       )}
@@ -457,8 +507,8 @@ function PageOperations() {
           {/* Colonnes d'au moins 210 px, repliables en bande étroite (clic sur l'en-tête, choix gardé dans le
               navigateur) : le tableau défile à l'horizontale quand l'écran est juste. `relative` : sans lui, les
               textes réservés aux lecteurs d'écran (position absolue) élargissent toute la page */}
-          <div className="relative mt-6 hidden xl:block overflow-x-auto pb-2">
-          <div className="flex gap-3 items-start">
+          <div className="relative mt-4 hidden xl:block overflow-x-auto pb-2">
+          <div className="flex gap-1.5 items-start min-[87.5rem]:gap-2">
             {ETAPES_EN_COURS.map((e) => {
               const colonne = visibles.filter((o) => o.etape === e)
               const repliee = repliees.includes(e)
@@ -474,32 +524,33 @@ function PageOperations() {
                       style={{ color: 'var(--cs-navy)' }}
                     >
                       <ChevronRightIcon size={14} strokeWidth={2.2} aria-hidden="true" />
-                      <span className="text-[11px] tabular-nums opacity-60">{colonne.length}</span>
-                      <span className="text-[12px] font-bold whitespace-nowrap [writing-mode:vertical-rl] rotate-180">{LIBELLES_ETAPE[e]}</span>
+                      <Nombre n={colonne.length} />
+                      <span className="text-[13px] font-bold whitespace-nowrap [writing-mode:vertical-rl] rotate-180">{LIBELLES_ETAPE[e]}</span>
                     </button>
                   </section>
                 )
               }
               return (
-                <section key={e} aria-labelledby={`colonne-${e}`} className="flex-1 min-w-[210px] rounded-[14px] p-2" style={{ backgroundColor: 'var(--cs-stone)' }}>
-                  <h2 id={`colonne-${e}`} className="text-[12px] font-bold" style={{ color: 'var(--cs-navy)' }}>
+                <section key={e} aria-labelledby={`colonne-${e}`} className="flex-1 min-w-[156px] rounded-[14px] p-1.5" style={{ backgroundColor: 'var(--cs-stone)' }}>
+                  <h2 id={`colonne-${e}`} className="text-[13px] font-bold" style={{ color: 'var(--cs-navy)' }}>
                     <button
                       type="button"
                       onClick={() => basculerColonne(e)}
                       aria-expanded={true}
                       title={`Replier ${LIBELLES_ETAPE[e]}`}
-                      className="w-full flex items-center gap-1.5 px-1.5 pt-1 pb-2 rounded-lg text-left group"
+                      className="w-full flex items-center gap-2 px-1.5 pt-1 pb-2 rounded-lg text-left group"
                     >
-                      <ChevronDownIcon size={14} strokeWidth={2.2} aria-hidden="true" className="opacity-50 group-hover:opacity-100" />
-                      <span className="flex-1">{LIBELLES_ETAPE[e]}</span>
-                      <span className="text-[11px] tabular-nums opacity-60">{colonne.length}</span>
+                      <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: COULEURS_ETAPE[e].vive }} aria-hidden="true" />
+                      <span className="flex-1">{LIBELLES_ETAPE_COURTS[e]}</span>
+                      <Nombre n={colonne.length} />
+                      <ChevronDownIcon size={14} strokeWidth={2.2} aria-hidden="true" className="-ml-1 opacity-40 group-hover:opacity-100" />
                     </button>
                   </h2>
                   {colonne.length === 0 ? (
                     <p className="cs-hint px-1.5 pb-2">Aucune opération</p>
                   ) : (
-                    <ul className="space-y-2">
-                      {colonne.map((o) => <li key={o.id}><CarteOperation operation={o} comptes={comptes} /></li>)}
+                    <ul className="space-y-1.5">
+                      {colonne.map((o) => <li key={o.id}><CarteOperationModifiable o={o} avecEtape={false} avecClient compacte /></li>)}
                     </ul>
                   )}
                 </section>
@@ -508,33 +559,30 @@ function PageOperations() {
           </div>
           </div>
 
-          {/* Puces d'étapes puis liste (< 1 280 px) */}
-          <div className="xl:hidden mt-5">
-            <div className="-mx-4 px-4 overflow-x-auto pb-1">
-              <div className="flex gap-2 w-max" role="group" aria-label="Filtrer par étape">
-                <Puce actif={!etape} onClick={() => setEtape(null)}>Toutes <Nombre n={visibles.length} /></Puce>
-                {ETAPES_EN_COURS.map((e) => (
-                  <Puce key={e} actif={etape === e} onClick={() => setEtape(etape === e ? null : e)}>
-                    {LIBELLES_ETAPE[e]} <Nombre n={visibles.filter((o) => o.etape === e).length} />
-                  </Puce>
-                ))}
-              </div>
-            </div>
-            <ListeCartes operations={visiblesEtape} comptes={comptes} avecEtape />
+          {/* Liste coupée par urgence (< 1 280 px) */}
+          <div className="xl:hidden">
+            {sectionsUrgence(visibles).map((sec) => (
+              <section key={sec.cle} aria-labelledby={`section-${sec.cle}`} className="mt-4">
+                <h2 id={`section-${sec.cle}`} className="mb-2 flex items-center gap-1.5 text-[14px] font-bold" style={{ color: sec.cle === 'retard' ? 'var(--cs-neg)' : 'var(--cs-navy)' }}>
+                  {sec.titre} <Nombre n={sec.lignes.length} />
+                </h2>
+                <GrilleCartes operations={sec.lignes} avecEtape />
+              </section>
+            ))}
           </div>
         </div>
       )}
 
-      {/* Terminées : compteurs par année, ville et chargé */}
-      {donnees && onglet === 'terminees' && parOnglet.terminees.length > 0 && (
-        <div className="mt-5 cs-card p-[18px] space-y-4">
+      {/* Terminées : compteurs par année, ville et chargé, ouverts à la demande */}
+      {donnees && onglet === 'terminees' && compteursOuverts && parOnglet.terminees.length > 0 && (
+        <div id="operations-compteurs" className="mt-3 cs-card p-[18px] space-y-4">
           {([
             ['annee', 'Par année', (o: LigneTableau) => annee(o)],
             ['ville', 'Par ville', (o: LigneTableau) => o.villeNom ?? 'Sans ville'],
             ['charge', 'Par chargé', chargeCompte],
           ] as const).map(([type, titre, cle]) => {
             const comptage = new Map<string, number>()
-            filtrerSansCompteur(parOnglet.terminees).forEach((o) => comptage.set(cle(o), (comptage.get(cle(o)) ?? 0) + 1))
+            parOnglet.terminees.filter((o) => passe(o, 'compteur')).forEach((o) => comptage.set(cle(o), (comptage.get(cle(o)) ?? 0) + 1))
             const entrees = [...comptage.entries()].sort((a, b) =>
               type === 'annee' ? b[0].localeCompare(a[0]) : b[1] - a[1] || a[0].localeCompare(b[0], 'fr'))
             return (
@@ -575,26 +623,36 @@ function PageOperations() {
         </div>
       )}
 
-      {donnees && onglet !== 'en_cours' && !liste && <ListeCartes operations={visibles} comptes={comptes} avecEtape={onglet === 'abandonnees'} />}
-
-      {donnees && operations.length > 0 && parOnglet[onglet].length === 0 && (
-        <div className="py-16 text-center">
-          <p className="cs-h3">
-            {onglet === 'en_cours' ? 'Aucune opération en cours' : onglet === 'terminees' ? 'Aucune opération terminée' : 'Aucune opération abandonnée'}
-          </p>
+      {donnees && !enCours && !liste && visibles.length > 0 && (
+        <div className="mt-4">
+          <GrilleCartes operations={visibles.slice(0, nbAffichees)} avecEtape={onglet === 'abandonnees'} titre="h2" />
+          <AfficherPlus restant={visibles.length - nbAffichees} pas={PAGE} onPlus={() => setNbAffichees((n) => n + PAGE)} />
         </div>
       )}
 
-      {donnees && parOnglet[onglet].length > 0 && visiblesEtape.length === 0 && filtresActifs && (
-        <div className={`py-16 text-center${gantt ? ' lg:hidden' : ''}`}>
-          <p className="cs-h3">Aucune opération ne correspond</p>
-          <p className="cs-sub mt-1 mb-4">Changez de filtre, ou effacez-les.</p>
-          <button type="button" onClick={effacerFiltres} className="cs-btn">Effacer les filtres</button>
-        </div>
+      {donnees && operations.length > 0 && visibles.length === 0 && (
+        ailleurs.length > 0 ? (
+          <section className="mt-6" aria-labelledby="titre-ailleurs">
+            <h2 id="titre-ailleurs" className="mb-2 text-[14px] font-bold" style={{ color: 'var(--cs-navy)' }}>
+              Rien ici, mais {ailleurs.length === 1 ? 'une opération correspond' : `${ailleurs.length} opérations correspondent`} dans tout Studio
+            </h2>
+            <GrilleCartes operations={ailleurs.slice(0, PAGE)} avecEtape />
+          </section>
+        ) : (
+          <div className="py-16 text-center">
+            <p className="cs-h3">{parOnglet[onglet].length === 0 ? VIDES[onglet] : 'Aucune opération ne correspond'}</p>
+            {parOnglet[onglet].length > 0 && (
+              <>
+                <p className="cs-sub mt-1 mb-4">{cherche ? 'Essayez une autre adresse, un nom de client ou une ville.' : 'Changez de filtre, ou effacez-les.'}</p>
+                <button type="button" onClick={effacerFiltres} className="cs-btn">Effacer les filtres</button>
+              </>
+            )}
+          </div>
+        )
       )}
 
       {operationPanneau && (
-        <PanneauOperation key={operationPanneau.id} o={operationPanneau} champ={panneau?.champ ?? null} onFermer={() => setPanneau(null)} />
+        <PanneauOperation key={operationPanneau.id} o={operationPanneau} onFermer={() => setPanneau(null)} />
       )}
       {feuilleEtape && (
         <FeuilleEtape
@@ -633,11 +691,10 @@ function PageOperations() {
   )
 }
 
-function ListeCartes({ operations, comptes, avecEtape }: { operations: LigneTableau[]; comptes: Compte[]; avecEtape: boolean }) {
-  if (operations.length === 0) return null
+function GrilleCartes({ operations, avecEtape, titre }: { operations: LigneTableau[]; avecEtape: boolean; titre?: 'h2' | 'h3' }) {
   return (
-    <ul className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-      {operations.map((o) => <li key={o.id}><CarteOperation operation={o} comptes={comptes} avecEtape={avecEtape} /></li>)}
+    <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+      {operations.map((o) => <li key={o.id}><CarteOperationModifiable o={o} avecEtape={avecEtape} avecClient titre={titre} /></li>)}
     </ul>
   )
 }

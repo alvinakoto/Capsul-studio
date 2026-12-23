@@ -10,6 +10,7 @@ import { listerNomsClients } from '@/lib/supabase/clients'
 import { listerPartenaires, type Partenaire } from '@/lib/supabase/partenaires'
 import { listerVilles } from '@/lib/supabase/villes'
 import type { Ville } from '@/lib/data/villes'
+import { useTitrePage } from '@/lib/hooks/titrePage'
 
 // Nouveau client (spécification v2, section 9, écran 6), derrière le drapeau SUIVI_ACTIF.
 // Le formulaire n'est monté qu'une fois l'équipe, les villes et les partenaires chargés.
@@ -23,6 +24,7 @@ interface Donnees {
 }
 
 export default function NouveauClientPage() {
+  useTitrePage('Nouveau client')
   const router = useRouter()
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)

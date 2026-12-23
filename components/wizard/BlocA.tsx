@@ -20,6 +20,7 @@ import { hasVilleInfos, villeInfosToForm, type Ville, type VilleInfosForm } from
 import { trouverVille } from '@/lib/supabase/villes'
 import { nomProjetAuto } from '@/lib/supabase/projects'
 import ChampClient from './ChampClient'
+import { useMots } from '@/components/layout/mots'
 import DpeSelect from './DpeSelect'
 import LotsImmeuble from './LotsImmeuble'
 import { ChampSurfacePrincipale, SurfacesEnPlus } from './SurfacesBien'
@@ -105,6 +106,7 @@ function VilleInfosCard({
   onChange: (next: VilleInfosForm) => void
   onVilleMaj: (ville: Ville) => void
 }) {
+  const mots = useMots()
   const [relecture, setRelecture] = useState(false)
   const catalogueRenseigne = !!ville && hasVilleInfos(ville.infos)
   const set = <K extends keyof VilleInfosForm>(key: K, value: VilleInfosForm[K]) =>
@@ -132,8 +134,7 @@ function VilleInfosCard({
           <div className="min-w-0 max-w-[52ch]">
             <CardTitle>Infos ville</CardTitle>
             <p className="text-[11px] text-muted-foreground mt-1">
-              Page « La ville » de la fiche, ajustable pour ce projet. La photo, la carte et les quartiers
-              viennent de la fiche de la ville, commune à tous les projets.
+              {mots.infosVille}
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">
@@ -198,6 +199,7 @@ function VilleInfosCard({
 // ─── Bloc A ───────────────────────────────────────────────────────────────────
 
 export default function BlocA({ state, setField, villes, erreurVilles, onVilleMaj }: Props) {
+  const mots = useMots()
   const descLen = state.description_bien?.length || 0
   const [ajoutVille, setAjoutVille] = useState(false)
   const boutonAjoutRef = useRef<HTMLButtonElement>(null)
@@ -288,7 +290,7 @@ export default function BlocA({ state, setField, villes, erreurVilles, onVilleMa
           </div>
 
           <div className="sm:col-span-2 space-y-1.5">
-            <Label htmlFor="nom_projet">Nom du projet</Label>
+            <Label htmlFor="nom_projet">{mots.nomDe}</Label>
             <Input
               id="nom_projet"
               placeholder={nomProjetAuto(state.adresse, state.ville)}
@@ -296,7 +298,7 @@ export default function BlocA({ state, setField, villes, erreurVilles, onVilleMa
               onChange={(e) => setField('nom_projet', e.target.value)}
             />
             <p className="text-[11px] text-muted-foreground">
-              Optionnel : laissé vide, le projet prend l'adresse du bien. Modifiable à tout moment.
+              {mots.nomAide}
             </p>
           </div>
 

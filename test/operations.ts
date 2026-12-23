@@ -7,6 +7,7 @@
 //   4. Textes du fil (lib/data/activites.ts).
 //   5. Liens « Écrire », initiales, droits prévus, traduction des erreurs.
 //   6. Modification rapide de la liste : contrôles de l'adresse et de la ville, report des colonnes écrites.
+//   7. Liste des opérations (lib/data/listeOperations.ts) : recherche, tri par urgence, sections, dates à compléter.
 // Lit les fichiers de supabase/migrations par leur nom : aucun accès à la base.
 
 import { readFileSync, readdirSync } from 'fs'
@@ -22,6 +23,9 @@ import {
   initiales, joursEntre, liensEcrire, messageErreurOperation, peutChangerReferent, peutModifierOperation, prochaineEcheance,
   texteDerniereActivite, texteEcheance, type LigneTableau,
 } from '../lib/supabase/operations'
+import {
+  AJOUTER_DATE, correspondOperation, datesACompleter, estEnRetard, sectionsUrgence, texteEcheanceCourt, trierParCloture, trierParUrgence,
+} from '../lib/data/listeOperations'
 import { EcritureRefusee } from '../lib/supabase/ecriture'
 import type { Compte } from '../lib/supabase/charge'
 
@@ -289,8 +293,69 @@ verifier('Ville hors catalogue : trop courte, correcte', [erreurVilleAutre(' A '
     ['2026-12-20', '2027-01-15', null])
 }
 
+// ─── 7. Liste des opérations : recherche, urgences, dates à compléter ─────────
+
+{
+  const op = (m: Partial<LigneTableau>): LigneTableau => ({
+    id: m.adresse ?? 'x', clientId: 'c1', clientNom: 'Mélanie Exemple', adresse: '1 rue X', villeId: null, villeNom: 'Châlons-en-Champagne',
+    typeBien: null, nature: 'locatif', exploitations: [], projetSupp: false, etape: 'compromis', statut: 'en_cours', motifAbandon: null,
+    chargeId: null, dateOffreValidee: null, dateCompromis: null, dateCompromisPrevue: null, dateLimitePret: null, dateAccordPret: null,
+    dateActePrevue: null, dateActe: null, dateFinTravauxPrevue: null, dateLivraisonPrevue: null, dateCloture: null, dateDebutTravaux: null,
+    comptant: false, repriseNotion: false, prochaineEcheance: null, tachesOuvertes: 0, tachesEnRetard: 0, derniereActivite: null,
+    creeLe: '2026-10-01T10:00:00Z', modifieLe: '2026-11-02T10:00:00Z', ...m,
+  })
+  const cherche = (q: string) => correspondOperation(op({ adresse: '76 boulevard Pasteur' }), q)
+  verifier('Recherche : adresse, ville et client, sans accents ni casse, mots dans le désordre',
+    ['pasteur', 'CHALONS', 'melanie', 'exemple 76', 'champagne pasteur', '  '].map(cherche), [true, true, true, true, true, true])
+  verifier('Recherche : un mot qui manque suffit à écarter', ['pasteur dupont', 'troyes'].map(cherche), [false, false])
+
+  const retard = op({ adresse: 'A', etape: 'travaux', dateFinTravauxPrevue: '2026-11-29' })
+  const plusEnRetard = op({ adresse: 'B', etape: 'decoration', dateLivraisonPrevue: '2026-11-20', statut: 'standby' })
+  const bientot = op({ adresse: 'C', dateLimitePret: '2026-12-14' })
+  const loin = op({ adresse: 'D', dateActePrevue: '2027-03-01' })
+  const sans = op({ adresse: 'E', etape: 'sous_offre' })
+  const tache = op({ adresse: 'F', dateActePrevue: '2027-03-01', tachesEnRetard: 1 })
+  const adresses = (l: LigneTableau[]) => l.map((o) => o.adresse).join('')
+  verifier('Tri : la plus dépassée d’abord, sans échéance en dernier', adresses(trierParUrgence([sans, loin, bientot, retard, plusEnRetard], AUJ)), 'BACDE')
+  verifier('Tri : à échéance égale, par adresse, 2 avant 10',
+    trierParUrgence([op({ adresse: '10 rue X' }), op({ adresse: '2 rue X' })], AUJ).map((o) => o.adresse), ['2 rue X', '10 rue X'])
+  verifier('En retard : échéance dépassée (standby compris) ou tâche en retard',
+    [retard, plusEnRetard, bientot, loin, sans, tache].map((o) => estEnRetard(o, AUJ)), [true, true, false, false, false, true])
+  verifier('En retard : pas le jour même', estEnRetard(op({ dateActePrevue: AUJ }), AUJ), false)
+  verifier('En retard : jamais une opération terminée', estEnRetard(op({ statut: 'terminee', etape: 'terminee', dateLivraisonPrevue: '2026-01-01' }), AUJ), false)
+  verifier('Sections par urgence', sectionsUrgence([sans, loin, bientot, retard, plusEnRetard, tache], AUJ).map((s) => [s.titre, adresses(s.lignes)]),
+    [['En retard', 'BAF'], ['Dans les 30 jours', 'C'], ['Plus tard', 'D'], ['Sans échéance', 'E']])
+  verifier('Sections : 30 jours compris, 31 non, section vide absente',
+    sectionsUrgence([op({ adresse: 'T', dateActePrevue: '2027-01-04' }), op({ adresse: 'U', dateActePrevue: '2027-01-05' })], AUJ).map((s) => [s.cle, adresses(s.lignes)]),
+    [['trente_jours', 'T'], ['plus_tard', 'U']])
+  verifier('Terminées : la clôture la plus récente d’abord, sinon l’acte, sinon la création', adresses(trierParCloture([
+    op({ adresse: 'A', dateCloture: '2026-03-01' }), op({ adresse: 'B', dateActe: '2026-11-01' }), op({ adresse: 'C', creeLe: '2025-01-01T00:00:00Z' }),
+  ])), 'BAC')
+
+  verifier('Dates à compléter, étape par étape', ETAPES.map((etape) => datesACompleter(op({ etape, statut: etape === 'terminee' ? 'terminee' : 'en_cours' }))), [
+    [], ['date_compromis_prevue'], ['date_limite_pret', 'date_acte_prevue'], ['date_debut_travaux'], ['date_fin_travaux_prevue'], ['date_livraison_prevue'], [],
+  ])
+  verifier('Dates à compléter : saisies, plus rien', [
+    datesACompleter(op({ dateLimitePret: '2026-12-14', dateActePrevue: '2027-02-01' })),
+    datesACompleter(op({ etape: 'travaux', dateFinTravauxPrevue: '2027-02-01' })),
+    datesACompleter(op({ etape: 'acte_authentique', dateDebutTravaux: '2027-01-10' })),
+  ], [[], [], []])
+  verifier('Limite de prêt : plus attendue si le prêt est accordé ou l’achat comptant', [
+    datesACompleter(op({ dateAccordPret: '2026-12-01' })), datesACompleter(op({ comptant: true })),
+  ], [['date_acte_prevue'], ['date_acte_prevue']])
+  verifier('Début des travaux inconnu (lecture à part manquante) : rien n’est réclamé', datesACompleter(op({ etape: 'acte_authentique', dateDebutTravaux: undefined })), [])
+  verifier('Chaque date réclamée a son bouton', ETAPES.flatMap((e) => jalon(e, 'locatif').prevues).filter((d) => !AJOUTER_DATE[d]), [])
+  verifier('Acte signé : le début des travaux devient l’échéance, puis ne compte plus une fois les travaux commencés', [
+    prochaineEcheance(op({ etape: 'acte_authentique', dateDebutTravaux: '2026-12-17', dateFinTravauxPrevue: '2027-03-01' }), AUJ)?.cle,
+    prochaineEcheance(op({ etape: 'travaux', dateDebutTravaux: '2026-12-01', dateFinTravauxPrevue: '2027-03-01' }), AUJ)?.cle,
+  ], ['date_debut_travaux', 'date_fin_travaux_prevue'])
+  verifier('Texte court des colonnes', [
+    texteEcheanceCourt(prochaineEcheance(retard, AUJ)!), texteEcheanceCourt(prochaineEcheance(bientot, AUJ)!), texteEcheanceCourt(prochaineEcheance(op({ dateActePrevue: AUJ }), AUJ)!),
+  ], ['Fin, retard\u00a0de\u00a06\u00a0j', 'Prêt dans\u00a09\u00a0j', 'Acte aujourd’hui'])
+}
+
 if (echecs > 0) {
   console.error(`\n${echecs} échec(s) sur ${verifications} vérifications`)
   process.exit(1)
 }
-console.log(`✅ Opérations : codes, jalons, échéances, fil, liens, droits, erreurs et modification rapide : ${verifications} vérifications, 0 échec`)
+console.log(`✅ Opérations : codes, jalons, échéances, fil, liens, droits, erreurs, modification rapide et liste : ${verifications} vérifications, 0 échec`)

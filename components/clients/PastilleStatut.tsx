@@ -8,7 +8,7 @@ const COULEURS: Record<StatutClient | StatutClientDeduit, { fond: string; texte:
   sous_offre: { fond: 'var(--cs-sky)', texte: 'var(--cs-navy)' },
   sous_projet: { fond: 'var(--cs-sky)', texte: 'var(--cs-navy)' },
   standby: { fond: 'var(--cs-stone)', texte: 'var(--cs-ink)' },
-  off: { fond: 'var(--cs-stone)', texte: 'var(--cs-mist)' },
+  off: { fond: 'var(--cs-stone)', texte: 'var(--cs-ink)' },
   termine: { fond: 'var(--cs-stone)', texte: 'var(--cs-navy)' },
 }
 

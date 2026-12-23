@@ -154,8 +154,8 @@ export function Pastille({ nombre, className = '' }: { nombre: number | null; cl
   if (!nombre) return null
   return (
     <span
-      className={`inline-flex min-w-[18px] items-center justify-center rounded-full px-1 text-[10.5px] font-bold leading-[18px] ${className}`}
-      style={{ backgroundColor: 'var(--cs-gold)', color: '#fff' }}
+      className={`inline-flex min-w-[20px] items-center justify-center rounded-full px-1 text-[12px] font-bold leading-[20px] ${className}`}
+      style={{ backgroundColor: 'var(--cs-gold)', color: 'var(--cs-navy)' }}
       aria-hidden="true"
     >
       {nombre > 9 ? '9+' : nombre}

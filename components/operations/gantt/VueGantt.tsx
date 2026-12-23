@@ -659,10 +659,10 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
           <div className="relative" style={{ width: GAUCHE + largeur }}>
             {/* En-tête */}
             <div className="cs-g-tete">
-              <div className="cs-g-gauche flex items-end gap-2.5 px-3 pb-2 cs-label !text-[10px]" style={{ width: GAUCHE }}>
+              <div className="cs-g-gauche flex items-end gap-2.5 px-3 pb-2 cs-label" style={{ width: GAUCHE }}>
                 <span className="flex-1">Opération</span>
-                <span>Réf.</span>
-                <span className="hidden xl:inline w-[92px] text-center">Étape</span>
+                {reglages.groupe !== 'referent' && <span>Réf.</span>}
+                {reglages.groupe !== 'etape' && <span className="hidden xl:inline w-[92px] text-center">Étape</span>}
               </div>
               <div className="cs-g-temps" style={{ width: largeur }}>
                 {hautes.map((u) => (
@@ -715,12 +715,12 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
                             <span aria-hidden="true" className="transition-transform motion-reduce:transition-none" style={{ transform: ferme ? 'rotate(-90deg)' : undefined }}>▾</span>
                           </button>
                           {reglages.groupe === 'referent' && (
-                            <span className="grid place-items-center w-6 h-6 rounded-full text-[9.5px] font-extrabold" style={{ backgroundColor: 'var(--cs-stone)' }}>
+                            <span className="grid place-items-center w-6 h-6 rounded-full text-[11px] font-bold" style={{ backgroundColor: 'var(--cs-stone)' }}>
                               {g.cle === '-' ? '?' : initiales(g.libelle)}
                             </span>
                           )}
                           <span className="flex-1 truncate">{g.libelle}</span>
-                          <span className="rounded-full border bg-white px-2 text-[11px] font-bold tabular-nums" style={{ borderColor: 'var(--cs-line)', color: 'var(--cs-mist)' }}>{g.lignes.length}</span>
+                          <span className="rounded-full border bg-white px-2 text-[12px] font-bold tabular-nums" style={{ borderColor: 'var(--cs-line)', color: 'var(--cs-mist)' }}>{g.lignes.length}</span>
                         </div>
                         <div className="cs-g-temps" style={{ width: largeur }}>
                           {(charges.get(g.cle) ?? []).map((c) => {
@@ -773,6 +773,7 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
                           montrerReference={reglages.reference || selection === id}
                           fantome={enCours ? enCours.fantome : null}
                           referent={referentDe(l)}
+                          groupe={reglages.groupe === 'referent' || reglages.groupe === 'etape' ? reglages.groupe : null}
                         />
                       )
                     })}
@@ -783,9 +784,9 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
 
             {/* Pied : jalons de l'équipe par période */}
             <div className="cs-g-pied">
-              <div className="cs-g-gauche flex flex-col justify-center px-3 text-[11px] font-bold leading-tight" style={{ width: GAUCHE, color: 'var(--cs-navy)' }}>
+              <div className="cs-g-gauche flex flex-col justify-center px-3 text-[13px] font-bold leading-tight" style={{ width: GAUCHE, color: 'var(--cs-navy)' }}>
                 Jalons de l’équipe
-                <span className="text-[10.5px] font-medium" style={{ color: 'var(--cs-mist)' }}>compromis, actes, livraisons</span>
+                <span className="text-[12px] font-medium" style={{ color: 'var(--cs-mist)' }}>compromis, actes, livraisons</span>
               </div>
               <div className="cs-g-temps" style={{ width: largeur }}>
                 {basses.map((u, i) => {
@@ -874,7 +875,7 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
         <MessageFlottant
           texte={message.texte} erreur={message.erreur}
           action={message.annulable && (
-            <button type="button" onClick={annulerDernier} className="cs-btn cs-btn-gold h-8 px-3 text-[12.5px]">Annuler</button>
+            <button type="button" onClick={annulerDernier} className="cs-btn cs-btn-gold h-8 px-3 text-[13px]">Annuler</button>
           )}
         />
       )}
@@ -912,11 +913,11 @@ function BarreReglages({ reglages, onGroupe, onEchelle, onToutVoir, onAujourdhui
         <button type="button" className="cs-btn h-9" onClick={onAujourdhui}>Aujourd’hui</button>
       </div>
       <div className="flex flex-wrap items-center gap-4">
-        <label className="inline-flex items-center gap-2 text-[12.5px] font-semibold cursor-pointer" style={{ color: 'var(--cs-ink)' }}>
+        <label className="inline-flex items-center gap-2 text-[13px] font-semibold cursor-pointer" style={{ color: 'var(--cs-ink)' }}>
           <input type="checkbox" checked={reglages.reference} onChange={(e) => onReference(e.target.checked)} className="w-4 h-4 accent-[var(--cs-navy)]" />
           Référence initiale
         </label>
-        <label className="inline-flex items-center gap-2 text-[12.5px] font-semibold cursor-pointer" style={{ color: 'var(--cs-ink)' }}>
+        <label className="inline-flex items-center gap-2 text-[13px] font-semibold cursor-pointer" style={{ color: 'var(--cs-ink)' }}>
           <input type="checkbox" checked={reglages.compact} onChange={(e) => onCompact(e.target.checked)} className="w-4 h-4 accent-[var(--cs-navy)]" />
           Compact
         </label>
@@ -936,7 +937,7 @@ function Segments<T extends string>({ libelle, valeur, options, onChange }: { li
             type="button"
             onClick={() => onChange(v)}
             aria-pressed={actif}
-            className={`rounded-lg px-[11px] py-1.5 text-[12.5px] font-semibold transition-colors ${actif ? '' : 'hover:text-[var(--cs-navy)]'}`}
+            className={`rounded-lg px-[11px] py-1.5 text-[13px] font-semibold transition-colors ${actif ? '' : 'hover:text-[var(--cs-navy)]'}`}
             style={{ backgroundColor: actif ? 'var(--cs-navy)' : 'transparent', color: actif ? '#fff' : 'var(--cs-mist)' }}
           >
             {l}
@@ -951,7 +952,7 @@ function Legende() {
   const item = 'inline-flex items-center gap-1.5 whitespace-nowrap'
   const pastille = (style: React.CSSProperties) => <i className="cs-g-legende" style={style} aria-hidden="true" />
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-0.5 text-[12px]" style={{ color: 'var(--cs-mist)' }}>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-0.5 text-[13px]" style={{ color: 'var(--cs-mist)' }}>
       <span className={item}>{pastille({ backgroundColor: 'var(--cs-g-compromis)' })}Réel</span>
       <span className={item}>{pastille({ backgroundColor: 'color-mix(in srgb, var(--cs-g-compromis) 13%, #fff)', boxShadow: 'inset 0 0 0 1.5px var(--cs-g-compromis)' })}Prévu</span>
       <span className={item}>{pastille({ border: '1.5px dashed var(--cs-g-compromis)' })}Estimé (aucune date)</span>

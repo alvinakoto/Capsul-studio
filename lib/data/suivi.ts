@@ -24,6 +24,9 @@ export const LIBELLES_ETAPE: Record<Etape, string> = {
   terminee: 'Terminée',
 }
 
+/** Pour une place étroite (en-têtes de colonnes). */
+export const LIBELLES_ETAPE_COURTS: Record<Etape, string> = { ...LIBELLES_ETAPE, acte_authentique: 'Acte' }
+
 /** Rang d'une étape, 1 pour sous_offre, 7 pour terminee (comme private.rang_etape). */
 export function rangEtape(etape: Etape): number {
   return ETAPES.indexOf(etape) + 1
@@ -48,6 +51,11 @@ export const LIBELLES_STATUT_CLIENT: Record<StatutClient | StatutClientDeduit, s
   standby: 'Standby',
   off: 'OFF',
   termine: 'Terminé',
+}
+
+/** Client encore accompagné : ni terminé, ni OFF. La liste des clients s'ouvre sur eux. */
+export function estClientActif(statut: string): boolean {
+  return statut !== 'termine' && statut !== 'off'
 }
 
 export const TYPES_CLIENT = ['particulier', 'societe', 'interne'] as const

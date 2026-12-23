@@ -1,6 +1,7 @@
 # Vue Gantt des opérations : cadrage
 
 État au 5 décembre 2026 : **validé par Alvin** (« Oui à tout. Je suis tes reco. »), **construit et recetté le même jour** sur la base de recette (section 9). La migration `v2_compromis_prevu` est **en production depuis le 5 décembre 2026** (version `20261205220240`, feu vert d'Alvin ; empreinte, fonction et vue identiques au banc et à la recette). Durées par défaut validées par Alvin le même jour.
+**Mise à jour du 23 décembre 2026** (`docs/v2/interface/README.md`) : poignées de 24 px, textes et contrastes relevés ; la colonne de gauche ne répète plus ce que dit le groupe (les initiales, groupé par référent ; l'étape, groupé par étape), pour laisser sa place à l'adresse.
 Maquette interactive (données fictives) : `docs/v2/vue-gantt/maquette.html`, publiée aussi en page privée.
 
 ## En bref

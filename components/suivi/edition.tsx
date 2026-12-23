@@ -13,8 +13,9 @@ import type { StatutEnregistrement } from '@/lib/hooks/enregistrementAuto'
 // Modification rapide des listes (Clients, Opérations ; docs/v2/modification-rapide) :
 // une info d'une carte ou d'une ligne se modifie sur place, sans ouvrir la fiche.
 // - À partir de 640 px : un clic ouvre une fenêtre ancrée au champ (ChampModifiable).
-// - En dessous : un appui ouvre le panneau du bas de la carte, placé sur ce champ
-//   (PanneauModification), qui réunit toutes les infos de la carte.
+// - En dessous, toute la carte ouvre la fiche (lot 1 de la reprise de l'interface, décembre 2026 : au doigt, le nom
+//   seul était trop petit et un appui à côté ouvrait une modification). Le crayon, toujours au même coin de la
+//   carte, ouvre le panneau du bas qui réunit toutes ses infos (PanneauModification).
 // Chaque éditeur s'enregistre seul (useBloc, comme les blocs des fiches) et
 // s'inscrit auprès de sa fenêtre ou de son panneau : fermer enregistre d'abord ce
 // qui reste en attente, et une écriture en échec garde la fenêtre ouverte avec son
@@ -76,17 +77,18 @@ function useFermeture(toutEnregistrer: () => Promise<boolean>, fermerVraiment: (
 
 /**
  * Une info d'une carte ou d'une ligne, modifiable sur place. Sans droit de
- * modification, la valeur seule. Sur petit écran, `surPetitEcran` ouvre le
- * panneau de la carte (sans lui, la fenêtre s'ouvre aussi sur petit écran).
+ * modification, la valeur seule ; dans une carte sur téléphone aussi (`carte`) :
+ * un appui y ouvre la fiche.
  */
-export function ChampModifiable({ libelle, valeur, contenu, surPetitEcran, onOuvert, lectureSeule = false, largeur = 340, bloc = false, className = '' }: {
+export function ChampModifiable({ libelle, valeur, contenu, carte = false, onOuvert, lectureSeule = false, largeur = 340, bloc = false, className = '' }: {
   /** « Statut », « Chargé »… : annoncé avec la valeur, et nom de la fenêtre. */
   libelle: string
   /** Ce qu'affiche la carte ou la cellule. */
   valeur: ReactNode
   /** L'éditeur, rendu à l'ouverture seulement. */
   contenu: () => ReactNode
-  surPetitEcran?: () => void
+  /** Dans une carte, qui ouvre la fiche sur téléphone. */
+  carte?: boolean
   /** Ouverture et fermeture de la fenêtre : la page garde l'élément affiché pendant qu'on le modifie. */
   onOuvert?: (ouvert: boolean) => void
   lectureSeule?: boolean
@@ -123,7 +125,7 @@ export function ChampModifiable({ libelle, valeur, contenu, surPetitEcran, onOuv
   const fermer = useFermeture(toutEnregistrer, fermerVraiment)
   const classes = `cs-modifiable ${bloc ? 'cs-modifiable-bloc' : ''} ${className}`
 
-  if (lectureSeule) return <span className={`min-w-0 ${className}`}>{valeur}</span>
+  if (lectureSeule || (carte && !fenetres)) return <span className={`min-w-0 ${className}`}>{valeur}</span>
 
   const interieur = (
     <>
@@ -135,10 +137,6 @@ export function ChampModifiable({ libelle, valeur, contenu, surPetitEcran, onOuv
       <span className="sr-only">, modifier</span>
     </>
   )
-
-  if (!fenetres && surPetitEcran) {
-    return <button type="button" className={classes} aria-haspopup="dialog" onClick={surPetitEcran}>{interieur}</button>
-  }
 
   return (
     <Popover.Root open={ouvert} onOpenChange={(o) => { if (o) setOuvert(true); else void fermer() }}>
@@ -195,48 +193,64 @@ export function EnteteEditeur({ titre, aide, statut, aCorriger = false, onReessa
   )
 }
 
-const CLASSE_ICONE_TITRE =
-  'cs-cible inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--cs-mist)] transition-colors hover:bg-[var(--cs-ivory)] hover:text-[var(--cs-navy)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--cs-navy)]'
+const CLASSE_ICONE =
+  'cs-cible inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--cs-mist)] transition-colors hover:bg-[var(--cs-ivory)] hover:text-[var(--cs-navy)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--cs-navy)] '
 
-/**
- * Titre d'une carte ou d'une ligne : le lien vers la fiche, puis le crayon qui ouvre le panneau de toutes
- * ses infos, ou le cadenas de la lecture seule. Côte à côte : le crayon suit un titre d'une ligne, et se
- * place en haut à droite d'un titre plus long. Il ne part jamais seul à la ligne (un crayon en ligne après
- * le texte le faisait, Chrome coupant avant lui même avec un gluon de mots).
- */
-export function TitreModifiable({ href, titre, balise: Balise = 'h2', modifiable, libellePanneau, onPanneau, raisonLecture, actionLecture }: {
-  href: string
-  titre: string
-  balise?: 'h2' | 'h3' | 'span'
+/** Lien d'une carte vers sa fiche : sur téléphone, il couvre toute la carte (qui doit être `relative`). */
+export const LIEN_CARTE = 'hover:underline underline-offset-2 max-sm:after:absolute max-sm:after:inset-0 max-sm:after:rounded-[14px]'
+
+/** Crayon ou cadenas d'une carte sur téléphone : en bas à droite, toujours au même endroit, au-dessus du lien. */
+export const COIN_CARTE = 'max-sm:!absolute max-sm:bottom-2 max-sm:right-2 max-sm:z-10 max-sm:h-8 max-sm:w-8 '
+
+export interface PropsActionTitre {
   modifiable: boolean
   libellePanneau: string
   onPanneau: () => void
   raisonLecture: string
   actionLecture?: ReactNode
-}) {
+  className?: string
+}
+
+/** Crayon qui ouvre le panneau de toutes les infos d'un élément, ou cadenas de la lecture seule. */
+export function CrayonOuCadenas({ modifiable, libellePanneau, onPanneau, raisonLecture, actionLecture, className = '' }: PropsActionTitre) {
+  if (!modifiable) return <CadenasLecture raison={raisonLecture} action={actionLecture} className={className} />
+  return (
+    <button type="button" onClick={onPanneau} aria-haspopup="dialog" aria-label={libellePanneau} title={libellePanneau} className={CLASSE_ICONE + className}>
+      <PencilIcon size={14} strokeWidth={2.1} aria-hidden="true" />
+    </button>
+  )
+}
+
+/**
+ * Titre d'une carte ou d'une ligne : le lien vers la fiche, puis le crayon qui ouvre le panneau de toutes
+ * ses infos, ou le cadenas de la lecture seule. Côte à côte : le crayon suit un titre d'une ligne, et se
+ * place en haut à droite d'un titre plus long. Il ne part jamais seul à la ligne (un crayon en ligne après
+ * le texte le faisait, Chrome coupant avant lui même avec un gluon de mots). `carte` : sur téléphone, le lien couvre
+ * la carte et le crayon passe dans son coin.
+ */
+export function TitreModifiable({ href, titre, balise: Balise = 'h2', carte = false, ...action }: {
+  href: string
+  titre: string
+  balise?: 'h2' | 'h3' | 'span'
+  carte?: boolean
+} & Omit<PropsActionTitre, 'className'>) {
   return (
     <div className="flex min-w-0 items-start gap-0.5">
-      <Balise className="cs-h3 min-w-0 pt-[3px] [overflow-wrap:anywhere]">
-        <Link href={href} className="hover:underline underline-offset-2" style={{ color: 'var(--cs-navy)' }}>{titre}</Link>
+      <Balise className={`cs-h3 min-w-0 [overflow-wrap:anywhere] ${carte ? 'pt-1' : 'pt-px'}`}>
+        <Link href={href} className={carte ? LIEN_CARTE : 'inline-block py-[3px] hover:underline underline-offset-2'} style={{ color: 'var(--cs-navy)' }}>{titre}</Link>
       </Balise>
-      {modifiable ? (
-        <button type="button" onClick={onPanneau} aria-haspopup="dialog" aria-label={libellePanneau} title={libellePanneau} className={CLASSE_ICONE_TITRE}>
-          <PencilIcon size={13} strokeWidth={2.1} aria-hidden="true" />
-        </button>
-      ) : (
-        <CadenasLecture raison={raisonLecture} action={actionLecture} />
-      )}
+      <CrayonOuCadenas {...action} className={carte ? COIN_CARTE : ''} />
     </div>
   )
 }
 
 /** Cadenas d'un élément en lecture seule : un clic dit pourquoi (et propose une action, comme « Rejoindre »). */
-export function CadenasLecture({ raison, action }: { raison: string; action?: ReactNode }) {
+function CadenasLecture({ raison, action, className = '' }: { raison: string; action?: ReactNode; className?: string }) {
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
-        <button type="button" aria-label={`Lecture seule. ${raison}`} title="Lecture seule" className={CLASSE_ICONE_TITRE}>
-          <LockIcon size={12} strokeWidth={2.1} aria-hidden="true" />
+        <button type="button" aria-label={`Lecture seule. ${raison}`} title="Lecture seule" className={CLASSE_ICONE + className}>
+          <LockIcon size={13} strokeWidth={2.1} aria-hidden="true" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -250,37 +264,30 @@ export function CadenasLecture({ raison, action }: { raison: string; action?: Re
   )
 }
 
-/** Section d'un panneau : repérée par `champ` pour que le panneau s'ouvre dessus. */
-export function SectionPanneau({ champ, children }: { champ: string; children: ReactNode }) {
-  return (
-    <section data-champ={champ} tabIndex={-1} className="scroll-mt-3 border-b border-[var(--cs-line-soft)] py-4 outline-none first:pt-1 last:border-b-0">
-      {children}
-    </section>
-  )
+/** Section d'un panneau : un éditeur, séparé du suivant. */
+export function SectionPanneau({ children }: { children: ReactNode }) {
+  return <section className="border-b border-[var(--cs-line-soft)] py-4 first:pt-1 last:border-b-0">{children}</section>
 }
 
 /**
- * Panneau de toutes les infos d'une carte : en bas de l'écran sur téléphone, au
- * centre au-delà de 640 px (components/ui/feuille.tsx). Il s'ouvre sur `champ`.
+ * Panneau de toutes les infos d'une carte, ouvert par son crayon : en bas de l'écran sur téléphone, au
+ * centre au-delà de 640 px (components/ui/feuille.tsx).
  * « Ouvrir la fiche » et « Retour à la liste » enregistrent d'abord ce qui reste (« Terminé » serait
  * ambigu : c'est aussi un statut de client).
  */
-export function PanneauModification({ ouvert, onOuvert, titre, description, lienFiche, libelleFiche = 'Ouvrir la fiche', champ, children }: {
+export function PanneauModification({ ouvert, onOuvert, titre, description, lienFiche, libelleFiche = 'Ouvrir la fiche', children }: {
   ouvert: boolean
   onOuvert: (o: boolean) => void
   titre: string
   description?: ReactNode
   lienFiche: string
   libelleFiche?: string
-  /** Section sur laquelle le panneau s'ouvre (SectionPanneau) ; sans lui, en haut. */
-  champ?: string | null
   children: ReactNode
 }) {
   const router = useRouter()
   const { inscrire, toutEnregistrer } = useInscriptions()
   const fermerVraiment = useCallback(() => onOuvert(false), [onOuvert])
   const fermer = useFermeture(toutEnregistrer, fermerVraiment)
-  const contenu = useRef<HTMLDivElement>(null)
 
   return (
     <Feuille open={ouvert} onOpenChange={(o) => { if (o) onOuvert(true); else void fermer() }}>
@@ -288,14 +295,6 @@ export function PanneauModification({ ouvert, onOuvert, titre, description, lien
         <FeuilleContenu
           titre={titre}
           description={description}
-          surOuverture={(e) => {
-            const section = champ ? contenu.current?.querySelector<HTMLElement>(`[data-champ="${champ}"]`) : null
-            if (!section) return
-            // La section touchée, sans ouvrir le clavier : le focus va sur elle, pas sur son premier champ
-            e.preventDefault()
-            section.scrollIntoView({ block: 'start' })
-            section.focus({ preventScroll: true })
-          }}
           pied={(
             <>
               <button
@@ -310,11 +309,9 @@ export function PanneauModification({ ouvert, onOuvert, titre, description, lien
             </>
           )}
         >
-          <div ref={contenu}>
-            <Contexte.Provider value={{ mode: 'panneau', inscrire, toutEnregistrer, fermer }}>
-              {children}
-            </Contexte.Provider>
-          </div>
+          <Contexte.Provider value={{ mode: 'panneau', inscrire, toutEnregistrer, fermer }}>
+            {children}
+          </Contexte.Provider>
         </FeuilleContenu>
       )}
     </Feuille>

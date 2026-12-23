@@ -7,6 +7,7 @@
 //   5. Traduction en français des erreurs de la base (erreurs nommées, 23505, 23514, RLS, réseau).
 //   6. Comptes proposés comme chargé d'un client (actifs, fonction « charge »), droits prévus sur un client.
 //   7. Modification rapide : contrôles du nom affiché et de la date de signature.
+//   8. Montants saisis : milliers séparés, lecture d'un montant tapé ou collé.
 // Lit les fichiers de supabase/migrations par leur nom (*_v2_squelette.sql…) : aucun accès à la base.
 
 import { readFileSync, readdirSync } from 'fs'
@@ -27,6 +28,7 @@ import {
   personneVersColonnes, peutModifierClient, PERSONNE_VIDE, type Client,
 } from '../lib/supabase/clients'
 import { EcritureRefusee } from '../lib/supabase/ecriture'
+import { lireMontant, montantSaisi } from '../lib/utils/format'
 import { peutEtreCharge, type Compte } from '../lib/supabase/charge'
 import { correspondCriteres, correspondRecherche, CRITERES_RECHERCHE_VIDES } from '../components/clients/recherche'
 
@@ -287,6 +289,14 @@ verifier('Date de signature vidée : obligatoire', erreurDateSignature('', '2026
 verifier('Date de signature vidée : permise pour un client interne', erreurDateSignature('', '2026-11-02', 'interne', '2026-12-14'), null)
 verifier('Date de signature dans le futur', erreurDateSignature('2026-12-15', '', 'particulier', '2026-12-14'), 'Pas dans le futur.')
 verifier('Date de signature d’aujourd’hui', erreurDateSignature('2026-12-14', '', 'particulier', '2026-12-14'), null)
+
+// ─── Montants saisis (champ SaisieMontant) ───────────────────────────────────
+verifier('Montant affiché dans un champ', [276000, 1500.5, 0, '' as const].map((v) => montantSaisi(v).replace(/\s/g, ' ')), ['276 000', '1 500,5', '0', ''])
+verifier('Montant tapé ou collé', ['276000', '276 000', '276 000 €', '276\u202f000', '276.000', '1.276.000,5', '276000,50', '276000.5', ',5', '276000,'].map(lireMontant),
+  [276000, 276000, 276000, 276000, 276000, 1276000.5, 276000.5, 276000.5, 0.5, 276000])
+verifier('Champ vidé', ['', '  ', '€', ','].map(lireMontant), ['', '', '', ''])
+verifier('Frappe illisible : ignorée, jamais un montant effacé', ['27a', '1,2,3', '-5', '12 000 ?'].map(lireMontant), [null, null, null, null])
+verifier('Aller-retour affichage et lecture', [1, 999, 1000, 276000, 9_999_999_999.99].map((v) => lireMontant(montantSaisi(v))), [1, 999, 1000, 276000, 9_999_999_999.99])
 
 if (echecs > 0) {
   console.error(`\n${echecs} échec(s) sur ${verifications} vérifications`)

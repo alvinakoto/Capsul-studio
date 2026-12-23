@@ -9,6 +9,7 @@ import ScenarioPanel from '@/components/projects/ScenarioPanel'
 import ImmeublePanel from '@/components/projects/ImmeublePanel'
 import { lireImmeuble } from '@/lib/data/immeuble'
 import { chargerEquipe } from '@/lib/supabase/charge'
+import { useTitrePage } from '@/lib/hooks/titrePage'
 
 export default function ProjetDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -18,6 +19,7 @@ export default function ProjetDetailPage() {
   const [consultation, setConsultation] = useState<{ proprietaire: string } | null>(null)
   const [client, setClient] = useState<{ id: string; nom: string } | null>(null)
   const [loading, setLoading] = useState(true)
+  useTitrePage(project?.name)
 
   useEffect(() => {
     const fetch = async () => {

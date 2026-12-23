@@ -12,6 +12,7 @@ import {
   type DateOperation, type MontantOperation,
 } from './suivi'
 import { libelleTypeBien } from './typesBien'
+import { heure } from '@/lib/utils/dates'
 import { euros } from '@/lib/utils/format'
 
 /** Noms à afficher, résolus par l'écran (comptes, partenaires, villes, fiches, clients). */
@@ -63,8 +64,7 @@ export function horodatage(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
   const jour = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Paris' })
-  const [h, min] = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).split(':')
-  return `${jour} à ${Number(h)} h ${min}`
+  return `${jour} à ${heure(d)}`
 }
 
 const libelle = <T extends string>(table: Record<T, string>, code: unknown): string =>

@@ -2,9 +2,15 @@
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import Link from 'next/link'
+import {
+  CalendarIcon, FileTextIcon, FlagIcon, HandshakeIcon, HistoryIcon, InfoIcon, LinkIcon, MailIcon, MilestoneIcon, PencilIcon,
+  PlusIcon, Trash2Icon, UserIcon, UserMinusIcon, UserPlusIcon, type LucideIcon,
+} from 'lucide-react'
 import { Alerte } from '@/components/clients/champs'
+import { Initiales } from '@/components/ui/initiales'
+import { Quand } from '@/components/ui/quand'
 import CompositeurCommentaire from './CompositeurCommentaire'
-import { horodatage, texteEvenement, type ContexteFil } from '@/lib/data/activites'
+import { texteEvenement, type ContexteFil } from '@/lib/data/activites'
 import { fusionnerPage, integrer } from '@/lib/data/fil'
 import { contenuAvecJetons, morceauxCommentaire, texteDeSaisie, type CompteMention } from '@/lib/data/mentions'
 import { useFilTempsReel } from '@/lib/hooks/filTempsReel'
@@ -15,8 +21,9 @@ import { PAGE_FIL, listerFil, messageErreurOperation, type Evenement } from '@/l
 // événements écrits par la base seule, avec l'auteur, l'avant et l'après, du plus récent au plus ancien, par
 // pages de 30, filtrables (Tout, Commentaires, Événements). Chacun commente ce qu'il voit, mentionne avec « @ »,
 // modifie ou retire ses propres commentaires. Les ajouts des autres arrivent en temps réel ; le fil est relu à
-// l'abonnement, au retour au premier plan et au retour du réseau. Textes des événements : lib/data/activites.ts ;
-// mentions et liens : lib/data/mentions.ts.
+// l'abonnement, au retour au premier plan et au retour du réseau. Les commentaires ressortent (initiales, nom, texte
+// en noir) ; un événement tient sur une ligne grise, avec un pictogramme. Textes des événements :
+// lib/data/activites.ts ; mentions et liens : lib/data/mentions.ts.
 
 type Vue = 'tout' | 'commentaires' | 'evenements'
 const VUES: { id: Vue; libelle: string }[] = [
@@ -25,6 +32,24 @@ const VUES: { id: Vue; libelle: string }[] = [
   { id: 'evenements', libelle: 'Événements' },
 ]
 const seulementDe = (vue: Vue) => (vue === 'commentaires' ? 'commentaire' as const : vue === 'evenements' ? 'evenement' as const : undefined)
+
+/** Modifier, supprimer : dans le coin du message, sans déplacer le nom ni l'opération. */
+const ACTION =
+  'cs-cible inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--cs-ivory)] hover:text-[var(--cs-navy)] ' +
+  'focus-visible:outline-2 focus-visible:outline-[var(--cs-navy)]'
+
+/** Pictogramme d'un événement : la nature du changement se voit avant de lire la ligne. */
+const ICONES: Record<string, LucideIcon> = {
+  operation_creee: PlusIcon, client_cree: PlusIcon, etape: MilestoneIcon, statut: FlagIcon, statut_client: FlagIcon,
+  charge: UserIcon, client_charge: UserIcon, membre_ajoute: UserPlusIcon, membre_retire: UserMinusIcon,
+  partenaire_ajoute: HandshakeIcon, fiche_liee: LinkIcon, document_ajoute: FileTextIcon, document_supprime: FileTextIcon,
+  email_envoye: MailIcon, import_notion: HistoryIcon,
+}
+function iconeEvenement(ev: Evenement): LucideIcon {
+  if (ev.evenement !== 'modification') return ICONES[ev.evenement ?? ''] ?? InfoIcon
+  return Object.keys(ev.donnees ?? {}).some((cle) => cle.startsWith('date_')) ? CalendarIcon : PencilIcon
+}
+
 const convient = (e: Evenement, vue: Vue) => vue === 'tout' || (vue === 'commentaires') === (e.type === 'commentaire')
 
 export default function FilActivite({
@@ -191,75 +216,81 @@ export default function FilActivite({
       {elements.length === 0 ? (
         <p className="cs-hint">{vide}</p>
       ) : (
-        <ol className="relative space-y-4 border-l pl-4" style={{ borderColor: 'var(--cs-line)' }}>
+        <ol>
           {elements.map((ev) => {
             const operation = nomOperation && ev.operationId ? nomOperation(ev.operationId) : null
             const lienOperation = operation && ev.operationId && (
-              <Link href={`/operations/${ev.operationId}`} className="cs-hint font-semibold hover:underline">{operation}</Link>
+              <Link href={`/operations/${ev.operationId}`} className="font-semibold text-[var(--cs-navy)] hover:underline">{operation}</Link>
             )
+            const nom = ev.auteurId ? ctx.nomCompte(ev.auteurId) ?? 'Un ancien compte' : null
             if (ev.type === 'commentaire') {
-              const auteur = ev.auteurId ? ctx.nomCompte(ev.auteurId) ?? 'Un ancien compte' : 'Un ancien compte'
-              const mien = !!moi && ev.auteurId === moi.id && !ev.supprimeLe
+              const deMoi = !!moi && ev.auteurId === moi.id
+              const modifiable = deMoi && !ev.supprimeLe && edition !== ev.id && aRetirer !== ev.id
               return (
-                <li key={ev.id} id={`activite-${ev.id}`} className="relative rounded-[10px]">
-                  <span className="absolute -left-[21px] top-2.5 h-2.5 w-2.5 rounded-full" style={{ backgroundColor: 'var(--cs-gold)' }} aria-hidden="true" />
-                  {lienOperation}
-                  {edition === ev.id && ev.contenu !== null ? (
-                    <CompositeurCommentaire
-                      cleBrouillon={null}
-                      comptes={comptes}
-                      moi={moi?.id ?? null}
-                      valeurInitiale={texteDeSaisie(ev.contenu, comptes)}
-                      onEnvoyer={(texte) => enregistrerModification(ev.id, texte)}
-                      onAnnuler={() => setEdition(null)}
-                      libelleEnvoyer="Enregistrer"
-                      autoFocus
-                    />
-                  ) : (
-                    <div className="rounded-[10px] px-3 py-2" style={{ backgroundColor: 'var(--cs-ivory)' }}>
-                      <p className="text-[12.5px] font-semibold" style={{ color: 'var(--cs-navy)' }}>{auteur}</p>
-                      {ev.supprimeLe ? (
-                        <p className="text-[13px]" style={{ color: 'var(--cs-mist)' }}>Message supprimé</p>
-                      ) : (
-                        <TexteCommentaire contenu={ev.contenu ?? ''} comptes={comptes} moi={moi?.id ?? null} />
+                <li key={ev.id} id={`activite-${ev.id}`} className="relative -mx-2 flex gap-3 rounded-[10px] px-2 py-2.5">
+                  <Initiales nom={nom ?? 'Un ancien compte'} grand />
+                  <div className="min-w-0 flex-1">
+                    <div className={`flex flex-wrap items-baseline gap-x-2 text-[13px] ${modifiable ? 'pr-14 pointer-coarse:pr-[76px]' : ''}`} style={{ color: 'var(--cs-mist)' }}>
+                      <span className="text-[14px] font-bold" style={{ color: 'var(--cs-navy)' }}>{deMoi ? 'Vous' : nom ?? 'Un ancien compte'}</span>
+                      <span><Quand iso={ev.creeLe} />{ev.modifieLe && !ev.supprimeLe && ' · modifié'}</span>
+                      {lienOperation}
+                      {modifiable && (
+                        <span className="absolute right-2 top-2 flex gap-0.5 pointer-coarse:gap-4">
+                          <button type="button" onClick={() => { setEdition(ev.id); setARetirer(null) }} aria-label="Modifier ce message" title="Modifier" className={ACTION}>
+                            <PencilIcon size={14} strokeWidth={2} aria-hidden="true" />
+                          </button>
+                          <button type="button" onClick={() => { setARetirer(ev.id); setEdition(null) }} aria-label="Supprimer ce message" title="Supprimer" className={ACTION}>
+                            <Trash2Icon size={14} strokeWidth={2} aria-hidden="true" />
+                          </button>
+                        </span>
                       )}
                     </div>
-                  )}
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <p className="cs-hint">
-                      <time dateTime={ev.creeLe}>{horodatage(ev.creeLe)}</time>
-                      {ev.modifieLe && !ev.supprimeLe && ' · modifié'}
-                    </p>
-                    {mien && edition !== ev.id && aRetirer !== ev.id && (
-                      <>
-                        <button type="button" onClick={() => { setEdition(ev.id); setARetirer(null) }} className="cs-cible cs-hint font-semibold hover:underline">Modifier</button>
-                        <button type="button" onClick={() => { setARetirer(ev.id); setEdition(null) }} className="cs-cible cs-hint font-semibold hover:underline">Supprimer</button>
-                      </>
+                    {ev.supprimeLe ? (
+                      <p className="text-[13px]" style={{ color: 'var(--cs-mist)' }}>Message supprimé</p>
+                    ) : edition === ev.id && ev.contenu !== null ? (
+                      <div className="mt-1.5">
+                        <CompositeurCommentaire
+                          cleBrouillon={null}
+                          comptes={comptes}
+                          moi={moi?.id ?? null}
+                          valeurInitiale={texteDeSaisie(ev.contenu, comptes)}
+                          onEnvoyer={(texte) => enregistrerModification(ev.id, texte)}
+                          onAnnuler={() => setEdition(null)}
+                          libelleEnvoyer="Enregistrer"
+                          autoFocus
+                        />
+                      </div>
+                    ) : (
+                      <TexteCommentaire contenu={ev.contenu ?? ''} comptes={comptes} moi={moi?.id ?? null} />
                     )}
-                    {mien && aRetirer === ev.id && (
-                      <span className="flex items-center gap-2" role="group" aria-label="Confirmer la suppression">
-                        <span className="text-[12.5px]" style={{ color: 'var(--cs-ink)' }}>Supprimer ce message ?</span>
+                    {deMoi && aRetirer === ev.id && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5" role="group" aria-label="Confirmer la suppression">
+                        <span className="text-[13px]" style={{ color: 'var(--cs-ink)' }}>Supprimer ce message ?</span>
                         <button type="button" onClick={() => void retirer(ev.id)} disabled={retrait} className="cs-btn">{retrait ? 'Suppression…' : 'Supprimer'}</button>
                         <button type="button" onClick={() => setARetirer(null)} disabled={retrait} className="cs-cible cs-hint font-semibold hover:underline">Annuler</button>
-                      </span>
+                      </div>
                     )}
                   </div>
                 </li>
               )
             }
             const { titre, details } = texteEvenement(ev, ctx)
-            const auteur = ev.auteurId ? ctx.nomCompte(ev.auteurId) ?? 'Un ancien compte' : 'Automatique'
+            const Icone = iconeEvenement(ev)
             return (
-              <li key={ev.id} id={`activite-${ev.id}`} className="relative">
-                <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border-2 bg-white" style={{ borderColor: 'var(--cs-navy)' }} aria-hidden="true" />
-                {lienOperation}
-                <p className="text-[13.5px] font-semibold leading-snug [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>{titre}</p>
-                {details.length > 0 && (
-                  <ul className="mt-1 space-y-0.5">
-                    {details.map((d, i) => <li key={i} className="text-[12.5px] [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>{d}</li>)}
-                  </ul>
-                )}
-                <p className="cs-hint mt-0.5">{auteur} · <time dateTime={ev.creeLe}>{horodatage(ev.creeLe)}</time></p>
+              <li key={ev.id} id={`activite-${ev.id}`} className="-mx-2 flex gap-3 rounded-[10px] px-2 py-1 text-[13px] leading-normal" style={{ color: 'var(--cs-mist)' }}>
+                <span className="flex w-8 shrink-0 justify-center pt-[2.5px]"><Icone size={15} strokeWidth={1.9} aria-hidden="true" /></span>
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  <p>
+                    {titre} · {moi && ev.auteurId === moi.id ? 'vous' : nom ?? 'automatique'} · <Quand iso={ev.creeLe} />
+                    {lienOperation && <> · {lienOperation}</>}
+                  </p>
+                  {details.length > 0 && (
+                    // Une interaction reprise de Notion porte un vrai texte (note d'appel) : il se lit comme un message
+                    <ul style={{ color: ev.evenement === 'import_notion' ? 'var(--cs-ink)' : undefined }}>
+                      {details.map((d, i) => <li key={i}>{d}</li>)}
+                    </ul>
+                  )}
+                </div>
               </li>
             )
           })}
@@ -277,7 +308,7 @@ export default function FilActivite({
 /** Texte d'un commentaire : retours à la ligne gardés, mentions au nom actuel, liens cliquables. */
 function TexteCommentaire({ contenu, comptes, moi }: { contenu: string; comptes: CompteMention[]; moi: string | null }) {
   return (
-    <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>
+    <p className="whitespace-pre-wrap text-[14px] leading-relaxed [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>
       {morceauxCommentaire(contenu, comptes).map((m, i) => {
         if (m.type === 'mention') {
           return (

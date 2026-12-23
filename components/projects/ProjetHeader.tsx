@@ -11,6 +11,8 @@ import { euros } from '@/lib/utils/format'
 import { STATUS_ORDER, statusConfig, type StatutProjet } from './status'
 import { libelleTypeProjet } from '@/lib/data/immeuble'
 import { LienRetour } from '@/components/layout/retour'
+import { useMots } from '@/components/layout/mots'
+import { useSuiviActif } from '@/components/layout/suivi'
 
 /** Explication d'une écriture refusée (droits, projet supprimé), sinon un message générique : le détail technique reste en console. */
 function messageEchec(err: unknown, defaut: string): string {
@@ -37,6 +39,9 @@ export default function ProjetHeader({ project, consultation = null, client = nu
   client?: { id: string; nom: string } | null
 }) {
   const router = useRouter()
+  const mots = useMots()
+  // Suivi allumé, avec un client : la ligne d'infos se coupe souvent sur téléphone
+  const pointApres = useSuiviActif() && !!client
   const [status, setStatus]           = useState<string>(project.status ?? 'draft')
   const [statusOpen, setStatusOpen]   = useState(false)
   const [statusSaving, setStatusSaving] = useState(false)
@@ -158,11 +163,11 @@ export default function ProjetHeader({ project, consultation = null, client = nu
 
   return (
     <header>
-      <LienRetour href="/projets" libelle="Projets" />
+      <LienRetour href="/projets" libelle={mots.liste} />
 
       <div className="flex items-start justify-between gap-6 flex-wrap">
         <div className="min-w-0">
-          <p className="cs-eyebrow">Projet</p>
+          <p className="cs-eyebrow">{mots.un}</p>
 
           {consultation ? (
             <h1 className="cs-h1 mt-1.5 mb-2">{nom}</h1>
@@ -177,14 +182,14 @@ export default function ProjetHeader({ project, consultation = null, client = nu
                 if (e.key === 'Escape') { setNomDraft(nom); setRenaming(false) }
               }}
               placeholder={nomProjetAuto(project.adresse, project.ville ?? project.city)}
-              aria-label="Nom du projet"
+              aria-label={mots.nomDe}
               className="cs-h1 mt-1.5 mb-2 rounded-lg px-2 -ml-2 outline-none w-full max-w-xl"
               style={{ border: '1px solid var(--cs-gold)', backgroundColor: '#fff' }}
             />
           ) : (
             <button
               onClick={() => { setNomDraft(nom); setRenaming(true) }}
-              title="Renommer le projet"
+              title={mots.renommer}
               className="group flex items-center gap-2 rounded-lg px-2 -ml-2 mt-1.5 mb-2 text-left transition-colors hover:bg-white"
             >
               <h1 className="cs-h1">{nom}</h1>
@@ -251,8 +256,9 @@ export default function ProjetHeader({ project, consultation = null, client = nu
 
             {meta.map((m, i) => (
               <span key={i} className="flex items-center gap-2.5">
-                {i > 0 && <span className="w-[3px] h-[3px] rounded-full" style={{ backgroundColor: '#B9B4AA' }} />}
+                {i > 0 && !pointApres && <span className="w-[3px] h-[3px] rounded-full" style={{ backgroundColor: '#B9B4AA' }} />}
                 {m}
+                {pointApres && i < meta.length - 1 && <span className="w-[3px] h-[3px] rounded-full" style={{ backgroundColor: '#B9B4AA' }} />}
               </span>
             ))}
           </div>
@@ -263,7 +269,7 @@ export default function ProjetHeader({ project, consultation = null, client = nu
           {!consultation && (
           <button onClick={() => router.push(`/projets/${project.id}/modifier`)} className="cs-btn">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            Modifier le projet
+            {mots.modifier}
           </button>
           )}
           <button onClick={handleDuplicate} disabled={duplicating} className="cs-btn">
@@ -293,14 +299,14 @@ export default function ProjetHeader({ project, consultation = null, client = nu
                     style={{ color: 'var(--cs-neg)' }}
                   >
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/></svg>
-                    Supprimer le projet
+                    {mots.supprimer}
                   </button>
                 ) : (
                   <div className="px-3 py-2.5">
-                    <p className="text-[13px] font-semibold" style={{ color: 'var(--cs-ink)' }}>Supprimer ce projet ?</p>
+                    <p className="text-[13px] font-semibold" style={{ color: 'var(--cs-ink)' }}>{mots.supprimerQuestion}</p>
                     <p className="cs-hint mt-0.5 mb-3">
                       {client ? `Cette fiche est liée au client ${client.nom} : elle disparaîtra de son dossier. ` : ''}
-                      Les photos sont supprimées avec lui. Impossible d’annuler.
+                      {mots.supprimerAide}
                     </p>
                     <div className="flex gap-2">
                       <button onClick={handleDelete} disabled={deleting} className="cs-btn flex-1 h-8" style={{ backgroundColor: 'var(--cs-neg)', borderColor: 'var(--cs-neg)', color: '#fff' }}>

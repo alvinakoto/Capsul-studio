@@ -60,7 +60,7 @@ export function EtatBloc({ statut, aCorriger, lectureSeule, onReessayer }: {
   onReessayer: () => void
 }) {
   if (lectureSeule) return null
-  if (aCorriger) return <span className="text-[12px] font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>À corriger, non enregistré</span>
+  if (aCorriger) return <span className="text-[13px] font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>À corriger, non enregistré</span>
   return <IndicateurEnregistrement statut={statut} onReessayer={onReessayer} />
 }
 

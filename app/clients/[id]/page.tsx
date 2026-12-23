@@ -14,6 +14,7 @@ import { listerPartenaires, type Partenaire } from '@/lib/supabase/partenaires'
 import { intervientSurClient } from '@/lib/supabase/operations'
 import { listerVilles } from '@/lib/supabase/villes'
 import type { Ville } from '@/lib/data/villes'
+import { useTitrePage } from '@/lib/hooks/titrePage'
 
 // Fiche d'un client (spécification v2, section 9, écran 5), derrière le drapeau SUIVI_ACTIF.
 
@@ -33,6 +34,7 @@ export default function ClientPage() {
   const { id } = useParams<{ id: string }>()
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
+  useTitrePage(donnees?.client?.nom)
   // Arrivée depuis « Nouveau client » (?cree=1) : message de confirmation, retenu au premier
   // rendu (useSearchParams voit déjà l'adresse d'arrivée, window.location pas toujours)
   const parametres = useSearchParams()

@@ -43,7 +43,7 @@ export default function PanneauGantt({ ligne, peutModifier, aujourdhui, referenc
     const champ = cle && modifiable && d.nature !== 'reel' && estGlissable(o, cle)
     return (
       <tr key={libelle}>
-        <td className="py-2 pr-2 align-middle text-[12.5px] font-semibold" style={{ color: 'var(--cs-mist)' }}>
+        <td className="py-2 pr-2 align-middle text-[13px] font-semibold" style={{ color: 'var(--cs-mist)' }}>
           {libelle}
           <Nature nature={d.nature} />
         </td>
@@ -58,7 +58,7 @@ export default function PanneauGantt({ ligne, peutModifier, aujourdhui, referenc
               onValider={(iso) => onChanger(cle, iso)}
             />
           ) : (
-            <span className="text-[12.5px] font-semibold" style={{ color: 'var(--cs-ink)' }}>{jourLong(d.jour)}</span>
+            <span className="text-[13px] font-semibold" style={{ color: 'var(--cs-ink)' }}>{jourLong(d.jour)}</span>
           )}
         </td>
       </tr>
@@ -82,17 +82,17 @@ export default function PanneauGantt({ ligne, peutModifier, aujourdhui, referenc
       </p>
 
       {!peutModifier && (
-        <p className="mt-3 rounded-[10px] px-3 py-2 text-[12.5px]" style={{ backgroundColor: 'var(--cs-stone)' }}>
+        <p className="mt-3 rounded-[10px] px-3 py-2 text-[13px]" style={{ backgroundColor: 'var(--cs-stone)' }}>
           Lecture seule. Rejoignez l’opération pour modifier ses dates.
         </p>
       )}
       {peutModifier && op.statut === 'standby' && (
-        <p className="mt-3 rounded-[10px] px-3 py-2 text-[12.5px]" style={{ backgroundColor: 'var(--cs-stone)' }}>
+        <p className="mt-3 rounded-[10px] px-3 py-2 text-[13px]" style={{ backgroundColor: 'var(--cs-stone)' }}>
           Opération en standby : ses dates restent figées jusqu’à la reprise.
         </p>
       )}
       {conflits.length > 0 && (
-        <p className="mt-3 rounded-[10px] px-3 py-2 text-[12.5px] font-semibold" style={{ backgroundColor: 'var(--cs-neg-wash)', color: 'var(--cs-neg)' }}>
+        <p className="mt-3 rounded-[10px] px-3 py-2 text-[13px] font-semibold" style={{ backgroundColor: 'var(--cs-neg-wash)', color: 'var(--cs-neg)' }}>
           {conflits.map((c) => c.texte).join('. ')}.
         </p>
       )}
@@ -120,7 +120,7 @@ export default function PanneauGantt({ ligne, peutModifier, aujourdhui, referenc
       {derives.length > 0 && (
         <>
           <p className="cs-label mt-5 mb-1">Depuis la première date prévue</p>
-          <ul className="text-[12.5px]">
+          <ul className="text-[13px]">
             {derives.map((c) => {
               const n = jourDe(op.dates[c]!) - jourDe(reference![c]!)
               return (
@@ -157,7 +157,7 @@ function Nature({ nature }: { nature: DateRetenue['nature'] }) {
       ? { backgroundColor: 'var(--cs-gold-wash)', color: 'var(--cs-gold-deep)' }
       : { backgroundColor: '#fff', color: 'var(--cs-mist)', border: '1px dashed var(--cs-mist)' }
   return (
-    <span className="ml-1.5 rounded-full px-1.5 py-px text-[10px] font-bold align-[1px]" style={style}>
+    <span className="ml-1.5 rounded-full px-1.5 py-px text-[12px] font-bold align-[1px]" style={style}>
       {nature === 'reel' ? 'réel' : nature === 'prevu' ? 'prévu' : 'estimé'}
     </span>
   )
@@ -187,7 +187,7 @@ function ChampDate({ id, libelle, valeur, remise, onValider }: { id: string; lib
       onChange={(e) => setSaisie(e.target.value)}
       onBlur={valider}
       onKeyDown={(e) => { if (e.key === 'Enter') valider() }}
-      className="cs-input h-9 w-[150px] text-[12.5px]"
+      className="cs-input h-9 w-[150px] text-[13px]"
     />
   )
 }

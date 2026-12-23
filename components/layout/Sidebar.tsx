@@ -4,15 +4,18 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { DropdownMenu } from 'radix-ui'
 import { BellIcon, ChevronDownIcon, LogOutIcon, PlusIcon } from 'lucide-react'
-import { NOTIFICATIONS, NOUVEAU, NOUVEAU_PROJET, entreesNav, estActif } from './navigation'
+import { NOTIFICATIONS, NOUVEAU, NOUVEAU_PROJET, accueil, entreesNav, estActif } from './navigation'
 import { Pastille, useNotifications } from './notifications'
 import { useUtilisateur } from './utilisateur'
 
 // Barre latérale, à partir de 1 024 px. En dessous : BarreNavigationMobile.
 // Largeur : --cs-sidebar, dans globals.css.
 
-const CTA_NOUVEAU =
-  'w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-[13px] font-semibold text-white transition-colors bg-[var(--cs-gold)] hover:bg-[#B8841F]'
+const CTA =
+  'w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-[13px] transition-colors bg-[var(--cs-gold)] '
+const CTA_PROJET = CTA + 'font-semibold text-white hover:bg-[#B8841F]'
+// Marine sur or (contraste 5,9:1) : le blanc n'y faisait que 2,7:1
+const CTA_NOUVEAU = CTA + 'font-bold text-[var(--cs-navy)] hover:bg-[#D4A24B]'
 
 export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
   const pathname = usePathname()
@@ -27,7 +30,7 @@ export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
     >
       {/* Logo */}
       <div className="px-5 pt-5 pb-4 border-b border-white/10">
-        <Link href="/projets" className="flex items-center gap-3">
+        <Link href={accueil(suiviActif)} className="flex items-center gap-3">
           <img
             src="/logo-capsul.jpg"
             alt="Capsul"
@@ -89,7 +92,7 @@ export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
             <Link
               href={NOUVEAU_PROJET}
               aria-current={estActif(pathname, NOUVEAU_PROJET) ? 'page' : undefined}
-              className={CTA_NOUVEAU}
+              className={CTA_PROJET}
             >
               <PlusIcon size={14} strokeWidth={2.4} aria-hidden="true" />
               Nouveau projet
@@ -102,9 +105,12 @@ export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
       <div className="px-3 pb-4 border-t border-white/10 pt-3">
         {nom && (
           <div className="px-3 py-2 mb-1">
-            <p className="text-white text-[12px] font-medium truncate">{nom}</p>
+            <p className={`text-white font-medium truncate ${suiviActif ? 'text-[13px]' : 'text-[12px]'}`}>{nom}</p>
             {role && (
-              <p className="text-[10px] mt-0.5 capitalize truncate" style={{ color: 'rgba(247,245,241,0.45)' }}>
+              <p
+                className={`mt-0.5 truncate ${suiviActif ? 'text-[13px]' : 'text-[10px] capitalize'}`}
+                style={{ color: suiviActif ? 'rgba(247,245,241,0.7)' : 'rgba(247,245,241,0.45)' }}
+              >
                 {role}
               </p>
             )}
@@ -113,7 +119,9 @@ export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
         <button
           type="button"
           onClick={deconnecter}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[12px] transition-colors text-[rgba(247,245,241,0.4)] hover:bg-white/[0.06] hover:text-[rgba(247,245,241,0.8)]"
+          className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg transition-colors hover:bg-white/[0.06] ${suiviActif
+            ? 'text-[13px] text-[rgba(247,245,241,0.7)] hover:text-white'
+            : 'text-[12px] text-[rgba(247,245,241,0.4)] hover:text-[rgba(247,245,241,0.8)]'}`}
         >
           <LogOutIcon size={13} strokeWidth={1.8} aria-hidden="true" />
           Déconnexion

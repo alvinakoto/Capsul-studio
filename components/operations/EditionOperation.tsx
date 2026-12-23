@@ -1,39 +1,41 @@
 'use client'
 
-import { Fragment, createContext, useCallback, useContext, useId, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useId, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRightIcon, ClockIcon, ListChecksIcon, UserPlusIcon } from 'lucide-react'
+import { ArrowRightIcon, CalendarPlusIcon, ClockIcon, ListChecksIcon, UserPlusIcon } from 'lucide-react'
 import { BoutonsAvancement } from './BoutonsAvancement'
 import { ChoixReferent } from './EquipeOperation'
 import { PastilleEtape, PastilleStatutOperation } from './PastilleEtape'
 import { Puce, Selecteur, decritPar, styleErreur } from '@/components/clients/champs'
 import { ErreurBloc, useBloc } from '@/components/suivi/blocs'
 import {
-  ChampModifiable, EnteteEditeur, PanneauModification, SectionPanneau, TitreModifiable, useEdition, useFermetureApresChoix,
+  COIN_CARTE, ChampModifiable, CrayonOuCadenas, EnteteEditeur, LIEN_CARTE, PanneauModification, SectionPanneau, TitreModifiable, useEdition,
+  useFenetres, useFermetureApresChoix, type PropsActionTitre,
 } from '@/components/suivi/edition'
+import { Initiales } from '@/components/ui/initiales'
 import type { Colonne } from '@/components/ui/tableau'
+import { AJOUTER_DATE, datesACompleter, texteEcheanceCourt } from '@/lib/data/listeOperations'
 import type { Compte } from '@/lib/supabase/charge'
 import {
   LIBELLES_DATE, LIBELLES_ETAPE, LIBELLES_MOTIF_ABANDON, LIBELLES_STATUT_OPERATION, MOTIFS_ABANDON_SAISIS, etapeSuivante, rangEtape,
   type DateOperation, type Etape, type MotifAbandon,
 } from '@/lib/data/suivi'
-import { LIBELLES_TYPE_BIEN, TYPES_BIEN_OPERATION, libelleTypeBien } from '@/lib/data/typesBien'
+import { LIBELLES_TYPE_BIEN, TYPES_BIEN_OPERATION } from '@/lib/data/typesBien'
 import type { Ville } from '@/lib/data/villes'
 import {
-  LIMITES_OPERATION, dateDeLaLigne, erreurAdresseOperation, erreurVilleAutre, initiales, messageErreurOperation, mettreEnStandby,
+  LIMITES_OPERATION, dateDeLaLigne, erreurAdresseOperation, erreurVilleAutre, messageErreurOperation, mettreEnStandby,
   modifierOperation, peutChangerReferent, prochaineEcheance, reprendre, texteDerniereActivite, texteEcheance,
   type ColonnesOperation, type LigneTableau,
 } from '@/lib/supabase/operations'
 import { dateLongue } from '@/lib/utils/dates'
 
 // Modification rapide des opérations (colonnes, cartes et liste ; docs/v2/modification-rapide) :
-// adresse, ville, type de bien, référent, date de la prochaine échéance, « Projet supp. » et motif
+// adresse, ville, type de bien, référent, date de la prochaine échéance, dates à compléter, « Projet supp. » et motif
 // d'abandon se modifient sur place (components/suivi/edition.tsx), avec les écritures et les
 // contrôles de la fiche. L'étape et le statut passent par les mêmes actions que la fiche
 // (BoutonsAvancement) : le changement d'étape garde sa feuille et ses dates (spécification,
-// principe 2). L'adresse ouvre la fiche ; le crayon à côté, le panneau de toutes les infos.
-
-export type ChampOperation = 'adresse' | 'ville' | 'type' | 'projet_supp' | 'avancement' | 'referent' | 'echeance' | 'motif'
+// principe 2). L'adresse ouvre la fiche ; le crayon, le panneau de toutes les infos. Sur téléphone, toute
+// la carte ouvre la fiche.
 
 export const SANS_REFERENT = 'Sans référent'
 
@@ -53,16 +55,12 @@ export interface ListeOperations {
   agir: (o: LigneTableau, action: () => Promise<unknown>, texte: string) => Promise<boolean>
   /** « Rejoindre l'opération pour la modifier ». */
   rejoindre: (o: LigneTableau) => Promise<void>
-  ouvrirPanneau: (o: LigneTableau, champ: ChampOperation | null) => void
+  ouvrirPanneau: (o: LigneTableau) => void
   /** Garde l'opération affichée pendant qu'on la modifie, même si elle ne répond plus aux filtres. */
   epingler: (id: string, oui: boolean) => void
 }
 
 export const ContexteListeOperations = createContext<ListeOperations | null>(null)
-
-export function useListeOperations(): ListeOperations | null {
-  return useContext(ContexteListeOperations)
-}
 
 function useListe(): ListeOperations {
   const l = useContext(ContexteListeOperations)
@@ -100,7 +98,7 @@ function EditeurAdresse({ o }: { o: LigneTableau }) {
         autoComplete="off" className="cs-input"
         aria-invalid={erreurSaisie ? true : undefined} aria-describedby={decritPar(`${id}-adresse`, erreurSaisie)} style={styleErreur(erreurSaisie)}
       />
-      {erreurSaisie && <p id={`${id}-adresse-erreur`} className="mt-1.5 text-[11.5px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
+      {erreurSaisie && <p id={`${id}-adresse-erreur`} className="mt-1.5 text-[13px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
       <ErreurBloc statut={statut} erreur={erreur} />
     </>
   )
@@ -140,7 +138,7 @@ function EditeurVille({ o }: { o: LigneTableau }) {
             autoComplete="off" className="cs-input"
             aria-invalid={erreurSaisie ? true : undefined} aria-describedby={decritPar(`${id}-autre`, erreurSaisie)} style={styleErreur(erreurSaisie)}
           />
-          {erreurSaisie && <p id={`${id}-autre-erreur`} className="text-[11.5px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
+          {erreurSaisie && <p id={`${id}-autre-erreur`} className="text-[13px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
         </div>
       )}
       <ErreurBloc statut={statut} erreur={erreur} />
@@ -193,17 +191,21 @@ function EditeurEcheance({ o }: { o: LigneTableau }) {
   return <EditeurDate o={o} cle={cle} />
 }
 
+/** Une date de l'opération : celle de la prochaine échéance, ou une date à compléter (« + Fin des travaux »). */
 function EditeurDate({ o, cle }: { o: LigneTableau; cle: DateOperation }) {
   const id = useId()
   const { inscrire } = useEdition()
   const [date, setDate] = useState(dateDeLaLigne(o, cle) ?? '')
+  const [renseignee] = useState(!!date)
   const payload = useMemo(() => ({ [cle]: date || null }) as ColonnesOperation, [cle, date])
   const { statut, enregistrerMaintenant, erreur } = useBloc(payload, useEnregistrer(o), inscrire, messageErreurOperation)
   return (
     <>
       <EnteteEditeur
         titre={LIBELLES_DATE[cle]} statut={statut} onReessayer={enregistrerMaintenant}
-        aide={cle === 'date_limite_pret' ? 'C’est une date du compromis : la changer suppose un avenant signé par les parties.' : 'Prochaine échéance du dossier.'}
+        aide={cle !== 'date_limite_pret' ? undefined : renseignee
+          ? 'C’est une date du compromis : la changer suppose un avenant signé par les parties.'
+          : 'La date fixée par le compromis pour obtenir le prêt.'}
       />
       <label htmlFor={`${id}-date`} className="sr-only">{LIBELLES_DATE[cle]}</label>
       <input id={`${id}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} className="cs-input text-left [&::-webkit-date-and-time-value]:text-left" />
@@ -286,28 +288,31 @@ function EditeurReferent({ o, affiche }: { o: LigneTableau; affiche?: string }) 
   )
 }
 
-// ─── Panneau de toutes les infos (petit écran, crayon) ───────────────────────
+// ─── Panneau de toutes les infos (crayon) ─────────────────────────────────────
 
-export function PanneauOperation({ o, champ, onFermer }: { o: LigneTableau; champ: ChampOperation | null; onFermer: () => void }) {
+export function PanneauOperation({ o, onFermer }: { o: LigneTableau; onFermer: () => void }) {
   const liste = useListe()
+  // Figées à l'ouverture : une date saisie dans le panneau y reste, même si elle change la prochaine échéance
   const [aEcheance] = useState(() => !!prochaineEcheance(o)?.cle)
+  const [manquantes] = useState(() => datesACompleter(o))
   return (
     <PanneauModification
       ouvert onOuvert={(ouvert) => { if (!ouvert) onFermer() }}
-      titre={o.adresse} description={`Client : ${o.clientNom} · chaque info s’enregistre seule`} lienFiche={`/operations/${o.id}`} champ={champ}
+      titre={o.adresse} description={`Client : ${o.clientNom} · chaque info s’enregistre seule`} lienFiche={`/operations/${o.id}`}
     >
       {!liste.peutModifier(o) ? (
         <p className="cs-sub pb-2">{raisonLecture(liste)}</p>
       ) : (
         <>
-          <SectionPanneau champ="avancement"><EditeurAvancement o={o} /></SectionPanneau>
-          <SectionPanneau champ="adresse"><EditeurAdresse o={o} /></SectionPanneau>
-          <SectionPanneau champ="ville"><EditeurVille o={o} /></SectionPanneau>
-          <SectionPanneau champ="type"><EditeurTypeBien o={o} /></SectionPanneau>
-          <SectionPanneau champ="referent"><EditeurReferent o={o} /></SectionPanneau>
-          {aEcheance && <SectionPanneau champ="echeance"><EditeurEcheance o={o} /></SectionPanneau>}
-          <SectionPanneau champ="projet_supp"><EditeurProjetSupp o={o} /></SectionPanneau>
-          {o.statut === 'abandonnee' && <SectionPanneau champ="motif"><EditeurMotif o={o} /></SectionPanneau>}
+          <SectionPanneau><EditeurAvancement o={o} /></SectionPanneau>
+          {aEcheance && <SectionPanneau><EditeurEcheance o={o} /></SectionPanneau>}
+          {manquantes.map((cle) => <SectionPanneau key={cle}><EditeurDate o={o} cle={cle} /></SectionPanneau>)}
+          <SectionPanneau><EditeurReferent o={o} /></SectionPanneau>
+          <SectionPanneau><EditeurAdresse o={o} /></SectionPanneau>
+          <SectionPanneau><EditeurVille o={o} /></SectionPanneau>
+          <SectionPanneau><EditeurTypeBien o={o} /></SectionPanneau>
+          <SectionPanneau><EditeurProjetSupp o={o} /></SectionPanneau>
+          {o.statut === 'abandonnee' && <SectionPanneau><EditeurMotif o={o} /></SectionPanneau>}
         </>
       )}
     </PanneauModification>
@@ -316,160 +321,207 @@ export function PanneauOperation({ o, champ, onFermer }: { o: LigneTableau; cham
 
 // ─── Carte ────────────────────────────────────────────────────────────────────
 
-/** Adresse (lien vers la fiche) et, à côté, le crayon du panneau ou le cadenas de la lecture seule. */
-function TitreOperation({ o, as = 'h3' }: { o: LigneTableau; as?: 'h3' | 'span' }) {
+/** Ce que le crayon (ou le cadenas) d'une opération sait faire, le même sur une carte et sur une ligne. */
+function useActionTitre(o: LigneTableau): Omit<PropsActionTitre, 'className'> {
   const liste = useListe()
+  return {
+    modifiable: liste.peutModifier(o),
+    libellePanneau: `Modifier les infos de ${o.adresse}`,
+    onPanneau: () => liste.ouvrirPanneau(o),
+    raisonLecture: raisonLecture(liste),
+    actionLecture: liste.moi?.actif && (
+      <button type="button" className="cs-btn" onClick={() => void liste.rejoindre(o)}>
+        <UserPlusIcon size={15} strokeWidth={2} aria-hidden="true" />
+        Rejoindre l’opération pour la modifier
+      </button>
+    ),
+  }
+}
+
+/** Référent en deux lettres ; « ? » en or quand personne ne l'est. */
+function InitialesReferent({ nom }: { nom: string | null }) {
   return (
-    <TitreModifiable
-      href={`/operations/${o.id}`} titre={o.adresse} balise={as} modifiable={liste.peutModifier(o)}
-      libellePanneau={`Modifier les infos de ${o.adresse}`} onPanneau={() => liste.ouvrirPanneau(o, null)}
-      raisonLecture={raisonLecture(liste)}
-      actionLecture={liste.moi?.actif && (
-        <button type="button" className="cs-btn" onClick={() => void liste.rejoindre(o)}>
-          <UserPlusIcon size={15} strokeWidth={2} aria-hidden="true" />
-          Rejoindre l’opération pour la modifier
-        </button>
+    <>
+      <Initiales nom={nom} titre={nom ? `Référent : ${nom}` : SANS_REFERENT} />
+      <span className="sr-only">{nom ?? 'aucun'}</span>
+    </>
+  )
+}
+
+/** « + Fin des travaux » : une date que l'étape demande, à saisir sur place ; en lecture et sur téléphone, un simple rappel. */
+function DateACompleter({ o, cle, modifiable, onOuvert }: { o: LigneTableau; cle: DateOperation; modifiable: boolean; onOuvert: (ouvert: boolean) => void }) {
+  const nom = AJOUTER_DATE[cle] ?? LIBELLES_DATE[cle]
+  if (!modifiable) return <span style={{ color: 'var(--cs-gold-ink)' }}>{nom} à compléter</span>
+  return (
+    <ChampModifiable
+      libelle={nom} largeur={300} onOuvert={onOuvert} contenu={() => <EditeurDate o={o} cle={cle} />}
+      valeur={(
+        <span className="inline-flex items-start gap-1 align-top" style={{ color: 'var(--cs-gold-ink)' }}>
+          <CalendarPlusIcon size={14} strokeWidth={2.1} className="mt-[2.5px] shrink-0" aria-hidden="true" />
+          {nom}
+        </span>
       )}
     />
   )
 }
 
-function Initiales({ nom }: { nom: string }) {
+/** Ce qui presse sur une opération : prochaine échéance, dates à compléter, tâches, à la suite dans la ligne qui les tient. */
+function Echeances({ o, lectureSeule, epingler, carte = false, sansIcone = false }: {
+  o: LigneTableau
+  lectureSeule: boolean
+  epingler: (ouvert: boolean) => void
+  /** Dans une carte : texte court (« Fin, retard de 24 j »), l'étape est à côté. */
+  carte?: boolean
+  sansIcone?: boolean
+}) {
+  const fenetres = useFenetres()
+  const echeance = prochaineEcheance(o)
+  // Une date en cours de saisie garde sa fenêtre, même enregistrée (elle n'est alors plus « à compléter »)
+  const [saisie, setSaisie] = useState<DateOperation | null>(null)
+  const manquantes = datesACompleter(o)
+  const dates = saisie && !manquantes.includes(saisie) ? [...manquantes, saisie] : manquantes
   return (
-    <span
-      className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold"
-      style={{ backgroundColor: 'var(--cs-stone)', color: 'var(--cs-navy)' }}
-      title={`Référent : ${nom}`}
-    >
-      {initiales(nom)}
-    </span>
+    <>
+      {echeance && (
+        <ChampModifiable
+          carte={carte} libelle="Prochaine échéance" lectureSeule={lectureSeule || !echeance.cle} largeur={300} onOuvert={epingler}
+          valeur={(
+            <span className={`inline-flex items-start gap-1 align-top ${carte ? '' : 'whitespace-nowrap'}`} style={{ color: echeance.alerte ? 'var(--cs-neg)' : 'var(--cs-ink)' }}>
+              {!sansIcone && <ClockIcon size={14} strokeWidth={2.2} className="mt-[2.5px] shrink-0" aria-hidden="true" />}
+              {carte ? texteEcheanceCourt(echeance) : texteEcheance(echeance)}
+            </span>
+          )}
+          contenu={() => <EditeurEcheance o={o} />}
+        />
+      )}
+      {dates.map((cle) => (
+        <DateACompleter
+          key={cle} o={o} cle={cle} modifiable={!lectureSeule && (!carte || fenetres)}
+          onOuvert={(ouvert) => { setSaisie(ouvert ? cle : null); epingler(ouvert) }}
+        />
+      ))}
+      {o.tachesOuvertes > 0 && (
+        <span className="inline-flex items-center gap-1" style={{ color: o.tachesEnRetard > 0 ? 'var(--cs-neg)' : 'var(--cs-ink)' }}>
+          <ListChecksIcon size={14} strokeWidth={2.2} aria-hidden="true" />
+          {o.tachesOuvertes} tâche{o.tachesOuvertes > 1 ? 's' : ''}
+          {o.tachesEnRetard > 0 && `, ${o.tachesEnRetard} en retard`}
+        </span>
+      )}
+    </>
   )
 }
 
-/** Carte d'une opération dans la page des opérations : les mêmes infos que CarteOperation, modifiables sur place. */
-export function CarteOperationModifiable({ o, avecEtape, avecClient }: { o: LigneTableau; avecEtape: boolean; avecClient: boolean }) {
+const LIGNE_ECHEANCES = 'flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[13px] font-semibold leading-snug '
+
+/**
+ * Crayon et passage à l'étape suivante. À la souris : une petite barre à cheval sur le bord haut de la carte, au survol et
+ * au clavier ; elle ne couvre jamais une info de la carte, qui se modifie elle-même d'un clic. Au doigt (qui n'a pas de
+ * survol) : toujours visible, en bas à droite, dans une place réservée. Sur téléphone, le crayon seul, dans le coin.
+ */
+const BARRE_CARTE =
+  'flex items-center gap-0.5 sm:absolute sm:right-2 sm:-top-5 sm:z-10 sm:h-[30px] sm:rounded-lg sm:border sm:border-[var(--cs-line)] sm:bg-white sm:px-0.5 ' +
+  'sm:shadow-[0_4px_12px_-4px_rgba(14,34,64,.25)] sm:opacity-0 sm:group-hover/carte:opacity-100 sm:group-focus-within/carte:opacity-100 ' +
+  'sm:pointer-coarse:bottom-1.5 sm:pointer-coarse:top-auto sm:pointer-coarse:border-0 sm:pointer-coarse:opacity-100 sm:pointer-coarse:shadow-none '
+
+/**
+ * Carte d'une opération dans la page des opérations : où, pour qui, et ce qui presse. Ses infos se modifient sur
+ * place à partir de 640 px ; sur téléphone, toute la carte ouvre la fiche. `compacte` : colonne étroite (étapes).
+ */
+export function CarteOperationModifiable({ o, avecEtape, avecClient, compacte = false, titre: Titre = 'h3' }: {
+  o: LigneTableau
+  avecEtape: boolean
+  avecClient: boolean
+  compacte?: boolean
+  titre?: 'h2' | 'h3'
+}) {
   const liste = useListe()
-  const lectureSeule = !liste.peutModifier(o)
-  const panneau = (champ: ChampOperation) => () => liste.ouvrirPanneau(o, champ)
+  const fenetres = useFenetres()
+  const action = useActionTitre(o)
+  const lectureSeule = !action.modifiable
   const epingler = (ouvert: boolean) => liste.epingler(o.id, ouvert)
   const referent = liste.comptes.find((c) => c.id === o.chargeId) ?? null
-  const echeance = prochaineEcheance(o)
-  const activite = texteDerniereActivite(o.derniereActivite)
   const ouverte = o.statut === 'en_cours' || o.statut === 'standby'
   const suivante = etapeSuivante(o.etape)
-  const type = libelleTypeBien(o.typeBien)
-  const avancement = () => <EditeurAvancement o={o} />
-
-  const morceaux = [
-    o.villeNom && (
-      <ChampModifiable
-        key="ville" libelle="Ville" lectureSeule={lectureSeule} largeur={320} onOuvert={epingler} surPetitEcran={panneau('ville')}
-        valeur={o.villeNom} contenu={() => <EditeurVille o={o} />}
-      />
-    ),
-    avecClient && (
-      <Link key="client" href={`/clients/${o.clientId}`} className="hover:underline underline-offset-2">{o.clientNom}</Link>
-    ),
-    type && (
-      <ChampModifiable
-        key="type" libelle="Type de bien" lectureSeule={lectureSeule} largeur={300} onOuvert={epingler} surPetitEcran={panneau('type')}
-        valeur={type} contenu={() => <EditeurTypeBien o={o} />}
-      />
-    ),
-  ].filter(Boolean)
 
   return (
-    <article className="cs-card flex h-full flex-col gap-2 p-4" aria-label={o.adresse}>
-      <div className="flex items-start justify-between gap-3">
-        <TitreOperation o={o} />
+    <article
+      className={`cs-card group/carte relative flex h-full flex-col gap-1 transition-colors max-sm:has-[a:active]:bg-[var(--cs-ivory)] sm:pointer-coarse:pb-10 ${compacte ? 'p-2.5' : 'p-3.5'}`}
+      aria-label={o.adresse}
+    >
+      <div className="flex items-start gap-2">
+        <Titre className="cs-h3 min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]">
+          <Link href={`/operations/${o.id}`} className={LIEN_CARTE} style={{ color: 'var(--cs-navy)' }}>{o.adresse}</Link>
+        </Titre>
         <ChampModifiable
-          libelle="Référent" lectureSeule={lectureSeule} largeur={360} onOuvert={epingler} surPetitEcran={panneau('referent')}
-          className="shrink-0"
-          valeur={referent
-            ? <><Initiales nom={referent.nom} /><span className="sr-only">{referent.nom}</span></>
-            : <span className="cs-hint" style={{ color: 'var(--cs-gold-ink)' }}>Sans référent</span>}
+          carte libelle="Référent" lectureSeule={lectureSeule} largeur={360} onOuvert={epingler} className="shrink-0 -mb-1.5"
+          valeur={<InitialesReferent nom={referent?.nom ?? null} />}
           contenu={() => <EditeurReferent o={o} />}
         />
       </div>
 
-      {morceaux.length > 0 && (
-        <p className="cs-sub [overflow-wrap:anywhere]">
-          {morceaux.map((m, i) => <Fragment key={i}>{i > 0 && ' · '}{m}</Fragment>)}
-        </p>
-      )}
+      <p className="cs-sub leading-snug [overflow-wrap:anywhere]">
+        {avecClient && (fenetres
+          ? <Link href={`/clients/${o.clientId}`} className="hover:underline underline-offset-2">{o.clientNom}</Link>
+          : o.clientNom)}
+        {avecClient && o.villeNom && ' · '}
+        {o.villeNom && (
+          <ChampModifiable
+            carte libelle="Ville" lectureSeule={lectureSeule} largeur={320} onOuvert={epingler}
+            valeur={o.villeNom} contenu={() => <EditeurVille o={o} />}
+          />
+        )}
+      </p>
 
-      {(avecEtape || o.statut !== 'en_cours' || o.projetSupp) && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(avecEtape || o.statut !== 'en_cours') && (
-            <ChampModifiable
-              libelle="Étape et statut" lectureSeule={lectureSeule} largeur={380} onOuvert={epingler} surPetitEcran={panneau('avancement')}
-              valeur={(
-                <span className="inline-flex flex-wrap gap-1.5">
-                  {avecEtape && <PastilleEtape etape={o.etape} />}
-                  <PastilleStatutOperation statut={o.statut} etape={avecEtape ? o.etape : undefined} />
-                </span>
-              )}
-              contenu={avancement}
-            />
-          )}
-          {o.projetSupp && (
-            <ChampModifiable
-              libelle="Projet supp." lectureSeule={lectureSeule} largeur={300} onOuvert={epingler} surPetitEcran={panneau('projet_supp')}
-              valeur={<span className="cs-pill" style={{ backgroundColor: 'var(--cs-ivory)', color: 'var(--cs-ink)', border: '1px solid var(--cs-line)' }}>Projet supp.</span>}
-              contenu={() => <EditeurProjetSupp o={o} />}
-            />
-          )}
-        </div>
-      )}
+      {/* Étape, statut et ce qui presse, sur une même ligne quand la place suffit ; le coin est au crayon */}
+      <div className={`${LIGNE_ECHEANCES} mt-auto pt-0.5 empty:hidden max-sm:pr-9`}>
+        {(avecEtape || o.statut !== 'en_cours') && (
+          <ChampModifiable
+            carte libelle="Étape et statut" lectureSeule={lectureSeule} largeur={380} onOuvert={epingler}
+            valeur={(
+              // Onglet Terminées : la date dit plus que la pastille, la même sur toutes les cartes
+              !avecEtape && o.statut === 'terminee' && o.dateCloture
+                ? <span style={{ color: 'var(--cs-pos)' }}>Terminée le {dateLongue(o.dateCloture)}</span>
+                : (
+                  <span className="inline-flex flex-wrap gap-1.5 align-top">
+                    {avecEtape && <PastilleEtape etape={o.etape} />}
+                    <PastilleStatutOperation statut={o.statut} etape={avecEtape ? o.etape : undefined} />
+                  </span>
+                )
+            )}
+            contenu={() => <EditeurAvancement o={o} />}
+          />
+        )}
+        {o.projetSupp && (
+          <ChampModifiable
+            carte libelle="Projet supp." lectureSeule={lectureSeule} largeur={300} onOuvert={epingler}
+            valeur={<span className="cs-pill" style={{ backgroundColor: 'var(--cs-ivory)', color: 'var(--cs-ink)', border: '1px solid var(--cs-line)' }}>Projet supp.</span>}
+            contenu={() => <EditeurProjetSupp o={o} />}
+          />
+        )}
+        {o.statut === 'abandonnee' && o.motifAbandon && (
+          <ChampModifiable
+            carte libelle="Motif d’abandon" lectureSeule={lectureSeule} largeur={380} onOuvert={epingler}
+            valeur={<span className="cs-sub font-medium">{LIBELLES_MOTIF_ABANDON[o.motifAbandon]}</span>}
+            contenu={() => <EditeurMotif o={o} />}
+          />
+        )}
+        <Echeances o={o} lectureSeule={lectureSeule} carte sansIcone={compacte} epingler={epingler} />
+      </div>
 
-      {o.statut === 'abandonnee' && o.motifAbandon && (
-        <ChampModifiable
-          libelle="Motif d’abandon" lectureSeule={lectureSeule} largeur={380} onOuvert={epingler} surPetitEcran={panneau('motif')}
-          className="w-fit" valeur={<span className="cs-sub">Motif : {LIBELLES_MOTIF_ABANDON[o.motifAbandon]}</span>}
-          contenu={() => <EditeurMotif o={o} />}
-        />
-      )}
-
-      {(echeance || o.tachesOuvertes > 0) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-semibold">
-          {echeance && (
-            <ChampModifiable
-              libelle="Prochaine échéance" lectureSeule={lectureSeule || !echeance.cle} largeur={300} onOuvert={epingler} surPetitEcran={panneau('echeance')}
-              valeur={(
-                <span className="inline-flex items-center gap-1" style={{ color: echeance.alerte ? 'var(--cs-neg)' : 'var(--cs-ink)' }}>
-                  <ClockIcon size={13} strokeWidth={2.2} aria-hidden="true" />
-                  {texteEcheance(echeance)}
-                </span>
-              )}
-              contenu={() => <EditeurEcheance o={o} />}
-            />
-          )}
-          {o.tachesOuvertes > 0 && (
-            <span className="inline-flex items-center gap-1" style={{ color: o.tachesEnRetard > 0 ? 'var(--cs-neg)' : 'var(--cs-ink)' }}>
-              <ListChecksIcon size={13} strokeWidth={2.2} aria-hidden="true" />
-              {o.tachesOuvertes} tâche{o.tachesOuvertes > 1 ? 's' : ''}
-              {o.tachesEnRetard > 0 && `, ${o.tachesEnRetard} en retard`}
-            </span>
-          )}
-        </div>
-      )}
-
-      {(activite || (!lectureSeule && ouverte && suivante)) && (
-        <div className="mt-auto grid gap-2 pt-1">
-          {activite && <p className="cs-hint">{activite}</p>}
-          {!lectureSeule && ouverte && suivante && (
-            <button
-              type="button"
-              onClick={() => liste.ouvrirEtape(o, suivante)}
-              className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--cs-line-soft)] px-2.5 py-1.5 text-left text-[12px] font-semibold transition-colors hover:border-[var(--cs-line)] hover:bg-[var(--cs-ivory)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--cs-navy)]"
-              style={{ color: 'var(--cs-navy)' }}
-            >
-              <span>Passer à : {LIBELLES_ETAPE[suivante]}</span>
-              <ArrowRightIcon size={13} strokeWidth={2.2} className="shrink-0" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      )}
+      <div className={BARRE_CARTE}>
+        <CrayonOuCadenas {...action} className={COIN_CARTE} />
+        {!lectureSeule && ouverte && suivante && (
+          <button
+            type="button"
+            onClick={() => liste.ouvrirEtape(o, suivante)}
+            aria-label={`Passer à : ${LIBELLES_ETAPE[suivante]}`}
+            title={`Passer à : ${LIBELLES_ETAPE[suivante]}`}
+            className="cs-cible hidden h-7 w-7 items-center justify-center rounded-md text-[var(--cs-navy)] transition-colors hover:bg-[var(--cs-ivory)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--cs-navy)] sm:inline-flex"
+          >
+            <ArrowRightIcon size={15} strokeWidth={2.2} aria-hidden="true" />
+          </button>
+        )}
+      </div>
     </article>
   )
 }
@@ -477,6 +529,17 @@ export function CarteOperationModifiable({ o, avecEtape, avecClient }: { o: Lign
 // ─── Liste (tableau) ──────────────────────────────────────────────────────────
 
 type Onglet = 'en_cours' | 'terminees' | 'abandonnees'
+
+/** Première cellule d'une ligne : l'adresse (lien vers la fiche), le crayon, et la ville. */
+function CelluleOperation({ o, ville }: { o: LigneTableau; ville: React.ReactNode }) {
+  const action = useActionTitre(o)
+  return (
+    <div className="min-w-0">
+      <TitreModifiable href={`/operations/${o.id}`} titre={o.adresse} balise="span" {...action} />
+      {(o.villeNom || action.modifiable) && <div className="text-[13px]" style={{ color: 'var(--cs-mist)' }}>{ville}</div>}
+    </div>
+  )
+}
 
 /** Colonnes du tableau des opérations : les cellules se modifient sur place, l'adresse ouvre la fiche. */
 export function colonnesOperations(liste: ListeOperations, onglet: Onglet, chargeCompte: (o: LigneTableau) => string): Colonne<LigneTableau>[] {
@@ -487,14 +550,10 @@ export function colonnesOperations(liste: ListeOperations, onglet: Onglet, charg
     {
       cle: 'adresse', libelle: 'Opération', tri: (o) => o.adresse,
       rendu: (o) => (
-        <div className="min-w-0">
-          <TitreOperation o={o} as="span" />
-          {(o.villeNom || liste.peutModifier(o)) && (
-            <div className="mt-0.5 text-[12px]" style={{ color: 'var(--cs-mist)' }}>
-              {cellule(o, { libelle: 'Ville', largeur: 320, valeur: o.villeNom ?? 'Ville à renseigner', contenu: () => <EditeurVille o={o} /> })}
-            </div>
-          )}
-        </div>
+        <CelluleOperation
+          o={o}
+          ville={cellule(o, { libelle: 'Ville', largeur: 320, valeur: o.villeNom ?? 'Ville à renseigner', contenu: () => <EditeurVille o={o} /> })}
+        />
       ),
     },
     {
@@ -511,28 +570,18 @@ export function colonnesOperations(liste: ListeOperations, onglet: Onglet, charg
     },
     {
       cle: 'referent', libelle: 'Référent', tri: (o) => (chargeCompte(o) === SANS_REFERENT ? null : chargeCompte(o)),
-      rendu: (o) => cellule(o, { libelle: 'Référent', largeur: 360, valeur: chargeCompte(o), contenu: () => <EditeurReferent o={o} affiche={chargeCompte(o)} /> }),
+      rendu: (o) => cellule(o, { libelle: 'Référent', largeur: 360, className: 'whitespace-nowrap', valeur: chargeCompte(o), contenu: () => <EditeurReferent o={o} affiche={chargeCompte(o)} /> }),
     },
   ]
   if (onglet === 'en_cours') {
-    colonnes.push(
-      {
-        cle: 'echeance', libelle: 'Échéance', tri: (o) => prochaineEcheance(o)?.jours ?? null,
-        rendu: (o) => {
-          const e = prochaineEcheance(o)
-          if (!e) return <span style={{ color: 'var(--cs-mist)' }}>—</span>
-          return cellule(o, {
-            libelle: 'Prochaine échéance', largeur: 300,
-            valeur: <span className="whitespace-nowrap font-semibold" style={{ color: e.alerte ? 'var(--cs-neg)' : 'var(--cs-ink)' }}>{texteEcheance(e)}</span>,
-            contenu: () => <EditeurEcheance o={o} />,
-          }, !e.cle)
-        },
-      },
-      {
-        cle: 'taches', libelle: 'Tâches', tri: (o) => o.tachesEnRetard * 1000 + o.tachesOuvertes, droite: true,
-        rendu: (o) => (o.tachesOuvertes ? <span>{o.tachesOuvertes}{o.tachesEnRetard > 0 && <span className="font-semibold" style={{ color: 'var(--cs-neg)' }}> · {o.tachesEnRetard} en retard</span>}</span> : '—'),
-      },
-    )
+    colonnes.push({
+      cle: 'echeance', libelle: 'Échéance', tri: (o) => prochaineEcheance(o)?.jours ?? null,
+      rendu: (o) => (
+        <div className={LIGNE_ECHEANCES}>
+          <Echeances o={o} lectureSeule={!liste.peutModifier(o)} epingler={(ouvert) => liste.epingler(o.id, ouvert)} />
+        </div>
+      ),
+    })
   }
   if (onglet === 'terminees') colonnes.push({ cle: 'cloture', libelle: 'Terminée le', tri: (o) => o.dateCloture ?? o.dateActe, rendu: (o) => (o.dateCloture ? dateLongue(o.dateCloture) : '—'), droite: true })
   if (onglet === 'abandonnees') {

@@ -61,7 +61,7 @@ export default function InscriptionPage() {
         return
       }
 
-      router.push('/projets')
+      router.push('/')
       router.refresh()
     } catch (err: any) {
       setError(translateAuthError(err?.message))

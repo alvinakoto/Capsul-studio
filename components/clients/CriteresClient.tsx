@@ -8,12 +8,12 @@ import {
 } from '@/lib/data/suivi'
 import { slugVille, type Ville } from '@/lib/data/villes'
 import { LIMITES_CLIENT, erreurBudget, type SaisieCriteres } from '@/lib/supabase/clients'
-import { euros } from '@/lib/utils/format'
 
 // Critères de recherche d'un client : budget (enveloppe totale), exploitations,
 // villes du catalogue, « Peu importe » et villes hors catalogue (Niort…).
 // Partagé par la création d'un client et sa fiche.
 
+const AIDE_BUDGET = 'Enveloppe totale du projet.'
 const AIDE_EXPLOITATIONS = EXPLOITATIONS_RECHERCHEES
   .map((e) => `${LIBELLES_EXPLOITATION[e]} : ${DESCRIPTIONS_EXPLOITATION[e]}`)
   .join(' ; ') + '.'
@@ -45,9 +45,6 @@ export default function CriteresClient({ id, valeur, onChange, villes, forcerErr
     return () => clearTimeout(minuterie)
   }, [valeur.budget, budgetModifie])
   const erreur = forcerErreurs || budgetSaisi ? erreurBudget(valeur.budget) : null
-  const aideBudget = valeur.budget !== '' && !erreurBudget(valeur.budget)
-    ? `Enveloppe totale : ${euros(valeur.budget)}.`
-    : 'Enveloppe totale du projet.'
 
   const ajouterHorsCatalogue = () => {
     const nom = horsCatalogue.trim().replace(/\s+/g, ' ')
@@ -75,11 +72,11 @@ export default function CriteresClient({ id, valeur, onChange, villes, forcerErr
   return (
     <div className="grid gap-5">
       {parties.includes('budget') && <Champ
-        id={`${id}-budget`} label="Budget" aide={aideBudget} erreur={erreur}
+        id={`${id}-budget`} label="Budget" aide={AIDE_BUDGET} erreur={erreur}
         className="sm:max-w-[280px]"
       >
         <SaisieMontant
-          id={`${id}-budget`} valeur={valeur.budget} placeholder="180 000" erreur={erreur} aide={aideBudget}
+          id={`${id}-budget`} valeur={valeur.budget} placeholder="180 000" erreur={erreur} aide={AIDE_BUDGET}
           onChange={(budget) => {
             onChange({ ...valeur, budget })
             setBudgetModifie(true)

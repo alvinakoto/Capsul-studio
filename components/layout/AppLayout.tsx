@@ -43,12 +43,15 @@ function Application({ children, suiviActif }: { children: React.ReactNode; suiv
   return (
     <NotificationsProvider>
     <div className="flex min-h-screen">
+      <a href="#contenu" className="cs-evitement">Aller au contenu</a>
       <Sidebar suiviActif={suiviActif} />
       {/* Décalé de la barre latérale en grand écran, de la barre du bas sinon
           (--cs-sidebar / --cs-nav-bas, globals.css). Les marges latérales
           évitent l'encoche de l'iPhone à l'horizontale. */}
       <main
-        className="flex-1 min-w-0 min-h-screen overflow-y-auto"
+        id="contenu"
+        tabIndex={-1}
+        className="flex-1 min-w-0 min-h-screen overflow-y-auto outline-none"
         style={{
           marginLeft: 'var(--cs-sidebar)',
           paddingBottom: 'var(--cs-nav-bas)',

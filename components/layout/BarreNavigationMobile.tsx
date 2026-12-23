@@ -14,7 +14,7 @@ import { useUtilisateur } from './utilisateur'
 
 const ONGLET =
   'relative flex min-h-[var(--cs-nav-bas-h)] flex-1 flex-col items-center justify-center gap-1 ' +
-  'text-[11px] font-semibold tracking-[0.01em] transition-colors duration-150 ' +
+  'text-[length:var(--cs-t-onglet)] font-semibold tracking-[0.01em] transition-colors duration-150 ' +
   'focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-[var(--cs-gold)] ' +
   'active:bg-white/[0.06]'
 
@@ -182,7 +182,7 @@ export default function BarreNavigationMobile({ suiviActif }: { suiviActif: bool
                 <div className="mt-4 rounded-xl border border-[var(--cs-line)] bg-[var(--cs-ivory)] px-4 py-3">
                   <p className="cs-label">Connecté en tant que</p>
                   <p className="mt-1 truncate text-[15px] font-semibold text-[var(--cs-navy)]">{nom}</p>
-                  {role && <p className="cs-hint mt-0.5 capitalize">{role}</p>}
+                  {role && <p className={`cs-hint mt-0.5 ${suiviActif ? '' : 'capitalize'}`}>{role}</p>}
                 </div>
               )}
 

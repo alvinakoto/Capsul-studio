@@ -34,7 +34,7 @@ interface Props {
 
 /** Boutons d'aide à la saisie, à gauche de la barre. */
 const OUTIL =
-  'inline-flex h-[38px] min-w-[38px] items-center justify-center gap-1.5 rounded-[9px] px-2 text-[12.5px] font-semibold text-[var(--cs-mist)] ' +
+  'inline-flex h-[38px] min-w-[38px] items-center justify-center gap-1.5 rounded-[9px] px-2 text-[13px] font-semibold text-[var(--cs-mist)] ' +
   'transition-colors hover:bg-[var(--cs-ivory)] hover:text-[var(--cs-navy)] focus-visible:outline-2 focus-visible:outline-[var(--cs-navy)] ' +
   'pointer-coarse:h-11 pointer-coarse:min-w-11'
 
@@ -236,11 +236,10 @@ function Saisie({
           autoFocus={autoFocus}
           placeholder={placeholder}
           aria-label="Commentaire"
-          role="combobox"
-          aria-expanded={ouverte}
+          aria-autocomplete="list"
+          aria-haspopup="listbox"
           aria-controls={ouverte ? idListe : undefined}
           aria-activedescendant={ouverte ? `${idListe}-${Math.min(choix, propositions.length - 1)}` : undefined}
-          aria-autocomplete="list"
           onChange={(e) => { setTexte(e.target.value); lireCurseur(e.target); setChoix(0); setFrappe(true) }}
           onSelect={(e) => lireCurseur(e.currentTarget)}
           onBlur={() => setFrappe(false)}
@@ -248,6 +247,9 @@ function Saisie({
           className="min-h-0 border-0 px-1.5 py-1.5 hover:border-0 focus-visible:shadow-none"
         />
       </div>
+      <p className="sr-only" role="status">
+        {ouverte && `${propositions.length} personne${propositions.length > 1 ? 's' : ''} : flèches pour choisir, Entrée pour mentionner.`}
+      </p>
       <div className="flex flex-wrap items-center gap-1 px-2 pb-2 pt-1">
         <button type="button" onClick={mentionner} aria-label="Mentionner quelqu’un" title="Mentionner quelqu’un" className={OUTIL}>
           <AtSignIcon size={16} aria-hidden="true" />
@@ -268,12 +270,12 @@ function Saisie({
         </div>
       </div>
       {longueur > MAX_COMMENTAIRE - 500 && (
-        <p className="px-3 pb-2 text-[12px]" style={{ color: trop ? 'var(--cs-neg)' : 'var(--cs-mist)' }} aria-live="polite">
+        <p className="px-3 pb-2 text-[13px]" style={{ color: trop ? 'var(--cs-neg)' : 'var(--cs-mist)' }} aria-live="polite">
           {longueur.toLocaleString('fr-FR')} / {MAX_COMMENTAIRE.toLocaleString('fr-FR')} caractères
         </p>
       )}
       {reprise && texte === reprise.valeurs && cleBrouillon && (
-        <p className="px-3 pb-2 text-[12px]" style={{ color: 'var(--cs-mist)' }}>Brouillon repris : il n’est pas encore publié.</p>
+        <p className="px-3 pb-2 text-[13px]" style={{ color: 'var(--cs-mist)' }}>Brouillon repris : il n’est pas encore publié.</p>
       )}
     </div>
   )

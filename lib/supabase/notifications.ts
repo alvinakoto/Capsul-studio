@@ -19,8 +19,8 @@ export interface Notification {
   activiteId: number | null
   clientNom: string | null
   operationAdresse: string | null
-  /** Début du commentaire (mention, commentaire), s'il n'a pas été retiré. */
-  extrait: string | null
+  /** Texte du commentaire (mention, commentaire), s'il n'a pas été retiré ; affiché par extraitCommentaire(). */
+  contenu: string | null
 }
 
 interface LigneNotification {
@@ -43,13 +43,6 @@ interface LigneNotification {
 const COLONNES = 'id, type, donnees, lien, lue_le, created_at, email_mode, email_envoye_le, client_id, operation_id, activite_id, '
   + 'clients(nom), operations(adresse), activites(contenu, supprime_le)'
 
-/** Début d'un commentaire pour la liste : une ligne, jetons de mention remplacés par « @… ». */
-function extrait(contenu: string | null | undefined): string | null {
-  if (!contenu) return null
-  const t = contenu.replace(/<@[0-9a-fA-F-]{36}>/g, '@…').replace(/\s+/g, ' ').trim()
-  return t.length > 140 ? `${t.slice(0, 139)}…` : t
-}
-
 const ligneVersNotification = (l: LigneNotification): Notification => ({
   id: l.id,
   type: l.type,
@@ -64,12 +57,21 @@ const ligneVersNotification = (l: LigneNotification): Notification => ({
   activiteId: l.activite_id,
   clientNom: l.clients?.nom ?? null,
   operationAdresse: l.operations?.adresse ?? null,
-  extrait: l.activites && !l.activites.supprime_le ? extrait(l.activites.contenu) : null,
+  contenu: l.activites && !l.activites.supprime_le ? l.activites.contenu : null,
 })
 
-/** Ses notifications, de la plus récente à la plus ancienne, par pages de 30 (après `avant`). */
-export async function listerNotifications(avant?: { creeLe: string; id: number }): Promise<Notification[]> {
+/** Ce qui attend une réponse : ses mentions non lues, montrées en tête (les plus récentes d'abord). */
+export async function listerMentionsNonLues(): Promise<Notification[]> {
+  const { data, error } = await createClient().from('notifications').select(COLONNES).eq('type', 'mention').is('lue_le', null)
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE_FIL)
+  if (error) throw error
+  return (data as unknown as LigneNotification[]).map(ligneVersNotification)
+}
+
+/** Ses notifications, de la plus récente à la plus ancienne, par pages de 30 (après `avant`) : toutes, ou les non lues. */
+export async function listerNotifications(nonLues: boolean, avant?: { creeLe: string; id: number }): Promise<Notification[]> {
   let requete = createClient().from('notifications').select(COLONNES)
+  if (nonLues) requete = requete.is('lue_le', null)
   if (avant) {
     const heure = `"${avant.creeLe.replace(/"/g, '')}"`
     requete = requete.or(`created_at.lt.${heure},and(created_at.eq.${heure},id.lt.${Math.trunc(avant.id)})`)

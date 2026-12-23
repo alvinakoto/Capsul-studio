@@ -33,6 +33,8 @@ export interface PropsLigne {
   /** Position de départ pendant un glisser (contour en pointillé). */
   fantome: [Jour, Jour] | null
   referent: { nom: string; initiales: string } | null
+  /** Ce que le groupe dit déjà (référent, étape) laisse sa place à l'adresse. */
+  groupe: 'referent' | 'etape' | null
 }
 
 const NOMS_JALONS = { compromis: 'Compromis', acte: 'Acte authentique', livraison: 'Livraison' } as const
@@ -100,7 +102,7 @@ function LigneGanttBrute(p: PropsLigne) {
       elements.push(<span key="texte-sous-offre" className="cs-g-texte" style={{ left: l + w + 8 }}>Sous offre depuis {aujourdhui - s.debut}{' '}j</span>)
       return
     }
-    const libelle = s.muet || s.phase === 'attente' ? '' : s.style === 'retard' ? ecart(s.retard ?? 0) : w > 92 ? LIBELLES_PHASE[s.phase] : w > 30 ? LIBELLES_PHASE_COURTS[s.phase] : ''
+    const libelle = s.muet || s.phase === 'attente' ? '' : s.style === 'retard' ? ecart(s.retard ?? 0) : w > 104 ? LIBELLES_PHASE[s.phase] : w > 34 ? LIBELLES_PHASE_COURTS[s.phase] : ''
     const bulle = s.style === 'retard'
       ? `Retard de ${s.retard} j\n${s.cle ? LIBELLES_PRISE[s.cle] : 'Date prévue'} : ${jourLong(s.debut)}, passée sans que l’étape soit franchie.`
       : `${LIBELLES_PHASE[s.phase]} · ${NATURES[s.style as keyof typeof NATURES]}\nDu ${jourLong(s.debut)} au ${jourLong(s.fin)}${s.phase === 'travaux' && priseChantier ? '\nGlisser pour déplacer le chantier' : ''}`
@@ -197,25 +199,29 @@ function LigneGanttBrute(p: PropsLigne) {
         aria-label={`${op.adresse}${ligne.villeNom ? `, ${ligne.villeNom}` : ''}, ${ligne.clientNom}. Ouvrir le panneau des dates.`}
       >
         <span className="flex-1 min-w-0 leading-tight">
-          <span className="block truncate text-[12.5px] font-bold" style={{ color: 'var(--cs-navy)' }}>{titre}</span>
+          <span className="block truncate text-[13px] font-bold" style={{ color: 'var(--cs-navy)' }}>{titre}</span>
           {!p.compact && (
-            <span className="block truncate text-[11px]" style={{ color: 'var(--cs-mist)' }}>
+            <span className="block truncate text-[12px]" style={{ color: 'var(--cs-mist)' }}>
               {[ligne.villeNom, ligne.clientNom].filter(Boolean).join(' · ')}
             </span>
           )}
         </span>
         {conflits.length > 0 && <span className="shrink-0" style={{ color: 'var(--cs-neg)' }} title="Chevauchement de dates"><IconeAlerte /></span>}
         {!p.peutModifier && <span className="shrink-0" style={{ color: '#A5A29B' }} title="Lecture seule : rejoindre l’opération pour la modifier"><IconeCadenas /></span>}
-        <span
-          className="shrink-0 grid place-items-center w-6 h-6 rounded-full text-[9.5px] font-extrabold"
-          style={{ backgroundColor: 'var(--cs-stone)', color: 'var(--cs-navy)' }}
-          title={p.referent?.nom ?? 'Sans référent'}
-        >
-          {p.referent?.initiales ?? '?'}
-        </span>
-        <span className="shrink-0 hidden xl:inline-flex">
-          {op.statut === 'standby' ? <PastilleStatutOperation statut="standby" /> : <PastilleEtape etape={op.etape} />}
-        </span>
+        {p.groupe !== 'referent' && (
+          <span
+            className="shrink-0 grid place-items-center w-6 h-6 rounded-full text-[11px] font-bold"
+            style={{ backgroundColor: 'var(--cs-stone)', color: 'var(--cs-navy)' }}
+            title={p.referent?.nom ?? 'Sans référent'}
+          >
+            {p.referent?.initiales ?? '?'}
+          </span>
+        )}
+        {(p.groupe !== 'etape' || op.statut === 'standby') && (
+          <span className="shrink-0 hidden xl:inline-flex">
+            {op.statut === 'standby' ? <PastilleStatutOperation statut="standby" /> : <PastilleEtape etape={op.etape} />}
+          </span>
+        )}
       </button>
       <div className="cs-g-temps" style={{ width: p.largeur }}>{elements}</div>
     </div>

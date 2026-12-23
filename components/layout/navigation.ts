@@ -39,6 +39,11 @@ export function entreesNav(suiviActif: boolean): EntreeNav[] {
   return suiviActif ? NAV.suivi : NAV.actuelle
 }
 
+/** Page d'arrivée (connexion, logo) : les opérations en suivi, les fiches sinon. « Aujourd'hui » viendra au sprint 4. */
+export function accueil(suiviActif: boolean): string {
+  return suiviActif ? '/operations' : '/projets'
+}
+
 /** Page des notifications (cloche de la barre latérale, onglet Compte du téléphone). */
 export const NOTIFICATIONS = '/notifications'
 

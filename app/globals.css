@@ -145,6 +145,51 @@
   /* Hauteur du clavier virtuel ouvert (SuiviClavier.tsx) : les barres fixes
      se posent avec bottom: calc(var(--cs-nav-bas) + var(--cs-clavier)). */
   --cs-clavier: 0px;
+
+  /* Tailles et contrastes des classes partagées, tels que l'application les a depuis octobre 2026 */
+  --cs-t-label: 11px;
+  --cs-t-sub: 12.5px;
+  --cs-t-hint: 11.5px;
+  --cs-t-champ: 12px;
+  --cs-t-pill: 11px;
+  --cs-t-seg: 12.5px;
+  --cs-seg-x: 6px;
+  --cs-seg-col: 1fr;
+  --cs-t-compte: 11px;
+  --cs-t-onglet: 11px;
+  --cs-o-compte: .6;
+  --cs-casse-label: uppercase;
+  --cs-chasse-label: .08em;
+  --cs-chasse-eyebrow: .12em;
+  --cs-indice: #A9A49A;
+  --cs-archive: #8E8E93;
+}
+
+/* Lisibilité, suivi allumé (lot 1 de la reprise de l'interface, décembre 2026) : 13 px au minimum, libellés en
+   minuscules, contrastes d'au moins 4,5:1. Attribut posé par app/layout.tsx quand SUIVI_ACTIF est allumé : drapeau
+   éteint, l'application garde exactement son rendu d'aujourd'hui. */
+:root[data-suivi] {
+  --cs-mist: #66666B;
+  --cs-gold-ink: #855E1E;
+  --cs-t-label: 13px;
+  --cs-t-sub: 13px;
+  --cs-t-hint: 13px;
+  --cs-t-champ: 13px;
+  --cs-t-pill: 13px;
+  --cs-t-seg: 13px;
+  --cs-seg-x: 3px;
+  --cs-t-compte: 13px;
+  --cs-t-onglet: 12px;
+  --cs-o-compte: 1;
+  --cs-casse-label: none;
+  --cs-chasse-label: 0;
+  --cs-chasse-eyebrow: 0;
+  --cs-indice: #736F67;
+  --cs-archive: #67646B;
+}
+/* Sur téléphone, un segment prend la largeur de son texte : « LMNP meublé » reste sur une ligne */
+@media (max-width: 39.99rem) {
+  :root[data-suivi] { --cs-seg-col: auto; }
 }
 
 @media (min-width: 64rem) {
@@ -194,16 +239,26 @@
 }
 
 @layer components {
-  .cs-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--cs-mist); }
-  .cs-label { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--cs-mist); }
+  .cs-eyebrow { font-size: var(--cs-t-label); font-weight: 600; letter-spacing: var(--cs-chasse-eyebrow); text-transform: var(--cs-casse-label); color: var(--cs-mist); }
+  .cs-label { font-size: var(--cs-t-label); font-weight: 600; letter-spacing: var(--cs-chasse-label); text-transform: var(--cs-casse-label); color: var(--cs-mist); }
   .cs-h1 { font-size: 26px; line-height: 1.2; font-weight: 700; color: var(--cs-navy); letter-spacing: -.01em; text-wrap: balance; }
   .cs-h2 { font-size: 17px; font-weight: 700; color: var(--cs-navy); }
   .cs-h3 { font-size: 14px; font-weight: 700; color: var(--cs-navy); }
-  .cs-sub { font-size: 12.5px; color: var(--cs-mist); }
-  .cs-hint { font-size: 11.5px; color: var(--cs-mist); }
+  .cs-sub { font-size: var(--cs-t-sub); color: var(--cs-mist); }
+  .cs-hint { font-size: var(--cs-t-hint); color: var(--cs-mist); }
+  /* Nombre à côté d'un filtre (« En cours 34 ») */
+  .cs-compte { font-size: var(--cs-t-compte); font-weight: 700; font-variant-numeric: tabular-nums; opacity: var(--cs-o-compte); }
 
   .cs-card { background: #fff; border: 1px solid var(--cs-line); border-radius: 14px; box-shadow: var(--cs-shadow); }
   .cs-divider { border-color: var(--cs-line-soft); }
+
+  /* « Aller au contenu » : premier arrêt du clavier, visible seulement quand il a le focus */
+  .cs-evitement {
+    position: fixed; top: 8px; left: 8px; z-index: 60; padding: 10px 16px; border-radius: 9px;
+    background: var(--cs-gold); color: var(--cs-navy); font-size: 14px; font-weight: 700;
+    transform: translateY(-200%);
+  }
+  .cs-evitement:focus { transform: none; outline: 2px solid var(--cs-navy); outline-offset: 2px; }
 
   .cs-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 7px;
@@ -230,26 +285,26 @@
   .cs-crumb:hover { color: var(--cs-navy); }
 
   /* Champs */
-  .cs-field-label { font-size: 12px; font-weight: 600; color: var(--cs-ink); white-space: nowrap; }
+  .cs-field-label { font-size: var(--cs-t-champ); font-weight: 600; color: var(--cs-ink); white-space: nowrap; }
   .cs-input {
     width: 100%; height: 42px; border: 1px solid var(--cs-line); border-radius: 9px; background: #fff;
     padding: 0 12px; font-size: 14px; font-weight: 600; color: var(--cs-navy); font-variant-numeric: tabular-nums;
     transition: border-color .18s, box-shadow .18s, background-color .18s;
   }
-  .cs-input::placeholder { color: #A9A49A; font-weight: 500; }
+  .cs-input::placeholder { color: var(--cs-indice); font-weight: 500; }
   .cs-input:hover { border-color: #D3CDC1; }
   .cs-input:focus { outline: none; border-color: var(--cs-navy); box-shadow: 0 0 0 3px rgba(14,34,64,.08); }
   .cs-input-lg { height: 50px; font-size: 18px; }
   .cs-input-unit { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; color: var(--cs-mist); pointer-events: none; }
 
   /* Sélecteur segmenté */
-  .cs-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; background: var(--cs-ivory); border: 1px solid var(--cs-line-soft); border-radius: 11px; }
-  .cs-seg > button { border: 0; background: transparent; border-radius: 8px; padding: 8px 6px; font-size: 12.5px; font-weight: 600; color: var(--cs-mist); cursor: pointer; transition: background-color .18s, color .18s, box-shadow .18s; }
+  .cs-seg { display: grid; grid-auto-flow: column; grid-auto-columns: var(--cs-seg-col); gap: 4px; padding: 4px; background: var(--cs-ivory); border: 1px solid var(--cs-line-soft); border-radius: 11px; }
+  .cs-seg > button { border: 0; background: transparent; border-radius: 8px; padding: 8px var(--cs-seg-x); font-size: var(--cs-t-seg); font-weight: 600; color: var(--cs-mist); cursor: pointer; transition: background-color .18s, color .18s, box-shadow .18s; }
   .cs-seg > button:hover { color: var(--cs-navy); }
   .cs-seg > button[aria-pressed="true"] { background: #fff; color: var(--cs-navy); box-shadow: 0 1px 2px rgba(14,34,64,.08), 0 0 0 1px var(--cs-line); }
 
   /* Pastilles de statut */
-  .cs-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .cs-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 999px; font-size: var(--cs-t-pill); font-weight: 600; white-space: nowrap; }
   .cs-pill > i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
   /* Modification rapide des listes (components/suivi/edition.tsx) : une info qui se modifie sur place.
@@ -257,7 +312,7 @@
      les lignes pleine largeur. Le crayon reste visible (atténué) au doigt, qui n'a pas de survol. */
   .cs-modifiable {
     display: inline-flex; align-items: center; gap: 5px; max-width: calc(100% + 12px); min-width: 0;
-    margin: -3px -6px; padding: 3px 6px; border-radius: 7px; text-align: left;
+    min-height: 24px; margin: -3px -6px; padding: 3px 6px; border-radius: 7px; text-align: left;
     color: inherit; font: inherit; background: transparent; cursor: pointer;
     transition: background-color .15s, box-shadow .15s;
   }
@@ -314,14 +369,14 @@
   .cs-g-gauche { position: sticky; left: 0; z-index: 3; flex: none; background: #fff; border-right: 1px solid var(--cs-line); }
   .cs-g-tete .cs-g-gauche, .cs-g-pied .cs-g-gauche { z-index: 7; }
   .cs-g-temps { position: relative; flex: none; z-index: 0; } /* contexte d'empilement : rien de la barre ne passe sur la colonne figée */
-  .cs-g-unite-haut, .cs-g-unite-bas { position: absolute; white-space: nowrap; overflow: hidden; font-size: 11px; padding-left: 6px; }
+  .cs-g-unite-haut, .cs-g-unite-bas { position: absolute; white-space: nowrap; overflow: hidden; font-size: 12px; padding-left: 6px; }
   .cs-g-unite-haut { top: 4px; font-weight: 700; color: var(--cs-navy); }
   .cs-g-unite-haut::first-letter { text-transform: uppercase; }
   .cs-g-unite-bas { top: 37px; height: 22px; line-height: 22px; color: var(--cs-mist); font-weight: 600; border-left: 1px solid var(--cs-line-soft); }
-  .cs-g-unite-bas[data-we] { color: #A5A29B; }
+  .cs-g-unite-bas[data-we] { color: #757169; }
   .cs-g-unite-bas[data-auj] { color: var(--cs-navy); font-weight: 800; }
   /* Bande à elle entre les mois et les colonnes : jamais sur le nom du mois */
-  .cs-g-puce-auj { position: absolute; top: 20px; transform: translateX(-50%); background: var(--cs-navy); color: #fff; font-size: 9.5px; line-height: 14px; font-weight: 700; padding: 0 7px; border-radius: 999px; z-index: 2; white-space: nowrap; }
+  .cs-g-puce-auj { position: absolute; top: 20px; transform: translateX(-50%); background: var(--cs-navy); color: #fff; font-size: 11px; line-height: 15px; font-weight: 700; padding: 0 7px; border-radius: 999px; z-index: 2; white-space: nowrap; }
   .cs-g-fond { position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 0; }
   .cs-g-trait { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--cs-line-soft); }
   .cs-g-trait[data-fort] { border-left-color: var(--cs-line); }
@@ -334,21 +389,21 @@
   .cs-g-ligne[data-sel] > .cs-g-gauche { background: #FCF8F0; }
   .cs-g-ligne[data-sel] > .cs-g-temps { background: rgba(201,148,58,.07); }
   .cs-g-ligne[data-attenue] { opacity: .32; }
-  .cs-g-ligne[data-standby] .cs-g-temps > :not(.cs-g-charge) { filter: saturate(.25); opacity: .7; }
+  .cs-g-ligne[data-standby] .cs-g-temps > :not(.cs-g-charge, .cs-g-derive, .cs-g-texte) { filter: saturate(.25); opacity: .7; } /* les textes hors barre gardent leur contraste */
   .cs-g-ligne > .cs-g-gauche { display: flex; align-items: center; gap: 10px; padding: 0 12px; cursor: pointer; text-align: left; }
   .cs-g-ligne > .cs-g-gauche:focus-visible { outline: 2px solid var(--cs-gold); outline-offset: -2px; }
   .cs-g-groupe { height: 34px; background: var(--cs-g-fond); }
-  .cs-g-groupe > .cs-g-gauche { background: var(--cs-g-fond); cursor: default; font-weight: 700; color: var(--cs-navy); font-size: 12.5px; gap: 8px; }
+  .cs-g-groupe > .cs-g-gauche { background: var(--cs-g-fond); cursor: default; font-weight: 700; color: var(--cs-navy); font-size: 13px; gap: 8px; }
 
-  .cs-g-charge { position: absolute; top: 6px; bottom: 6px; border-radius: 5px; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; color: var(--cs-navy); cursor: pointer; border: 1px solid transparent; padding: 0; background: #EEF3F8; }
+  .cs-g-charge { position: absolute; top: 6px; bottom: 6px; border-radius: 5px; font-size: 12px; font-weight: 700; display: grid; place-items: center; color: var(--cs-navy); cursor: pointer; border: 1px solid transparent; padding: 0; background: #EEF3F8; }
   .cs-g-charge[data-niveau="2"] { background: #D9E5F0; }
   .cs-g-charge[data-niveau="3"] { background: var(--cs-sky); }
-  .cs-g-charge[data-niveau="4"] { background: #7F9FC1; color: #fff; }
+  .cs-g-charge[data-niveau="4"] { background: #7F9FC1; }
   .cs-g-charge[data-trop] { border-color: var(--cs-neg); box-shadow: inset 0 0 0 1px var(--cs-neg); }
   .cs-g-charge[aria-pressed="true"] { outline: 2px solid var(--cs-gold); outline-offset: 1px; }
   .cs-g-charge > i { position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--cs-gold); }
 
-  .cs-g-seg { position: absolute; top: 50%; height: var(--cs-g-b, 18px); transform: translateY(-50%); border-radius: 5px; font-size: 10.5px; font-weight: 700; line-height: var(--cs-g-b, 18px); padding: 0 6px; white-space: nowrap; overflow: hidden; box-shadow: 0 0 0 1.5px #fff; }
+  .cs-g-seg { position: absolute; top: 50%; height: var(--cs-g-b, 18px); transform: translateY(-50%); border-radius: 5px; font-size: 12px; font-weight: 700; line-height: var(--cs-g-b, 18px); padding: 0 6px; white-space: nowrap; overflow: hidden; box-shadow: 0 0 0 1.5px #fff; }
   .cs-g-seg[data-style="reel"] { background: var(--c); color: var(--t); }
   .cs-g-seg[data-style="prevu"] { background: color-mix(in srgb, var(--c) 13%, #fff); box-shadow: inset 0 0 0 1.5px var(--c), 0 0 0 1.5px #fff; color: var(--cs-ink); }
   .cs-g-seg[data-style="estime"] { background: transparent; border: 1.5px dashed var(--c); line-height: calc(var(--cs-g-b, 18px) - 3px); color: var(--cs-mist); box-shadow: none; }
@@ -366,9 +421,9 @@
   .cs-g-seg[data-phase="travaux"] { --c: var(--cs-g-travaux); --t: var(--cs-ink); }
   .cs-g-seg[data-phase="deco"] { --c: var(--cs-g-deco); --t: #fff; }
   .cs-g-compact .cs-g-seg { font-size: 0; }
-  .cs-g-texte { position: absolute; top: 50%; transform: translateY(-50%); font-size: 10.5px; font-weight: 600; color: var(--cs-mist); white-space: nowrap; }
+  .cs-g-texte { position: absolute; top: 50%; transform: translateY(-50%); font-size: 12px; font-weight: 600; color: var(--cs-mist); white-space: nowrap; }
 
-  .cs-g-jalon { position: absolute; top: 50%; width: 13px; height: 13px; transform: translate(-50%, -50%) rotate(45deg); border: 2px solid var(--m); background: var(--m); padding: 0; border-radius: 2px; z-index: 2; }
+  .cs-g-jalon { position: absolute; top: 50%; width: 13px; height: 13px; transform: translate(-50%, -50%) rotate(45deg); border: 2px solid var(--m); background: var(--m); padding: 0; border-radius: 2px; z-index: 4; } /* au-dessus des poignées : un losange voisin reste attrapable */
   .cs-g-compact .cs-g-jalon { width: 11px; height: 11px; }
   .cs-g-jalon[data-type="acte"] { --m: var(--cs-navy); }
   .cs-g-jalon[data-type="livraison"] { --m: var(--cs-pos); }
@@ -381,18 +436,18 @@
   .cs-g-pret::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; border-left: 2px solid var(--f); }
   .cs-g-pret::after { content: ''; position: absolute; left: 2px; top: 0; border-left: 9px solid var(--f); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
   .cs-g-accord { position: absolute; top: 50%; width: 14px; height: 14px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--cs-pos); display: grid; place-items: center; z-index: 2; box-shadow: 0 0 0 1.5px #fff; }
-  .cs-g-poignee { position: absolute; top: 50%; width: 16px; height: calc(var(--cs-g-b, 18px) + 10px); transform: translate(-50%, -50%); border: 0; background: transparent; padding: 0; z-index: 3; }
-  .cs-g-poignee::after { content: ''; position: absolute; left: 5px; top: 4px; bottom: 4px; width: 6px; border-left: 2px solid var(--cs-navy); border-right: 2px solid var(--cs-navy); border-radius: 1px; background: #fff; opacity: 0; }
+  .cs-g-poignee { position: absolute; top: 50%; width: 24px; height: max(24px, calc(var(--cs-g-b, 18px) + 10px)); transform: translate(-50%, -50%); border: 0; background: transparent; padding: 0; z-index: 3; }
+  .cs-g-poignee::after { content: ''; position: absolute; left: 9px; top: 4px; bottom: 4px; width: 6px; border-left: 2px solid var(--cs-navy); border-right: 2px solid var(--cs-navy); border-radius: 1px; background: #fff; opacity: 0; }
   .cs-g-ligne:hover .cs-g-poignee::after, .cs-g-poignee:focus-visible::after, .cs-g-poignee[data-actif]::after { opacity: .9; }
   [data-prise]:not(.cs-g-seg) { cursor: ew-resize; }
   .cs-g-jalon:focus-visible, .cs-g-poignee:focus-visible, .cs-g-pret:focus-visible { outline: 2px solid var(--cs-gold); outline-offset: 3px; }
   .cs-g-reference { position: absolute; height: 4px; top: calc(50% + var(--cs-g-b, 18px) / 2 + 3px); background: #A7ABB2; border-radius: 2px; z-index: 1; }
-  .cs-g-derive { position: absolute; top: 50%; transform: translateY(-50%); font-size: 10.5px; font-weight: 700; padding: 1px 7px 1px 5px; border-radius: 999px; background: var(--cs-neg-wash); color: var(--cs-neg); white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; z-index: 2; }
+  .cs-g-derive { position: absolute; top: 50%; transform: translateY(-50%); font-size: 12px; font-weight: 700; padding: 1px 7px 1px 5px; border-radius: 999px; background: var(--cs-neg-wash); color: var(--cs-neg); white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; z-index: 2; }
   .cs-g-derive[data-avance] { background: var(--cs-pos-wash); color: var(--cs-pos); }
   .cs-g-chevauchement { position: absolute; top: 1px; width: 14px; height: 14px; transform: translateX(-50%); color: var(--cs-neg); z-index: 1; display: grid; place-items: center; background: #fff; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--cs-neg); pointer-events: none; } /* au-dessus de la barre, sans couvrir la poignée à glisser */
   .cs-g-fantome { position: absolute; top: 50%; height: var(--cs-g-b, 18px); transform: translateY(-50%); border: 1.5px dashed var(--cs-navy); border-radius: 5px; opacity: .55; pointer-events: none; }
-  .cs-g-pied-barres { position: absolute; bottom: 5px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 1px; font-size: 10px; font-weight: 700; color: var(--cs-navy); }
+  .cs-g-pied-barres { position: absolute; bottom: 5px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 1px; font-size: 11px; font-weight: 700; color: var(--cs-navy); }
   .cs-g-pied-barres > i { display: block; width: 12px; border-radius: 2px; }
-  .cs-g-bulle { position: fixed; z-index: 80; max-width: 320px; background: var(--cs-navy); color: #fff; border-radius: 10px; padding: 9px 11px; font-size: 12px; line-height: 1.45; pointer-events: none; white-space: pre-line; box-shadow: 0 8px 24px -10px rgba(14,34,64,.5); }
+  .cs-g-bulle { position: fixed; z-index: 80; max-width: 320px; background: var(--cs-navy); color: #fff; border-radius: 10px; padding: 9px 11px; font-size: 13px; line-height: 1.45; pointer-events: none; white-space: pre-line; box-shadow: 0 8px 24px -10px rgba(14,34,64,.5); }
   .cs-g-legende { display: inline-block; width: 26px; height: 11px; border-radius: 3px; vertical-align: middle; }
 }

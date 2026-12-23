@@ -43,6 +43,13 @@ export function texteDeSaisie(contenu: string, comptes: CompteMention[]): string
   })
 }
 
+/** Début d'un commentaire sur une ligne, mentions nommées (« @Enzo »), pour la liste des notifications. */
+export function extraitCommentaire(contenu: string | null | undefined, comptes: CompteMention[], max = 140): string | null {
+  if (!contenu) return null
+  const t = texteDeSaisie(contenu, comptes).replace(JETON, '@ancien compte').replace(/\s+/g, ' ').trim()
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t || null
+}
+
 /**
  * Texte saisi → contenu à enregistrer : « @Nom » d'un compte actif devient son jeton. Les noms les plus longs
  * sont essayés d'abord (« @Florian MARTIN » avant « @Florian ») ; une adresse mail (« jean@capsul.fr ») n'est

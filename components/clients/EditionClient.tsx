@@ -27,9 +27,7 @@ import { afficherTelephone } from '@/lib/utils/telephone'
 // Modification rapide de la liste des clients (cartes et tableau ; docs/v2/modification-rapide) :
 // chaque info d'une carte ou d'une ligne se modifie sur place (components/suivi/edition.tsx),
 // avec les écritures et les contrôles de la fiche (saisiesClient.tsx, lib/supabase/clients.ts).
-// Le nom ouvre la fiche ; le crayon à côté ouvre le panneau de toutes les infos.
-
-export type ChampClient = 'nom' | 'statut' | 'personne' | 'charge' | 'criteres' | 'signature' | 'a_completer'
+// Le nom ouvre la fiche, et sur téléphone toute la carte ; le crayon ouvre le panneau de toutes les infos.
 
 /** Ce que la page des clients prête aux cartes, aux lignes et au panneau. */
 export interface ListeClients {
@@ -44,8 +42,8 @@ export interface ListeClients {
   majClient: (id: string, m: Partial<Client> | ((c: Client) => Partial<Client>)) => void
   /** Après un changement de statut saisi : relit les statuts affichés. */
   relireStatuts: () => void
-  /** Ouvre le panneau du client, sur un champ (petit écran, crayon). */
-  ouvrirPanneau: (c: Client, champ: ChampClient | null) => void
+  /** Ouvre le panneau du client (crayon). */
+  ouvrirPanneau: (c: Client) => void
   /** Garde le client affiché pendant qu'on le modifie, même s'il ne répond plus aux filtres. */
   epingler: (id: string, oui: boolean) => void
 }
@@ -110,7 +108,7 @@ function EditeurNom({ client }: { client: Client }) {
         maxLength={LIMITES_CLIENT.nom} autoComplete="off" className="cs-input"
         aria-invalid={erreurSaisie ? true : undefined} aria-describedby={decritPar(`${id}-nom`, erreurSaisie)} style={styleErreur(erreurSaisie)}
       />
-      {erreurSaisie && <p id={`${id}-nom-erreur`} className="mt-1.5 text-[11.5px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
+      {erreurSaisie && <p id={`${id}-nom-erreur`} className="mt-1.5 text-[13px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
       <ErreurBloc statut={statut} erreur={erreur} />
     </>
   )
@@ -236,7 +234,7 @@ function EditeurSignature({ client }: { client: Client }) {
         aria-invalid={erreurSaisie ? true : undefined} aria-describedby={decritPar(`${id}-date`, erreurSaisie)} style={styleErreur(erreurSaisie)}
         className="cs-input text-left [&::-webkit-date-and-time-value]:text-left"
       />
-      {erreurSaisie && <p id={`${id}-date-erreur`} className="mt-1.5 text-[11.5px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
+      {erreurSaisie && <p id={`${id}-date-erreur`} className="mt-1.5 text-[13px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
       <ErreurBloc statut={statut} erreur={erreur} />
     </>
   )
@@ -253,27 +251,27 @@ function EditeurACompleter({ client }: { client: Client }) {
   )
 }
 
-// ─── Panneau de toutes les infos (petit écran, crayon) ───────────────────────
+// ─── Panneau de toutes les infos (crayon) ─────────────────────────────────────
 
-export function PanneauClient({ client, champ, onFermer }: { client: Client; champ: ChampClient | null; onFermer: () => void }) {
+export function PanneauClient({ client, onFermer }: { client: Client; onFermer: () => void }) {
   const liste = useListe()
   const { peutModifier } = droits(client, liste)
   return (
     <PanneauModification
       ouvert onOuvert={(o) => { if (!o) onFermer() }}
-      titre={client.nom} description="Chaque info s’enregistre seule." lienFiche={`/clients/${client.id}`} champ={champ}
+      titre={client.nom} description="Chaque info s’enregistre seule." lienFiche={`/clients/${client.id}`}
     >
       {!peutModifier ? (
         <Alerte ton="attention">Lecture seule : {raisonLecture(client, liste).replace(/^S/, 's')}</Alerte>
       ) : (
         <>
-          <SectionPanneau champ="nom"><EditeurNom client={client} /></SectionPanneau>
-          <SectionPanneau champ="statut"><EditeurStatut client={client} /></SectionPanneau>
-          <SectionPanneau champ="personne"><EditeurPersonne client={client} /></SectionPanneau>
-          <SectionPanneau champ="charge"><EditeurCharge client={client} /></SectionPanneau>
-          <SectionPanneau champ="criteres"><EditeurCriteres client={client} /></SectionPanneau>
-          <SectionPanneau champ="signature"><EditeurSignature client={client} /></SectionPanneau>
-          {client.aCompleter && <SectionPanneau champ="a_completer"><EditeurACompleter client={client} /></SectionPanneau>}
+          <SectionPanneau><EditeurNom client={client} /></SectionPanneau>
+          <SectionPanneau><EditeurStatut client={client} /></SectionPanneau>
+          <SectionPanneau><EditeurPersonne client={client} /></SectionPanneau>
+          <SectionPanneau><EditeurCharge client={client} /></SectionPanneau>
+          <SectionPanneau><EditeurCriteres client={client} /></SectionPanneau>
+          <SectionPanneau><EditeurSignature client={client} /></SectionPanneau>
+          {client.aCompleter && <SectionPanneau><EditeurACompleter client={client} /></SectionPanneau>}
         </>
       )}
     </PanneauModification>
@@ -287,8 +285,8 @@ function TitreClient({ client, as = 'h2' }: { client: Client; as?: 'h2' | 'span'
   const liste = useListe()
   return (
     <TitreModifiable
-      href={`/clients/${client.id}`} titre={client.nom} balise={as} modifiable={droits(client, liste).peutModifier}
-      libellePanneau={`Modifier les infos de ${client.nom}`} onPanneau={() => liste.ouvrirPanneau(client, null)}
+      href={`/clients/${client.id}`} titre={client.nom} balise={as} carte={as === 'h2'} modifiable={droits(client, liste).peutModifier}
+      libellePanneau={`Modifier les infos de ${client.nom}`} onPanneau={() => liste.ouvrirPanneau(client)}
       raisonLecture={raisonLecture(client, liste)}
     />
   )
@@ -302,7 +300,7 @@ function TextePersonne({ client }: { client: Client }) {
     <span className="text-[13px] leading-snug" style={{ color: 'var(--cs-ink)' }}>
       {nomPersonne(principale) || 'Personne sans nom'}
       {principale.telephone && <span className="tabular-nums" style={{ color: 'var(--cs-mist)' }}> · <span className="whitespace-nowrap">{afficherTelephone(principale.telephone)}</span></span>}
-      {autres > 0 && <span style={{ color: 'var(--cs-mist)' }}> · +{autres} personne{autres > 1 ? 's' : ''}</span>}
+      {autres > 0 && <span style={{ color: 'var(--cs-mist)' }}> · <span className="whitespace-nowrap">+{autres} personne{autres > 1 ? 's' : ''}</span></span>}
     </span>
   )
 }
@@ -323,16 +321,16 @@ export function CarteClient({ client }: { client: Client }) {
   const liste = useListe()
   const { peutModifier } = droits(client, liste)
   const lectureSeule = !peutModifier
-  const panneau = (champ: ChampClient) => () => liste.ouvrirPanneau(client, champ)
   const epingler = (o: boolean) => liste.epingler(client.id, o)
   const criteres = texteCriteres(client, liste.villes)
 
   return (
-    <article className="cs-card flex h-full flex-col gap-2.5 p-[18px]" aria-label={client.nom}>
+    // Sur téléphone, la carte entière ouvre la fiche ; le crayon garde son coin, le texte ne passe pas dessous
+    <article className="cs-card relative flex h-full flex-col gap-2 p-4 transition-colors max-sm:gap-1.5 max-sm:has-[a:active]:bg-[var(--cs-ivory)]" aria-label={client.nom}>
       <div className="flex items-start justify-between gap-3">
         <TitreClient client={client} />
         <ChampModifiable
-          libelle="Statut" lectureSeule={lectureSeule} largeur={320} onOuvert={epingler} surPetitEcran={panneau('statut')}
+          libelle="Statut" lectureSeule={lectureSeule} largeur={320} onOuvert={epingler} carte
           valeur={<PastilleStatut statut={liste.statutDe(client)} />}
           contenu={() => <EditeurStatut client={client} />}
           className="shrink-0"
@@ -340,28 +338,28 @@ export function CarteClient({ client }: { client: Client }) {
       </div>
 
       <ChampModifiable
-        bloc libelle="Personne principale" lectureSeule={lectureSeule} largeur={440} onOuvert={epingler} surPetitEcran={panneau('personne')}
+        bloc libelle="Personne principale" lectureSeule={lectureSeule} largeur={440} onOuvert={epingler} carte
         valeur={<TextePersonne client={client} />}
         contenu={() => <EditeurPersonne client={client} />}
       />
 
       <ChampModifiable
-        bloc libelle="Chargé" lectureSeule={lectureSeule} largeur={400} onOuvert={epingler} surPetitEcran={panneau('charge')}
-        valeur={<span className="text-[12.5px]" style={{ color: 'var(--cs-mist)' }}>Chargé : <TexteCharge client={client} liste={liste} /></span>}
+        bloc libelle="Chargé" lectureSeule={lectureSeule} largeur={400} onOuvert={epingler} carte
+        valeur={<span className="text-[13px]" style={{ color: 'var(--cs-mist)' }}>Chargé : <TexteCharge client={client} liste={liste} /></span>}
         contenu={() => <EditeurCharge client={client} />}
       />
 
       <ChampModifiable
-        bloc libelle="Critères de recherche" lectureSeule={lectureSeule} largeur={480} onOuvert={epingler} surPetitEcran={panneau('criteres')}
-        className="mt-auto"
-        valeur={<span className="text-[12.5px] leading-snug" style={{ color: criteres ? 'var(--cs-ink)' : 'var(--cs-mist)' }}>{criteres ?? 'Critères à renseigner'}</span>}
+        bloc libelle="Critères de recherche" lectureSeule={lectureSeule} largeur={480} onOuvert={epingler} carte
+        className="mt-auto max-sm:pr-9"
+        valeur={<span className="text-[13px] leading-snug" style={{ color: criteres ? 'var(--cs-ink)' : 'var(--cs-mist)' }}>{criteres ?? 'Critères à renseigner'}</span>}
         contenu={() => <EditeurCriteres client={client} />}
       />
 
       {client.aCompleter && (
         <div>
           <ChampModifiable
-            libelle="À compléter" lectureSeule={lectureSeule} largeur={360} onOuvert={epingler} surPetitEcran={panneau('a_completer')}
+            libelle="À compléter" lectureSeule={lectureSeule} largeur={360} onOuvert={epingler} carte
             valeur={(
               <span className="cs-pill w-fit" style={{ backgroundColor: 'var(--cs-gold-wash)', color: 'var(--cs-gold-deep)' }}>
                 <i aria-hidden="true" />
@@ -400,7 +398,7 @@ export function colonnesClients(liste: ListeClients): Colonne<Client>[] {
         valeur: c.personnes[0] ? (
           <span>
             {nomPersonne(c.personnes[0]) || 'Sans nom'}
-            {c.personnes[0].telephone && <span className="block whitespace-nowrap text-[12px] tabular-nums" style={{ color: 'var(--cs-mist)' }}>{afficherTelephone(c.personnes[0].telephone)}</span>}
+            {c.personnes[0].telephone && <span className="block whitespace-nowrap text-[13px] tabular-nums" style={{ color: 'var(--cs-mist)' }}>{afficherTelephone(c.personnes[0].telephone)}</span>}
           </span>
         ) : <span style={{ color: 'var(--cs-mist)' }}>Aucune</span>,
         contenu: () => <EditeurPersonne client={c} />,

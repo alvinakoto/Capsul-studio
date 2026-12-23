@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { Alerte } from '@/components/clients/champs'
+import { useTitrePage } from '@/lib/hooks/titrePage'
 import FichePartenaire, { type DonneesPartenaire } from '@/components/partenaires/FichePartenaire'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe } from '@/lib/supabase/charge'
@@ -32,6 +33,7 @@ export default function PartenairePage() {
   const { id } = useParams<{ id: string }>()
   const [donnees, setDonnees] = useState<DonneesPartenaire | null | undefined>(undefined)
   const [erreur, setErreur] = useState<string | null>(null)
+  useTitrePage(donnees?.partenaire.nom)
 
   useEffect(() => {
     charger(id)

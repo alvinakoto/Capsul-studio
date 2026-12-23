@@ -12,6 +12,7 @@ import { chargerFicheResume, listerOperationsClient, type FicheResume } from '@/
 import { getProjectById } from '@/lib/supabase/projects'
 import { listerVilles } from '@/lib/supabase/villes'
 import type { Ville } from '@/lib/data/villes'
+import { useTitrePage } from '@/lib/hooks/titrePage'
 
 // Nouvelle opération (spécification v2, section 9, écran 7), derrière le drapeau
 // SUIVI_ACTIF : ?client=<id> depuis un client, ?fiche=<id> depuis une fiche.
@@ -39,6 +40,7 @@ function Squelette() {
 }
 
 export default function NouvelleOperationPage() {
+  useTitrePage('Nouvelle opération')
   return (
     <Suspense fallback={<Squelette />}>
       <NouvelleOperation />

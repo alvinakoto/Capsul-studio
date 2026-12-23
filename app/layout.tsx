@@ -38,11 +38,13 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Drapeau SUIVI_ACTIF (variable serveur) : navigation du suivi des clients, éteinte par défaut. `data-suivi` règle
+  // aussi les tailles et les contrastes des classes partagées (globals.css)
+  const suivi = suiviActif();
   return (
-    <html lang="fr" className={`${montserrat.variable} h-full antialiased`}>
+    <html lang="fr" className={`${montserrat.variable} h-full antialiased`} data-suivi={suivi ? "" : undefined}>
       <body className="min-h-full flex flex-col bg-capsul-ivory">
-        {/* Drapeau SUIVI_ACTIF (variable serveur) : navigation du suivi des clients, éteinte par défaut */}
-        <AppLayout suiviActif={suiviActif()}>{children}</AppLayout>
+        <AppLayout suiviActif={suivi}>{children}</AppLayout>
       </body>
     </html>
   );

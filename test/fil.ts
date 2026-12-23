@@ -5,15 +5,18 @@
 //   3. Fusion du fil : première page relue, ligne reçue en temps réel.
 //   4. Cohérence avec la migration v2_fil_notifications et le squelette : longueur maximale, motif des jetons,
 //      types de notification, adresse ?activite= des liens.
+//   5. Dates comme on les dit (« il y a 20 min », « hier à 15 h 54 »), à l'heure de Paris.
 // Lit les fichiers de supabase/migrations par leur nom : aucun accès à la base.
 
 import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
+import { horodatage } from '../lib/data/activites'
 import {
-  MAX_COMMENTAIRE, MODELE_POINT_CHANTIER, comptesProposes, contenuAvecJetons, idActivite, idsMentionnes, insererMention,
-  mentionEnCours, morceauxCommentaire, nomMention, texteDeSaisie, type CompteMention,
+  MAX_COMMENTAIRE, MODELE_POINT_CHANTIER, comptesProposes, contenuAvecJetons, extraitCommentaire, idActivite, idsMentionnes,
+  insererMention, mentionEnCours, morceauxCommentaire, nomMention, texteDeSaisie, type CompteMention,
 } from '../lib/data/mentions'
 import { PAGE_FIL, fusionnerPage, integrer, ordreFil } from '../lib/data/fil'
+import { quand } from '../lib/utils/dates'
 
 let echecs = 0
 let verifications = 0
@@ -53,6 +56,12 @@ verifier('Texte décomposé (NFD) reconnu', contenuAvecJetons('@Elo\u0069\u0308s
 verifier('Jetons → saisie', texteDeSaisie(`Ok <@${id(3)}> et <@${id(4)}>`, comptes), 'Ok @Eloïse et @Florian DUPONT')
 verifier('Jeton d’un compte inconnu gardé tel quel', texteDeSaisie('Ok <@0a000000-0000-4000-8000-0000000000ff>', comptes), 'Ok <@0a000000-0000-4000-8000-0000000000ff>')
 verifier('Aller-retour saisie ↔ jetons', contenuAvecJetons(texteDeSaisie(`A <@${id(1)}> B <@${id(4)}>`, comptes), comptes), `A <@${id(1)}> B <@${id(4)}>`)
+verifier('Extrait pour les notifications : noms des mentions, une seule ligne',
+  extraitCommentaire(`<@${id(3)}> tu peux\n\nappeler <@${id(4)}> ?`, comptes), '@Eloïse tu peux appeler @Florian DUPONT ?')
+verifier('Extrait : compte inconnu', extraitCommentaire('Ok <@0a000000-0000-4000-8000-0000000000ff>', comptes), 'Ok @ancien compte')
+verifier('Extrait coupé à 140 caractères, jamais au milieu d’un jeton',
+  extraitCommentaire(`${'a '.repeat(66)}<@${id(3)}> et la suite`, comptes), `${'a '.repeat(66)}@Eloïse…`)
+verifier('Extrait : rien', [extraitCommentaire(null, comptes), extraitCommentaire('  ', comptes)], [null, null])
 verifier('Identifiants mentionnés, sans doublon, en minuscules',
   idsMentionnes(`<@${id(1)}> <@${id(1).toUpperCase()}> <@${id(2)}>`), [id(1), id(2)])
 
@@ -130,6 +139,25 @@ const typesSquelette = squelette.slice(squelette.indexOf('create table public.no
 for (const type of ['mention', 'commentaire', 'etape', 'rejoint']) {
   verifier(`Notification « ${type} » : écrite par la migration, permise par le squelette`,
     [new RegExp(`'${type}', (new\\.client_id|v_client)`).test(fil), typesSquelette.includes(`'${type}'`)], [true, true])
+}
+
+// 5. Dates comme on les dit ----------------------------------------------------------------------------------
+{
+  const maintenant = new Date('2026-12-23T10:36:00Z')   // mercredi, 11 h 36 à Paris
+  const dit = (iso: string, m = maintenant) => quand(iso, m).replace(/\u00a0/g, ' ')
+  verifier('À l’instant (et horloge en avance de 3 min)', [dit('2026-12-23T10:35:30Z'), dit('2026-12-23T10:39:00Z')], ['à l’instant', 'à l’instant'])
+  verifier('Dans l’heure', [dit('2026-12-23T10:16:00Z'), dit('2026-12-23T09:37:00Z')], ['il y a 20 min', 'il y a 59 min'])
+  verifier('Plus tôt aujourd’hui', dit('2026-12-23T08:05:00Z'), 'aujourd’hui à 9 h 05')
+  verifier('Hier', dit('2026-12-22T14:54:00Z'), 'hier à 15 h 54')
+  verifier('Dans la semaine : le jour', [dit('2026-12-21T09:12:00Z'), dit('2026-12-17T09:12:00Z')], ['lundi à 10 h 12', 'jeudi à 10 h 12'])
+  verifier('Au-delà : la date', dit('2026-12-16T09:12:00Z'), '16 déc. à 10 h 12')
+  verifier('Autre année : l’année aussi', dit('2025-12-16T09:12:00Z'), '16 déc. 2025 à 10 h 12')
+  verifier('Le jour change à minuit à Paris, pas à minuit UTC',
+    [dit('2026-12-23T22:50:00Z', new Date('2026-12-23T23:30:00Z')), dit('2026-12-23T21:30:00Z', new Date('2026-12-23T23:30:00Z'))],
+    ['il y a 40 min', 'hier à 22 h 30'])
+  verifier('Été, heure de Paris', dit('2026-07-14T08:05:00Z', new Date('2026-07-14T12:00:00Z')), 'aujourd’hui à 10 h 05')
+  verifier('Date illisible', quand('?', maintenant), '')
+  verifier('Date complète, au survol', horodatage('2026-12-05T09:12:00Z').replace(/\u00a0/g, ' '), '5 déc. 2026 à 10 h 12')
 }
 
 console.log(`${verifications} vérifications, ${echecs} échec(s)`)

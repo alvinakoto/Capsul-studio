@@ -6,6 +6,7 @@ import RecapSticky, { syntheseRecap } from './RecapSticky'
 import { alerteApportDepuisSaisie } from './calculsSaisie'
 import type { WizardState } from './WizardShell'
 import { euros } from '@/lib/utils/format'
+import { useMots } from '@/components/layout/mots'
 
 // Barre du bas du wizard sous 1 280 px (le récap n'a plus de colonne à côté du
 // formulaire) : étape précédente, prix projet total (un appui ouvre le récap
@@ -30,6 +31,7 @@ export default function BarreWizardMobile({ state, onPrecedent, avecPrecedent = 
   avecPrecedent?: boolean
   action: ActionWizard
 }) {
+  const mots = useMots()
   const { prixAchat, prixProjet, mensualiteTotale, comptant } = syntheseRecap(state)
   const alerte = alerteApportDepuisSaisie(state)
 
@@ -59,7 +61,7 @@ export default function BarreWizardMobile({ state, onPrecedent, avecPrecedent = 
         <DialogPrimitive.Root>
           <DialogPrimitive.Trigger
             className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 rounded-[9px] px-2 py-1 text-left transition-colors active:bg-[var(--cs-ivory)] focus-visible:outline-2 focus-visible:outline-[var(--cs-navy)]"
-            aria-label="Voir le récapitulatif du projet"
+            aria-label={mots.voirRecap}
           >
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[10.5px] font-semibold uppercase tracking-[0.08em]" style={{ color: 'var(--cs-mist)' }}>
@@ -92,7 +94,7 @@ export default function BarreWizardMobile({ state, onPrecedent, avecPrecedent = 
               className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[88dvh] max-w-[560px] overflow-y-auto rounded-t-[18px] duration-250 ease-out data-open:animate-in data-open:slide-in-from-bottom data-closed:animate-out data-closed:slide-out-to-bottom data-closed:duration-200 motion-reduce:animate-none"
               style={{ backgroundColor: 'var(--cs-navy)', paddingBottom: 'env(safe-area-inset-bottom)' }}
             >
-              <DialogPrimitive.Title className="sr-only">Récapitulatif du projet</DialogPrimitive.Title>
+              <DialogPrimitive.Title className="sr-only">{mots.recap}</DialogPrimitive.Title>
               <DialogPrimitive.Description className="sr-only">Prix projet total, financement et mensualité estimés à partir de la saisie.</DialogPrimitive.Description>
               <div className="relative">
                 <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-white/25" aria-hidden="true" />

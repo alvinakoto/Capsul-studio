@@ -52,7 +52,7 @@ export default function ReinitialiserMotDePassePage() {
         setError(translateAuthError(updateError.message))
         return
       }
-      router.push('/projets')
+      router.push('/')
       router.refresh()
     } catch (err: any) {
       setError(translateAuthError(err?.message))

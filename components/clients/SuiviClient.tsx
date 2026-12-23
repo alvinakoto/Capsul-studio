@@ -113,7 +113,7 @@ export default function SuiviClient({ client, moi, comptes, villes, partenaires,
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2">
             {donnees.operations.map((o) => (
-              <li key={o.id}><CarteOperation operation={o} comptes={comptes} avecEtape avecClient={false} /></li>
+              <li key={o.id}><CarteOperation operation={o} comptes={comptes} /></li>
             ))}
           </ul>
         )}
@@ -141,7 +141,7 @@ export default function SuiviClient({ client, moi, comptes, villes, partenaires,
               >
                 Passer en Sous proposition
               </button>
-              <button type="button" className="cs-link text-[12px]" onClick={() => setProposerSousProposition(false)}>Non merci</button>
+              <button type="button" className="cs-link text-[13px]" onClick={() => setProposerSousProposition(false)}>Non merci</button>
             </span>
           </Alerte>
         )}

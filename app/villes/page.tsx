@@ -9,8 +9,12 @@ import { slugVille, type Ville } from '@/lib/data/villes'
 import { listerVilles } from '@/lib/supabase/villes'
 import { texte, useEtatGarde } from '@/lib/hooks/etatGarde'
 import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
+import { useTitrePage } from '@/lib/hooks/titrePage'
+import { useMots } from '@/components/layout/mots'
 
 export default function VillesPage() {
+  const mots = useMots()
+  useTitrePage('Villes')
   const [villes, setVilles] = useState<Ville[]>([])
   const [chargement, setChargement] = useState(true)
   const [erreur, setErreur] = useState<string | null>(null)
@@ -94,7 +98,7 @@ export default function VillesPage() {
       {!chargement && !erreur && villes.length === 0 && (
         <div className="mt-8 rounded-[14px] border-2 border-dashed py-20 px-6 text-center" style={{ borderColor: 'var(--cs-line)' }}>
           <p className="cs-h3">Aucune ville au catalogue</p>
-          <p className="cs-sub mt-1 mb-6">Ajoutez une première ville pour la proposer dans les projets.</p>
+          <p className="cs-sub mt-1 mb-6">{mots.villeVide}</p>
           {ajouter}
         </div>
       )}

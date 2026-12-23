@@ -3,9 +3,11 @@
 import { useRouter } from 'next/navigation'
 import FormulaireVille from '@/components/villes/FormulaireVille'
 import { LienRetour } from '@/components/layout/retour'
+import { useTitrePage } from '@/lib/hooks/titrePage'
 
 export default function NouvelleVillePage() {
   const router = useRouter()
+  useTitrePage('Nouvelle ville')
 
   return (
     <div className="max-w-[880px] mx-auto px-4 md:px-10 pt-8">

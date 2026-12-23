@@ -4,6 +4,7 @@ import { WizardState } from './WizardShell'
 import { euros } from '@/lib/utils/format'
 import { prixProjetDepuisSaisie, financementDepuisSaisie, alerteApportDepuisSaisie } from './calculsSaisie'
 import AlerteApport from '@/components/projects/AlerteApport'
+import { useMots } from '@/components/layout/mots'
 
 // ─── Calcul ───────────────────────────────────────────────────────────────────
 
@@ -28,6 +29,7 @@ export function syntheseRecap(state: WizardState) {
 // ─── Composant ────────────────────────────────────────────────────────────────
 
 export default function RecapSticky({ state, className = '' }: { state: WizardState; className?: string }) {
+  const mots = useMots()
   const {
     prixAchat, prixProjet, fraisNotaireEuros, honorairesCapsul, financement, apport,
     mensualiteTotale, assuranceMensuelle, comptant, titre,
@@ -37,10 +39,10 @@ export default function RecapSticky({ state, className = '' }: { state: WizardSt
     <aside
       className={`rounded-[14px] p-5 text-white tabular-nums ${className}`}
       style={{ backgroundColor: 'var(--cs-navy)', boxShadow: '0 18px 40px -22px rgba(14,34,64,.6)' }}
-      aria-label="Récapitulatif du projet"
+      aria-label={mots.recap}
     >
       <p className="cs-label" style={{ color: 'var(--cs-sky)' }}>Récapitulatif</p>
-      <p className="mt-0.5 mb-3.5 text-[14px] font-bold leading-snug">{titre || 'Nouveau projet'}</p>
+      <p className="mt-0.5 mb-3.5 text-[14px] font-bold leading-snug">{titre || mots.nouveau}</p>
 
       {prixAchat === 0 ? (
         <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--cs-sky)' }}>

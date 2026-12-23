@@ -19,6 +19,7 @@ import {
 import { listerVilles } from '@/lib/supabase/villes'
 import { idActivite } from '@/lib/data/mentions'
 import type { Ville } from '@/lib/data/villes'
+import { useTitrePage } from '@/lib/hooks/titrePage'
 
 // Fiche d'une opération (spécification v2, section 9, écran 3), derrière le drapeau SUIVI_ACTIF.
 
@@ -52,6 +53,7 @@ export default function OperationPage() {
   const { id } = useParams<{ id: string }>()
   const [donnees, setDonnees] = useState<Donnees | 'introuvable' | 'inactif' | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
+  useTitrePage(donnees && typeof donnees === 'object' ? donnees.operation.operation.adresse : null)
   const parametres = useSearchParams()
   const [creee] = useState(() => parametres.has('creee'))
   // Arrivée depuis une notification (?activite=<id>) : le commentaire est montré dans le fil

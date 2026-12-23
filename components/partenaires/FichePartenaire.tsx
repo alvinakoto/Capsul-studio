@@ -285,7 +285,7 @@ function Tuile({ libelle, valeur, detail }: { libelle: string; valeur: string; d
     <div className="rounded-xl px-4 py-3.5" style={{ backgroundColor: 'var(--cs-ivory)' }}>
       <p className="cs-label">{libelle}</p>
       <p className="mt-1 text-[22px] font-bold tabular-nums leading-tight" style={{ color: 'var(--cs-navy)' }}>{valeur}</p>
-      {detail && <p className="mt-0.5 text-[12px]" style={{ color: 'var(--cs-mist)' }}>{detail}</p>}
+      {detail && <p className="mt-0.5 text-[13px]" style={{ color: 'var(--cs-mist)' }}>{detail}</p>}
     </div>
   )
 }
@@ -323,7 +323,7 @@ function BlocRecapitulatif({ recap: r }: { recap: Recapitulatif }) {
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">{tuiles}</div>
           {r.parRole.length > 1 && (
-            <p className="mt-3 text-[12.5px]" style={{ color: 'var(--cs-mist)' }}>
+            <p className="mt-3 text-[13px]" style={{ color: 'var(--cs-mist)' }}>
               {r.parRole.map(({ role, n }) => `${LIBELLES_ROLE_PARTENAIRE[role]} ${n}`).join(' · ')}
             </p>
           )}
@@ -373,7 +373,7 @@ function BlocOperations({ partenaire, liens, operations, peutModifier, lectureSe
                 <Link href={`/operations/${o.id}`} className="text-[14px] font-semibold hover:underline [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>
                   {[o.adresse, o.villeNom].filter(Boolean).join(', ')}
                 </Link>
-                <p className="text-[12.5px]" style={{ color: 'var(--cs-mist)' }}>
+                <p className="text-[13px]" style={{ color: 'var(--cs-mist)' }}>
                   {[o.clientNom, LIBELLES_ROLE_PARTENAIRE[l.role], LIBELLES_STATUT_OPERATION[o.statut]].join(' · ')}
                 </p>
               </div>
@@ -415,7 +415,7 @@ function BlocClients({ partenaire, clients, comptes, lectureSeule, onIndiquer }:
           {apportes.map((c) => (
             <li key={c.id} className="py-2.5">
               <Link href={`/clients/${c.id}`} className="text-[14px] font-semibold hover:underline [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>{c.nom}</Link>
-              <p className="text-[12.5px]" style={{ color: 'var(--cs-mist)' }}>{comptes.find((x) => x.id === c.chargeId)?.nom ?? 'Sans chargé'}</p>
+              <p className="text-[13px]" style={{ color: 'var(--cs-mist)' }}>{comptes.find((x) => x.id === c.chargeId)?.nom ?? 'Sans chargé'}</p>
             </li>
           ))}
         </ul>

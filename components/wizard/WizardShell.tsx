@@ -23,6 +23,7 @@ import type { TypeBienFiche } from '@/lib/data/typesBien'
 import { listerVilles } from '@/lib/supabase/villes'
 import { effacerBrouillon, lireBrouillon, useBrouillon } from '@/lib/hooks/brouillon'
 import { BandeauBrouillon } from '@/components/ui/bandeau-brouillon'
+import { useMots } from '@/components/layout/mots'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -188,6 +189,7 @@ export default function WizardShell({
   /** Modification : updated_at de la fiche ouverte ; un brouillon d'une version plus ancienne est écarté. */
   baseBrouillon?: string | null
 }): ReactElement {
+  const mots = useMots()
   // État de départ : la fiche enregistrée (modification) ou un formulaire vide, éventuellement lié à un client
   const [depart] = useState<WizardState>(() => (initialData ? { ...initialState, ...initialData } : initialState))
   const cleBrouillon = editProjectId
@@ -464,7 +466,7 @@ export default function WizardShell({
     ? { label: enCours ?? 'Enregistrer', labelLong: enCours ?? 'Enregistrer les modifications', onClick: handleSave, variante: 'enregistrer', disabled: saving }
     : blocSuivant && suivant
       ? { label: 'Suivant', labelLong: `Suivant : ${blocSuivant.label}`, onClick: suivant, variante: 'suivant' }
-      : { label: enCours ?? 'Enregistrer', labelLong: enCours ?? 'Enregistrer le projet', onClick: handleSave, variante: 'enregistrer', disabled: saving }
+      : { label: enCours ?? 'Enregistrer', labelLong: enCours ?? mots.enregistrer, onClick: handleSave, variante: 'enregistrer', disabled: saving }
 
   return (
     // Sous 1 280 px : place réservée en bas pour la barre du wizard

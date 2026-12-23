@@ -12,11 +12,15 @@ import { FichiersNonSupprimes } from '@/lib/supabase/ecriture'
 import { estAdministrateur } from '@/lib/supabase/charge'
 import type { Ville } from '@/lib/data/villes'
 import { LienRetour } from '@/components/layout/retour'
+import { useMots } from '@/components/layout/mots'
+import { useTitrePage } from '@/lib/hooks/titrePage'
 
 export default function VillePage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
+  const mots = useMots()
   const [ville, setVille] = useState<Ville | null>(null)
+  useTitrePage(ville?.nom)
   const [chargement, setChargement] = useState(true)
   const [introuvable, setIntrouvable] = useState(false)
   const [admin, setAdmin] = useState(false)
@@ -76,13 +80,12 @@ export default function VillePage() {
       {ajoutee && (
         <p role="status" className="mt-5 flex items-center gap-2 rounded-xl border px-4 py-3 text-[13px] font-semibold" style={{ backgroundColor: 'var(--cs-pos-wash)', borderColor: '#C7E1D3', color: 'var(--cs-pos)' }}>
           <CheckIcon size={16} strokeWidth={2.4} aria-hidden="true" />
-          {ville.nom} est ajoutée au catalogue : elle apparaît maintenant dans le choix de ville des projets.
+          {ville.nom} est ajoutée au catalogue : {mots.villeAjoutee}.
         </p>
       )}
 
       <p className="mt-5 mb-7 max-w-[70ch] text-[12.5px] leading-relaxed" style={{ color: 'var(--cs-mist)' }}>
-        Les chiffres et l’accroche sont copiés dans chaque nouveau projet, qui peut les ajuster pour son dossier.
-        La photo, la carte et les encarts « Où investir » s’appliquent à tous les projets de la ville, dès le prochain téléchargement de leur fiche.
+        {`${mots.villeCopies} ${mots.villePartout}`}
       </p>
 
       <FormulaireVille ville={ville} variante="page" onEnregistree={setVille} />
@@ -91,6 +94,7 @@ export default function VillePage() {
 }
 
 function SuppressionVille({ ville, onSupprimee }: { ville: Ville; onSupprimee: () => void }) {
+  const mots = useMots()
   const [ouverte, setOuverte] = useState(false)
   const [nbProjets, setNbProjets] = useState<number | null>(null)
   const [suppression, setSuppression] = useState(false)
@@ -135,15 +139,15 @@ function SuppressionVille({ ville, onSupprimee }: { ville: Ville; onSupprimee: (
       <DialogContent titre={`Supprimer ${ville.nom} ?`} className="max-w-[460px]">
         <div className="space-y-3 px-6 py-5 text-[13.5px] leading-relaxed" style={{ color: 'var(--cs-ink)' }}>
           {supprimee ? null : nbProjets === null ? (
-            <p style={{ color: 'var(--cs-mist)' }}>Vérification des projets rattachés…</p>
+            <p style={{ color: 'var(--cs-mist)' }}>{mots.villeVerification}</p>
           ) : utilisee ? (
             <p>
-              {nbProjets} projet{nbProjets > 1 ? 's utilisent' : ' utilise'} cette ville : elle ne peut pas être supprimée.
+              {mots.villeUtilisee(nbProjets)} : elle ne peut pas être supprimée.
               Corrigez plutôt sa fiche.
             </p>
           ) : (
             <p>
-              La ville, sa photo et sa carte seront définitivement retirées du catalogue. Aucun projet ne l’utilise.
+              La ville, sa photo et sa carte seront définitivement retirées du catalogue. {mots.villeInutilisee}
             </p>
           )}
           {erreur && <p role="alert" className="font-semibold" style={{ color: 'var(--cs-neg)' }}>{erreur}</p>}

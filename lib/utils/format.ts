@@ -26,3 +26,20 @@ export function pct(n: number | null | undefined, decimales = 2): string {
   if (n === null || n === undefined || Number.isNaN(n)) return '—'
   return n.toLocaleString('fr-FR', { minimumFractionDigits: decimales, maximumFractionDigits: decimales }) + INSECABLE + '%'
 }
+
+/** Montant dans un champ de saisie : « 276 000 », « 276 000,5 », vide si rien n'est saisi. */
+export function montantSaisi(n: number | ''): string {
+  return n === '' || Number.isNaN(n) ? '' : n.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
+}
+
+/**
+ * Montant tapé ou collé (« 276000 », « 276 000 € », « 276.000 », « 276 000,50 ») : le nombre, '' si le champ est
+ * vide, null si le texte n'est pas un montant (la frappe est alors ignorée : jamais un montant effacé par erreur).
+ */
+export function lireMontant(texte: string): number | '' | null {
+  let t = texte.replace(/[\s€]/g, '')
+  if (t === '' || t === ',' || t === '.') return ''
+  if (/^\d{1,3}(\.\d{3})+(,\d*)?$/.test(t)) t = t.replace(/\./g, '')   // points de milliers
+  t = t.replace(',', '.')
+  return /^(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : null
+}
