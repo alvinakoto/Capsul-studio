@@ -24,6 +24,15 @@ export function dateLongue(valeur: string | null | undefined): string {
   return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' })
 }
 
+/** « 15 octobre », avec l'année si ce n'est pas celle d'aujourd'hui (« 16 janvier 2027 », ou « 16 janv. 2027 » en court). */
+export function jourEtMois(iso: string, court = false, aujourdhui: string = aujourdhuiParis()): string {
+  const complete = dateLongue(iso)
+  if (iso.slice(0, 4) === aujourdhui.slice(0, 4)) return complete.replace(/ \d{4}$/, '')
+  return court
+    ? new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Paris' })
+    : complete
+}
+
 const HEURE = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 /** « 9 h 05 », à l'heure de Paris. */
 export function heure(d: Date): string {

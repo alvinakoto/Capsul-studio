@@ -1,12 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alerte } from '@/components/clients/champs'
 import { IndicateurEnregistrement, useEnregistrementAuto, type StatutEnregistrement } from '@/lib/hooks/enregistrementAuto'
 
-// Blocs enregistrés seuls, partagés par la fiche client et la fiche opération :
-// chaque bloc s'enregistre 0,8 s après la dernière frappe (useEnregistrementAuto),
-// affiche son état, et s'inscrit pour être vidé avant une action explicite
+// Saisies enregistrées seules (éditeurs des listes et des fiches, fiche d'un
+// partenaire) : chacune part 0,8 s après la dernière frappe (useEnregistrementAuto),
+// affiche son état, et s'inscrit pour être vidée avant une action explicite
 // (changement de chargé, d'étape…) qui pourrait sinon croiser ses écritures.
 // Importer, ne jamais recopier.
 
@@ -68,17 +68,3 @@ export function ErreurBloc({ statut, erreur }: { statut: StatutEnregistrement; e
   if (statut !== 'error' || !erreur) return null
   return <Alerte ton="erreur" className="mt-4">{erreur}</Alerte>
 }
-
-/** Valeur en lecture seule : libellé et texte. */
-export function Lecture({ libelle, children }: { libelle: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <p className="cs-label">{libelle}</p>
-      <div className="mt-1 text-[14px] font-medium [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>{children}</div>
-    </div>
-  )
-}
-
-export const Vide = ({ children = 'Non renseigné' }: { children?: ReactNode }) => (
-  <span style={{ color: 'var(--cs-mist)' }}>{children}</span>
-)

@@ -8,6 +8,8 @@
 //   5. Liens « Écrire », initiales, droits prévus, traduction des erreurs.
 //   6. Modification rapide de la liste : contrôles de l'adresse et de la ville, report des colonnes écrites.
 //   7. Liste des opérations (lib/data/listeOperations.ts) : recherche, tri par urgence, sections, dates à compléter.
+//   8. Fiche d'une opération (lib/data/ficheOperation.ts) : frise, dates du bandeau et de la colonne, colonnes reportées.
+//   9. Fiche d'un client (lib/data/ficheClient.ts) : ce qui manque, ce qu'il cherche, ses opérations ; choix d'un client par son nom.
 // Lit les fichiers de supabase/migrations par leur nom : aucun accès à la base.
 
 import { readFileSync, readdirSync } from 'fs'
@@ -21,8 +23,12 @@ import { CHAMPS_MODIFICATION, dateCourte, texteEvenement, type ContexteFil } fro
 import {
   dateDeLaLigne, erreurAdresseOperation, erreurVilleAutre, fusionnerColonnes,
   initiales, joursEntre, liensEcrire, messageErreurOperation, peutChangerReferent, peutModifierOperation, prochaineEcheance,
-  texteDerniereActivite, texteEcheance, type LigneTableau,
+  appliquerColonnes, ligneDeLOperation, texteDerniereActivite, texteEcheance, type LigneTableau, type Operation,
 } from '../lib/supabase/operations'
+import { chercherParNom } from '../components/clients/recherche'
+import { manquesClient, rechercheClient, resumeOperations, trierOperationsClient } from '../lib/data/ficheClient'
+import { GROUPES_DATES, datesASuivre, datesDeLaColonne, datesDuBandeau, friseOperation } from '../lib/data/ficheOperation'
+import { jourEtMois } from '../lib/utils/dates'
 import {
   AJOUTER_DATE, correspondOperation, datesACompleter, estEnRetard, sectionsUrgence, texteEcheanceCourt, trierParCloture, trierParUrgence,
 } from '../lib/data/listeOperations'
@@ -191,7 +197,7 @@ verifier('Plusieurs champs : dans l’ordre du trigger, montants en euros',
   texte('modification', { prix_achat: [140000, 141000.5], date_compromis: [null, '2026-12-05'], ville_id: [null, 'reims'] }),
   {
     titre: '3 informations modifiées',
-    details: ['Ville : vide → Reims', 'Compromis : vide → 05/12/2026', 'Prix d’achat : 140\u202f000 € → 141\u202f001 €'],
+    details: ['Ville : Reims', 'Compromis : 05/12/2026', 'Prix d’achat : 140\u202f000 € → 141\u202f001 €'],
   })
 verifier('Rattachement à un autre client', texte('modification', { client_id: ['c1', 'c2'] }).titre, 'Client : un autre client → Martin Exemple')
 verifier('Exploitations', texte('modification', { exploitations: [[], ['lld', 'lcd']] }).titre, 'Exploitation : aucune → LLD, LCD')
@@ -354,8 +360,120 @@ verifier('Ville hors catalogue : trop courte, correcte', [erreurVilleAutre(' A '
   ], ['Fin, retard\u00a0de\u00a06\u00a0j', 'Prêt dans\u00a09\u00a0j', 'Acte aujourd’hui'])
 }
 
+// ─── 8. Fiche d'une opération ─────────────────────────────────────────────────
+
+{
+  const vides = Object.fromEntries(DATES_OPERATION.map((d) => [d, null])) as Operation['dates']
+  const montants = Object.fromEntries(MONTANTS_OPERATION.map((m) => [m, null])) as Operation['montants']
+  const op = (o: Partial<Omit<Operation, 'dates'>> & { dates?: Partial<Operation['dates']> }): Operation => ({
+    id: 'o', clientId: 'c', ficheId: null, adresse: '1 rue A', villeId: 'reims', villeAutre: null, typeBien: 'T2', nature: 'locatif',
+    exploitations: ['lld'], projetSupp: false, etape: 'compromis', statut: 'en_cours', motifAbandon: null, chargeId: 'q', chargeHistorique: null,
+    intervenantsHistoriques: [], dateCloture: null, montants, financementMode: null, lienWhatsapp: null, lienCanva: null, lien3d: null,
+    repriseNotion: false, creeLe: '2026-01-01T00:00:00Z', modifieLe: '2026-01-01T00:00:00Z', ...o, dates: { ...vides, ...o.dates },
+  })
+  const frise = (o: Operation) => friseOperation(o).map((p) => `${p.libelle}:${p.etat}${p.date ? `:${p.date}` : ''}`)
+
+  verifier('Frise : franchies, en cours, à venir, avec leurs dates', frise(op({
+    etape: 'travaux',
+    dates: { date_offre_validee: '2026-06-12', date_compromis: '2026-07-07', date_acte: '2026-10-10', date_debut_travaux: '2026-10-15', date_fin_travaux_prevue: '2026-11-29' },
+  })), [
+    'Offre validée:fait:2026-06-12', 'Compromis:fait:2026-07-07', 'Acte:fait:2026-10-10', 'Travaux:ici:2026-10-15', 'Décoration:avenir:2026-11-29', 'Livraison:avenir',
+  ])
+  verifier('Frise : « Sous offre » seulement tant qu’on y est', [frise(op({ etape: 'sous_offre' })).length, frise(op({ etape: 'sous_offre' }))[0], frise(op({ etape: 'offre_validee' })).length], [7, 'Sous offre:ici', 6])
+  verifier('Frise : une date réelle ne vient pas à la place d’une date prévue', frise(op({ dates: { date_acte: '2027-01-01', date_acte_prevue: '2027-02-01' } }))[2], 'Acte:avenir:2027-02-01')
+  verifier('Frise : terminée, tout est franchi ; sans livraison saisie, la date de clôture', [
+    frise(op({ etape: 'terminee', statut: 'terminee', dateCloture: '2024-06-26' })).at(-1), frise(op({ etape: 'terminee', statut: 'terminee', nature: 'marchand', dates: { date_revente: '2025-03-01' } })).at(-1),
+  ], ['Livraison:fait:2024-06-26', 'Revente:fait:2025-03-01'])
+  verifier('Frise : une étape franchie sans date garde sa colonne, à compléter', friseOperation(op({ etape: 'travaux' })).map((p) => p.cle), [
+    'date_offre_validee', 'date_compromis', 'date_acte', 'date_debut_travaux', 'date_fin_travaux', 'date_livraison',
+  ])
+
+  verifier('Dates à suivre, étape par étape', ETAPES.map((etape) => datesASuivre(op({ etape, statut: etape === 'terminee' ? 'terminee' : 'en_cours' }))), [
+    [], ['date_compromis_prevue', 'date_acte_prevue'], ['date_limite_pret', 'date_acte_prevue'],
+    ['date_debut_travaux', 'date_fin_travaux_prevue', 'date_livraison_prevue'], ['date_fin_travaux_prevue', 'date_livraison_prevue'], ['date_livraison_prevue'], [],
+  ])
+  verifier('Limite de prêt : plus à suivre si le prêt est accordé ou l’achat comptant', [
+    datesASuivre(op({ dates: { date_accord_pret: '2026-12-01' } })), datesASuivre(op({ financementMode: 'comptant' })), datesASuivre(op({ statut: 'abandonnee' })),
+  ], [['date_acte_prevue'], ['date_acte_prevue'], []])
+  verifier('Toute date demandée par la liste est à suivre sur la fiche', ETAPES.flatMap((etape) => {
+    const o = op({ etape, statut: etape === 'terminee' ? 'terminee' : 'en_cours' })
+    return datesACompleter(ligneDeLOperation(o, { client: 'C', ville: null })).filter((d) => !datesASuivre(o).includes(d))
+  }), [])
+
+  const bandeau = (o: Operation) => {
+    const e = prochaineEcheance(ligneDeLOperation(o, { client: 'C', ville: null }), AUJ)
+    return datesDuBandeau(o, e?.cle ?? null, !!e)
+  }
+  verifier('Bandeau : échéance, puis la date suivante à ajouter', bandeau(op({ etape: 'travaux', dates: { date_fin_travaux_prevue: '2026-11-29' } })), { premiere: 'date_fin_travaux_prevue', seconde: 'date_livraison_prevue' })
+  verifier('Bandeau : sans échéance, la première date qui manque', bandeau(op({ etape: 'offre_validee' })), { premiere: 'date_compromis_prevue', seconde: 'date_acte_prevue' })
+  verifier('Bandeau : une seule date à suivre, pas de seconde', [bandeau(op({ etape: 'decoration' })), bandeau(op({ etape: 'decoration', dates: { date_livraison_prevue: '2027-01-10' } }))], [
+    { premiere: 'date_livraison_prevue', seconde: null }, { premiere: 'date_livraison_prevue', seconde: null },
+  ])
+  verifier('Bandeau : l’acte plus proche que la limite de prêt', bandeau(op({ dates: { date_limite_pret: '2027-03-01', date_acte_prevue: '2027-02-01' } })), { premiere: 'date_acte_prevue', seconde: 'date_limite_pret' })
+  verifier('Bandeau : offre en attente, rien à suivre', bandeau(op({ etape: 'sous_offre' })), { premiere: null, seconde: null })
+
+  verifier('Colonne des dates : l’étape en cours et la suite, pas les étapes franchies', datesDeLaColonne(op({
+    etape: 'travaux', dates: { date_offre_validee: '2026-06-12', date_compromis: '2026-07-07', date_limite_pret: '2026-08-31', date_debut_travaux: '2026-10-15', date_fin_travaux_prevue: '2026-11-29' },
+  })), ['date_debut_travaux', 'date_fin_travaux_prevue'])
+  verifier('Colonne des dates : la limite de prêt disparaît avec l’accord', [
+    datesDeLaColonne(op({ dates: { date_compromis: '2026-10-27', date_limite_pret: '2026-12-14' } })), datesDeLaColonne(op({ dates: { date_compromis: '2026-10-27', date_limite_pret: '2026-12-14', date_accord_pret: '2026-12-11' } })),
+  ], [['date_compromis', 'date_limite_pret'], ['date_compromis']])
+  verifier('« Tout modifier » : chaque date du dossier, une fois', [...GROUPES_DATES.flatMap((g) => g.dates)].sort(), [...DATES_OPERATION].sort())
+
+  const avant = op({ montants: { ...montants, prix_achat: 288000 } })
+  const apres = appliquerColonnes(avant, { ville_id: null, ville_autre: 'Albi', prix_achat: 290000, date_acte_prevue: '2027-01-16', exploitations: ['lcd'], lien_canva: 'https://x', financement_mode: 'comptant' })
+  verifier('Colonnes reportées à l’écran', [apres.villeId, apres.villeAutre, apres.montants.prix_achat, apres.dates.date_acte_prevue, apres.exploitations, apres.lienCanva, apres.financementMode], [null, 'Albi', 290000, '2027-01-16', ['lcd'], 'https://x', 'comptant'])
+  verifier('… sans toucher au reste ni à l’opération d’avant', [apres.adresse, apres.typeBien, avant.montants.prix_achat, avant.dates.date_acte_prevue], ['1 rue A', 'T2', 288000, null])
+  verifier('Vider une date et un montant', (({ dates: d, montants: m }) => [d.date_acte_prevue, m.prix_achat])(appliquerColonnes(apres, { date_acte_prevue: null, prix_achat: null })), [null, null])
+  verifier('Jour et mois, l’année si elle change', [jourEtMois('2026-10-15', false, AUJ), jourEtMois('2027-01-16', false, AUJ), jourEtMois('2027-02-17', true, AUJ)], ['15 octobre', '16 janvier 2027', '17 févr. 2027'])
+}
+
+// ─── 9. Fiche d'un client ─────────────────────────────────────────────────────
+
+{
+  const personne = (p: object) => ({ id: 'p', clientId: 'c', prenom: 'Jean', nom: 'Test', email: null, telephone: null, principale: true, creeLe: '', ...p })
+  type Dossier = Parameters<typeof manquesClient>[0]
+  const complet: Dossier = {
+    typeClient: 'particulier', personnes: [personne({ email: 'a@exemple.fr', telephone: '+33612345678' })], origine: 'site', budget: 180000, exploitations: ['lld'],
+    villeIds: ['reims'], villesHorsCatalogue: [], villeIndifferente: false, dateSignature: '2026-04-29',
+  }
+  const m = (c: Partial<Dossier>, statut = 'libre', sansCharge = false) => manquesClient({ ...complet, ...c }, { statut, sansCharge })
+  verifier('Dossier complet : rien ne manque', m({}), [])
+  verifier('Ce qui manque, dans l’ordre où on le demande', m({ personnes: [personne({})], origine: 'inconnue', budget: null, exploitations: [], villeIds: [], dateSignature: null }, 'libre', true),
+    ['telephone', 'mail', 'charge', 'origine', 'budget', 'exploitations', 'villes', 'signature'])
+  verifier('Un numéro ou une adresse suffit pour tout le dossier', m({ personnes: [personne({ email: 'a@exemple.fr' }), personne({ telephone: '+33612345678' })] }), [])
+  verifier('Sans personne, on demande la personne et non son numéro', m({ personnes: [] }), ['personne'])
+  verifier('« Peu importe » ou une ville hors catalogue répond aux villes', [m({ villeIds: [], villeIndifferente: true }), m({ villeIds: [], villesHorsCatalogue: ['Niort'] })], [[], []])
+  verifier('Client terminé : ni budget, ni critères, ni signature', m({ origine: 'inconnue', budget: null, exploitations: [], villeIds: [], dateSignature: null }, 'termine', true), ['origine'])
+  verifier('Client interne : rien n’est demandé', m({ typeClient: 'interne', budget: null, personnes: [] }), [])
+
+  const villes = [{ id: 'reims', nom: 'Reims' }, { id: 'troyes', nom: 'Troyes' }]
+  verifier('Ce qu’il cherche', [
+    rechercheClient({ ...complet, exploitations: ['lld', 'lcd'], villeIds: ['troyes', 'reims'], villesHorsCatalogue: ['Niort'] }, villes),
+    rechercheClient({ ...complet, exploitations: [], villeIds: [], villeIndifferente: true }, villes), rechercheClient({ ...complet, exploitations: [], villeIds: [] }, villes),
+  ], [
+    { exploitations: 'LLD, LCD', villes: 'Reims, Troyes, Niort', ou: 'à Reims, Troyes, Niort' }, { exploitations: null, villes: 'Peu importe', ou: 'partout' }, { exploitations: null, villes: null, ou: null },
+  ])
+
+  const o = (p: object) => ({ adresse: 'A', etape: 'compromis', statut: 'en_cours', creeLe: '2026-01-01T00:00:00Z', tachesEnRetard: 0, ...p }) as LigneTableau
+  const liste = [
+    o({ adresse: 'vieille', statut: 'terminee', dateCloture: '2024-01-01' }), o({ adresse: 'tard', dateActePrevue: '2027-05-01' }), o({ adresse: 'recente', statut: 'terminee', dateCloture: '2026-01-01' }),
+    o({ adresse: 'arretee', statut: 'abandonnee' }), o({ adresse: 'bientot', dateActePrevue: '2027-01-01' }),
+  ]
+  verifier('Ses opérations : les urgentes, puis les terminées, puis les abandonnées', trierOperationsClient(liste).map((x) => x.adresse), ['bientot', 'tard', 'recente', 'vieille', 'arretee'])
+  verifier('… en un mot', [resumeOperations(liste), resumeOperations([o({})]), resumeOperations([o({ statut: 'terminee' })]), resumeOperations([])], [
+    { valeur: '2 en cours', detail: '2 terminées · 1 abandonnée' }, { valeur: '1 en cours', detail: 'aucune terminée' }, { valeur: 'Aucune en cours', detail: '1 terminée' }, { valeur: 'Aucune', detail: null },
+  ])
+
+  const noms = ['Benoît et Guillaume Vidalin', 'Guillaume Martin', 'Martine Benoit', 'Élodie Wattel'].map((nom) => ({ nom }))
+  const trouve = (q: string) => chercherParNom(noms, q).map((c) => c.nom)
+  verifier('Choix d’un client : accents, casse et ordre des mots ignorés, début du nom d’abord', [trouve('GUILL'), trouve('benoit'), trouve('vidalin benoit'), trouve('elo'), trouve('zz'), trouve('  ')], [
+    ['Guillaume Martin', 'Benoît et Guillaume Vidalin'], ['Benoît et Guillaume Vidalin', 'Martine Benoit'], ['Benoît et Guillaume Vidalin'], ['Élodie Wattel'], [], [],
+  ])
+}
+
 if (echecs > 0) {
   console.error(`\n${echecs} échec(s) sur ${verifications} vérifications`)
   process.exit(1)
 }
-console.log(`✅ Opérations : codes, jalons, échéances, fil, liens, droits, erreurs, modification rapide et liste : ${verifications} vérifications, 0 échec`)
+console.log(`✅ Opérations : codes, jalons, échéances, fil, liens, droits, erreurs, modification rapide, liste et fiches : ${verifications} vérifications, 0 échec`)

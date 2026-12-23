@@ -32,7 +32,7 @@ function Textarea({ className, minRows = 3, value, onInput, ref: refExterne, ...
 
   React.useEffect(() => {
     resize()
-  }, [value, resize])
+  }, [value, minRows, resize])
 
   // La largeur change (onglet affiché, téléphone tourné, fenêtre redimensionnée) : le texte se remet en page
   React.useEffect(() => {

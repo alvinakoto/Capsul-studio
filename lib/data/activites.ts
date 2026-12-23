@@ -130,7 +130,9 @@ export function texteEvenement(
       }
       const lignes = CHAMPS_MODIFICATION.filter((cle) => cle in d).map((cle) => {
         const [avant, apres] = avantApres(d, cle)
-        return `${LIBELLES_CHAMP[cle] ?? cle} : ${valeurChamp(cle, avant, ctx)} → ${valeurChamp(cle, apres, ctx)}`
+        const [de, a] = [valeurChamp(cle, avant, ctx), valeurChamp(cle, apres, ctx)]
+        // Première valeur : « Acte prévu : 16/01/2027 », sans « vide → »
+        return `${LIBELLES_CHAMP[cle] ?? cle} : ${de === 'vide' && a !== 'vide' ? a : `${de} → ${a}`}`
       })
       if (lignes.length === 1) return { titre: lignes[0], details: [] }
       return { titre: `${lignes.length} informations modifiées`, details: lignes }

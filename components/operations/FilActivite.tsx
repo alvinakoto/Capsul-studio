@@ -24,6 +24,7 @@ import { PAGE_FIL, listerFil, messageErreurOperation, type Evenement } from '@/l
 // l'abonnement, au retour au premier plan et au retour du réseau. Les commentaires ressortent (initiales, nom, texte
 // en noir) ; un événement tient sur une ligne grise, avec un pictogramme. Textes des événements :
 // lib/data/activites.ts ; mentions et liens : lib/data/mentions.ts.
+// Au centre des deux fiches, dans sa carte ; sous 1 120 px, dans l'onglet « Fil », à même la page.
 
 type Vue = 'tout' | 'commentaires' | 'evenements'
 const VUES: { id: Vue; libelle: string }[] = [
@@ -53,7 +54,7 @@ function iconeEvenement(ev: Evenement): LucideIcon {
 const convient = (e: Evenement, vue: Vue) => vue === 'tout' || (vue === 'commentaires') === (e.type === 'commentaire')
 
 export default function FilActivite({
-  filtre, clientId, initial, version, ctx, nomOperation, comptes, moi, activiteCiblee = null, pointChantier = false,
+  filtre, clientId, initial, version, ctx, nomOperation, comptes, moi, activiteCiblee = null, pointChantier = false, invite,
 }: {
   filtre: { operationId: string } | { clientId: string }
   /** Client des commentaires publiés ici (celui de l'opération, ou le client lui-même). */
@@ -71,6 +72,8 @@ export default function FilActivite({
   activiteCiblee?: number | null
   /** Bouton « Point chantier » dans la saisie (opération à partir des travaux). */
   pointChantier?: boolean
+  /** Ce que propose la saisie vide (« Note d'appel ou commentaire » sur un client). */
+  invite?: string
 }) {
   const [vue, setVue] = useState<Vue>('tout')
   const [elements, setElements] = useState(initial)
@@ -195,23 +198,33 @@ export default function FilActivite({
     : vue === 'commentaires' ? 'Aucun commentaire.' : 'Aucun événement.'
 
   return (
-    <div>
+    <section className="flex flex-col fiche:rounded-[14px] fiche:border fiche:border-[var(--cs-line)] fiche:bg-white fiche:px-5 fiche:py-[18px] fiche:shadow-[var(--cs-shadow)]" aria-labelledby="fil-titre">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1 max-fiche:order-2 max-fiche:mb-1">
+        <h2 id="fil-titre" className="cs-h2 max-fiche:sr-only">Fil d’activité</h2>
+        <div className="flex gap-4" role="group" aria-label="Afficher dans le fil">
+          {VUES.map((v) => (
+            <button
+              key={v.id} type="button" aria-pressed={vue === v.id} onClick={() => changerVue(v.id)}
+              className={`cs-cible border-b-2 pb-0.5 text-[13px] font-semibold transition-colors hover:text-[var(--cs-navy)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cs-navy)] ${vue === v.id ? 'border-[var(--cs-gold)] text-[var(--cs-navy)]' : 'border-transparent text-[var(--cs-mist)]'}`}
+            >
+              {v.libelle}
+            </button>
+          ))}
+        </div>
+      </div>
       {peutCommenter && (
-        <div className="mb-4">
+        <div className="mb-3 max-fiche:order-1">
           <CompositeurCommentaire
             cleBrouillon={`commentaire.${cle}`}
             comptes={comptes}
             moi={moi?.id ?? null}
             onEnvoyer={publier}
             pointChantier={pointChantier}
+            placeholder={invite}
           />
         </div>
       )}
-      <div className="cs-seg mb-4" role="group" aria-label="Afficher dans le fil">
-        {VUES.map((v) => (
-          <button key={v.id} type="button" aria-pressed={vue === v.id} onClick={() => changerVue(v.id)}>{v.libelle}</button>
-        ))}
-      </div>
+      <div className="order-3">
       {erreur && <Alerte ton="erreur" className="mb-3">{erreur}</Alerte>}
       {elements.length === 0 ? (
         <p className="cs-hint">{vide}</p>
@@ -220,7 +233,7 @@ export default function FilActivite({
           {elements.map((ev) => {
             const operation = nomOperation && ev.operationId ? nomOperation(ev.operationId) : null
             const lienOperation = operation && ev.operationId && (
-              <Link href={`/operations/${ev.operationId}`} className="font-semibold text-[var(--cs-navy)] hover:underline">{operation}</Link>
+              <Link href={`/operations/${ev.operationId}`} className="font-medium text-[var(--cs-navy)] hover:underline">{operation}</Link>
             )
             const nom = ev.auteurId ? ctx.nomCompte(ev.auteurId) ?? 'Un ancien compte' : null
             if (ev.type === 'commentaire') {
@@ -301,7 +314,8 @@ export default function FilActivite({
           {chargement ? 'Chargement…' : 'Voir les plus anciens'}
         </button>
       )}
-    </div>
+      </div>
+    </section>
   )
 }
 

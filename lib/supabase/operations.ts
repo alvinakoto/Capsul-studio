@@ -109,6 +109,8 @@ export interface LigneTableau {
   /** Hors de la vue : lus à part pour les opérations ouvertes (listerTableau) ; absents : inconnus. */
   dateDebutTravaux?: string | null
   comptant?: boolean
+  /** Hors de la vue : lu à part pour la fiche d'un client (listerOperationsClient) ; absent : inconnu. */
+  prixAchat?: number | null
   repriseNotion: boolean
   /** Prochaine échéance des tâches ouvertes (sprint 4). */
   prochaineEcheance: string | null
@@ -579,9 +581,68 @@ export function fusionnerColonnes(o: LigneTableau, c: ColonnesOperation, villes:
   return suite
 }
 
+/** L'opération telle que la base la rendra après ces colonnes (fiche : l'info modifiée s'affiche sans relire la page). */
+export function appliquerColonnes(o: Operation, c: ColonnesOperation): Operation {
+  const suite: Operation = { ...o, dates: { ...o.dates }, montants: { ...o.montants } }
+  if (c.adresse !== undefined) suite.adresse = c.adresse
+  if (c.ville_id !== undefined) suite.villeId = c.ville_id
+  if (c.ville_autre !== undefined) suite.villeAutre = c.ville_autre
+  if (c.type_bien !== undefined) suite.typeBien = c.type_bien
+  if (c.nature !== undefined) suite.nature = c.nature
+  if (c.exploitations !== undefined) suite.exploitations = c.exploitations
+  if (c.projet_supp !== undefined) suite.projetSupp = c.projet_supp
+  if (c.motif_abandon !== undefined) suite.motifAbandon = c.motif_abandon
+  if (c.charge_id !== undefined) suite.chargeId = c.charge_id
+  if (c.fiche_id !== undefined) suite.ficheId = c.fiche_id
+  if (c.financement_mode !== undefined) suite.financementMode = c.financement_mode
+  if (c.lien_whatsapp !== undefined) suite.lienWhatsapp = c.lien_whatsapp
+  if (c.lien_canva !== undefined) suite.lienCanva = c.lien_canva
+  if (c.lien_3d !== undefined) suite.lien3d = c.lien_3d
+  for (const d of DATES_OPERATION) if (c[d] !== undefined) suite.dates[d] = c[d] ?? null
+  for (const m of MONTANTS_OPERATION) if (c[m] !== undefined) suite.montants[m] = c[m] ?? null
+  return suite
+}
+
+/** L'opération complète vue comme une ligne de la liste : mêmes règles d'échéance et de dates à compléter partout. */
+export function ligneDeLOperation(o: Operation, noms: { client: string; ville: string | null }): LigneTableau {
+  return {
+    id: o.id, clientId: o.clientId, clientNom: noms.client, adresse: o.adresse, villeId: o.villeId, villeNom: noms.ville,
+    typeBien: o.typeBien, nature: o.nature, exploitations: o.exploitations, projetSupp: o.projetSupp, etape: o.etape,
+    statut: o.statut, motifAbandon: o.motifAbandon, chargeId: o.chargeId,
+    dateOffreValidee: o.dates.date_offre_validee, dateCompromis: o.dates.date_compromis,
+    dateCompromisPrevue: o.dates.date_compromis_prevue, dateLimitePret: o.dates.date_limite_pret,
+    dateAccordPret: o.dates.date_accord_pret, dateActePrevue: o.dates.date_acte_prevue, dateActe: o.dates.date_acte,
+    dateFinTravauxPrevue: o.dates.date_fin_travaux_prevue, dateLivraisonPrevue: o.dates.date_livraison_prevue,
+    dateCloture: o.dateCloture, dateDebutTravaux: o.dates.date_debut_travaux, comptant: o.financementMode === 'comptant',
+    prixAchat: o.montants.prix_achat, repriseNotion: o.repriseNotion,
+    // Les tâches arrivent au sprint 4 : la fiche ne les lit pas encore
+    prochaineEcheance: null, tachesOuvertes: 0, tachesEnRetard: 0, derniereActivite: null,
+    creeLe: o.creeLe, modifieLe: o.modifieLe,
+  }
+}
+
 // ─── Lecture ──────────────────────────────────────────────────────────────────
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+interface LigneComplement {
+  id: string
+  date_debut_travaux: string | null
+  financement_mode: string | null
+  prix_achat: number | string | null
+}
+const COLONNES_COMPLEMENT = 'id, date_debut_travaux, financement_mode, prix_achat'
+
+/** Lignes de la vue, avec ce qu'elle ne porte pas (début des travaux, achat comptant, prix). */
+function avecComplements(lignes: LigneVueTableau[], complements: LigneComplement[]): LigneTableau[] {
+  const parId = new Map(complements.map((l) => [l.id, l]))
+  return lignes.map((l) => {
+    const c = parId.get(l.id)
+    return c
+      ? { ...ligneVersTableau(l), dateDebutTravaux: c.date_debut_travaux, comptant: c.financement_mode === 'comptant', prixAchat: nombre(c.prix_achat) }
+      : ligneVersTableau(l)
+  })
+}
 
 /**
  * Toutes les opérations visibles, avec ce qu'en montrent les cartes (vue operations_tableau). Le début des
@@ -592,24 +653,24 @@ export async function listerTableau(): Promise<LigneTableau[]> {
   const supabase = createClient()
   const [{ data, error }, complements] = await Promise.all([
     supabase.from('operations_tableau').select('*').order('updated_at', { ascending: false }),
-    supabase.from('operations').select('id, date_debut_travaux, financement_mode').in('statut', ['en_cours', 'standby']),
+    supabase.from('operations').select(COLONNES_COMPLEMENT).in('statut', ['en_cours', 'standby']),
   ])
   if (error) throw error
   if (complements.error) console.error('Dates complémentaires des opérations illisibles :', complements.error)
-  const parId = new Map(((complements.data ?? []) as { id: string; date_debut_travaux: string | null; financement_mode: string | null }[]).map((l) => [l.id, l]))
-  return (data as LigneVueTableau[]).map((l) => {
-    const c = parId.get(l.id)
-    return c ? { ...ligneVersTableau(l), dateDebutTravaux: c.date_debut_travaux, comptant: c.financement_mode === 'comptant' } : ligneVersTableau(l)
-  })
+  return avecComplements(data as LigneVueTableau[], (complements.data ?? []) as LigneComplement[])
 }
 
-/** Opérations d'un client. */
+/** Opérations d'un client, avec leur prix d'achat. */
 export async function listerOperationsClient(clientId: string): Promise<LigneTableau[]> {
   if (!UUID.test(clientId)) return []
-  const { data, error } = await createClient().from('operations_tableau').select('*').eq('client_id', clientId)
-    .order('created_at', { ascending: false })
+  const supabase = createClient()
+  const [{ data, error }, complements] = await Promise.all([
+    supabase.from('operations_tableau').select('*').eq('client_id', clientId).order('created_at', { ascending: false }),
+    supabase.from('operations').select(COLONNES_COMPLEMENT).eq('client_id', clientId),
+  ])
   if (error) throw error
-  return (data as LigneVueTableau[]).map(ligneVersTableau)
+  if (complements.error) console.error('Dates et prix des opérations du client illisibles :', complements.error)
+  return avecComplements(data as LigneVueTableau[], (complements.data ?? []) as LigneComplement[])
 }
 
 /**

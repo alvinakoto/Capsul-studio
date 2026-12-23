@@ -1,9 +1,9 @@
-# Reprise de l'interface, lot 1 : gestes et finitions
+# Reprise de l'interface
 
-État au 23 décembre 2026 : diagnostic de l'interface après le sprint 3 (14 écrans, ordinateur et téléphone, sur une copie locale aux données inventées), trois lots proposés, lot 1 lancé par Alvin le même jour. Derrière `SUIVI_ACTIF`. Aucune migration.
+État au 23 décembre 2026 : diagnostic de l'interface après le sprint 3 (14 écrans, ordinateur et téléphone, sur une copie locale aux données inventées), trois lots proposés, les lots 1 et 2 lancés par Alvin le même jour. Derrière `SUIVI_ACTIF`. Aucune migration.
 
-- **Lot 1, gestes et finitions** : ce document.
-- **Lot 2, les deux fiches** : opération et client (frise des étapes, bandeau de chiffres, fil au centre, infos en lecture, un seul bouton principal). À lancer.
+- **Lot 1, gestes et finitions** : ce document, à partir d'ici.
+- **Lot 2, les deux fiches** : opération et client (frise des étapes, bandeau de chiffres, fil au centre, infos en lecture, un seul bouton principal). Écrit et vérifié : `lot-2-fiches.md`.
 - **Lot 3, début du sprint 4** : « Aujourd'hui », recherche unique, derniers dossiers, puis les tâches. À lancer.
 
 ## 1. Ce qui change
@@ -58,4 +58,4 @@ L'application d'aujourd'hui ne change pas : 48 captures (8 écrans et les étape
 ## 6. Reste à faire
 
 - La recette d'Alvin sur la preview, avec les vraies données.
-- Avant le lot 2, regarder deux personnes de l'équipe faire cinq gestes du quotidien (répondre à une mention, trouver un dossier en retard, commenter, retrouver l'opération d'un client, voir la date limite de prêt).
+- Regarder deux personnes de l'équipe faire cinq gestes du quotidien (répondre à une mention, trouver un dossier en retard, commenter, retrouver l'opération d'un client, voir la date limite de prêt).

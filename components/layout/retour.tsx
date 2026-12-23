@@ -55,7 +55,8 @@ function libelleDe(chemin: string, suiviActif: boolean): string {
   return (id ? detail[rubrique] : liste[rubrique]) ?? 'Retour'
 }
 
-export function LienRetour({ href, libelle }: { href: string; libelle: string }) {
+/** `icone` : le chevron seul, à côté du titre d'une fiche sur téléphone. */
+export function LienRetour({ href, libelle, icone = false }: { href: string; libelle: string; icone?: boolean }) {
   const router = useRouter()
   const courant = usePathname()
   const suiviActif = useSuiviActif()
@@ -69,18 +70,22 @@ export function LienRetour({ href, libelle }: { href: string; libelle: string })
     },
     () => null,
   )
+  const texte = precedent ? libelleDe(precedent, suiviActif) : libelle
   return (
     <Link
       href={precedent ?? href}
-      className="cs-crumb mb-4"
+      className={icone
+        ? 'relative z-[1] flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[var(--cs-navy)] focus-visible:outline-2 focus-visible:outline-[var(--cs-navy)]'
+        : 'cs-crumb mb-4'}
+      aria-label={icone ? `Retour : ${texte}` : undefined}
       onClick={(e) => {
         if (!precedent) return
         e.preventDefault()
         router.back()
       }}
     >
-      <ChevronLeftIcon size={14} strokeWidth={2} aria-hidden="true" />
-      {precedent ? libelleDe(precedent, suiviActif) : libelle}
+      <ChevronLeftIcon size={icone ? 22 : 14} strokeWidth={2} aria-hidden="true" />
+      {!icone && texte}
     </Link>
   )
 }

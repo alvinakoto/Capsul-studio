@@ -1,40 +1,46 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { BanknoteIcon, UserPlusIcon } from 'lucide-react'
-import { BoutonsAvancement } from './BoutonsAvancement'
-import ActionsRapides from './ActionsRapides'
+import {
+  ArrowRightIcon, BanknoteIcon, CirclePauseIcon, CircleXIcon, ListChecksIcon, MailIcon, PhoneIcon, PlayIcon, RotateCcwIcon, UserPlusIcon, UsersIcon,
+} from 'lucide-react'
+import AvancementOperation from './AvancementOperation'
 import FilActivite from './FilActivite'
-import { BlocBien, BlocDates, BlocFinancement, BlocLiens, BlocPrix, type Bareme } from './BlocsOperation'
-import { BlocEquipe, BlocFiche, BlocPartenaires } from './EquipeOperation'
+import InfosOperation, { type Bareme } from './InfosOperation'
+import { ChoixReferent } from './EquipeOperation'
+import { EditeurAdresse, EditeurProjetSupp, EditeurTypeBien, EditeurVille } from './editeurs'
 import { FeuilleAbandon, FeuilleEtape, FeuilleFinancement, FeuilleFinDossier, FeuilleRattachement } from './FeuillesOperation'
-import { PastilleEtape, PastilleStatutOperation } from './PastilleEtape'
-import { Alerte, Section } from '@/components/clients/champs'
+import { PastilleStatutOperation } from './PastilleEtape'
+import { Alerte } from '@/components/clients/champs'
 import { useInscriptions } from '@/components/suivi/blocs'
+import { BoutonAppel, BoutonWhatsapp, FeuilleEcrire, personneAAppeler, peutEcrire } from '@/components/suivi/contact'
+import { ChampModifiable, EnteteEditeur, InscriptionsDeLaPage, useEdition } from '@/components/suivi/edition'
+import { CorpsFiche, EnTeteFiche, LARGEUR_FICHE, OngletsFiche, TexteAjout, type OngletFiche } from '@/components/suivi/fiche'
+import { ElementMenu, LienMenu, MenuActions, SeparateurMenu } from '@/components/ui/menu'
 import type { ContexteFil } from '@/lib/data/activites'
-import { LIBELLES_MOTIF_ABANDON, type Etape } from '@/lib/data/suivi'
+import { LIBELLES_ETAPE, LIBELLES_ETAPE_COURTS, etapeSuivante, type Etape } from '@/lib/data/suivi'
+import { nomMention } from '@/lib/data/mentions'
 import { libelleTypeBien } from '@/lib/data/typesBien'
 import type { Ville } from '@/lib/data/villes'
 import type { Compte } from '@/lib/supabase/charge'
-import { listerNomsClients, modifierClient, type Client } from '@/lib/supabase/clients'
+import { listerNomsClients, modifierClient, nomPersonne, type Client } from '@/lib/supabase/clients'
 import type { Partenaire } from '@/lib/supabase/partenaires'
 import {
-  abandonner, ajouterIntervenant, ajouterPartenaireOperation, changerEtape, chargerOperation, financementObtenu,
-  listerOperationsClient, messageErreurOperation, mettreEnStandby, modifierOperation, peutChangerReferent, peutModifierOperation,
-  rejoindre, reprendre, retirerIntervenant, retirerPartenaireOperation, villeOperation,
+  abandonner, ajouterIntervenant, ajouterPartenaireOperation, appliquerColonnes, changerEtape, chargerOperation, financementObtenu,
+  ligneDeLOperation, listerOperationsClient, messageErreurOperation, mettreEnStandby, modifierOperation, peutChangerReferent,
+  peutModifierOperation, rejoindre, reprendre, retirerIntervenant, retirerPartenaireOperation, villeOperation,
   type ColonnesOperation, type Evenement, type FicheResume, type Operation, type OperationComplete,
 } from '@/lib/supabase/operations'
-import { LienRetour } from '@/components/layout/retour'
+import { afficherTelephone, lienTel } from '@/lib/utils/telephone'
 import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
 
-// Fiche d'une opération (spécification v2, section 9, écran 3) : en-tête avec
-// l'étape, « Passer à : … », Standby et Abandonner ; boutons à un appui ;
-// onglets Infos et Fil sur téléphone, deux colonnes à partir de 1 024 px.
-// Les blocs d'informations s'enregistrent seuls ; les actions (étape, statut,
-// équipe, fiche retenue) vident d'abord les blocs en attente, écrivent, puis
-// relisent l'opération et le fil. Sans droit de modification : tout est en
-// lecture, avec « Rejoindre l'opération pour la modifier ».
+// Fiche d'une opération (spécification v2, section 9, écran 3 ; lot 2 de la reprise de l'interface, docs/v2/interface) :
+// où en est l'opération et ce qui presse, le fil au centre, les infos à droite, en lecture. Un seul bouton
+// principal (« Passer à : … », « Reprendre », « Rouvrir », ou « Rejoindre » sans droit de modification) ; le reste est
+// dans le menu « … ». Une info se modifie d'un clic et s'enregistre seule ; les actions (étape, statut, équipe, fiche
+// retenue) enregistrent d'abord ce qui est en attente, écrivent, puis relisent l'opération et le fil.
+// Sous 1 120 px, le fil et les infos sont en onglets, le fil d'abord.
 
 interface Props {
   initiale: OperationComplete
@@ -51,16 +57,18 @@ interface Props {
   creee: boolean
   /** Arrivée depuis une notification : commentaire à montrer dans le fil (onglet Fil sur téléphone). */
   activiteCiblee?: number | null
+  /** Adresse modifiée : l'onglet du navigateur suit. */
+  onTitre?: (titre: string) => void
 }
 
-type FeuilleOuverte = 'etape' | 'financement' | 'abandon' | 'fin' | 'rattacher' | null
+type FeuilleOuverte = 'etape' | 'financement' | 'abandon' | 'fin' | 'rattacher' | 'ecrire' | null
 
-// Onglet Infos | Fil (téléphone), gardé pour l'onglet du navigateur (lib/hooks/etatGarde.ts)
-const validerOngletMobile = parmi<'infos' | 'fil'>(['infos', 'fil'])
+// Onglet Fil | Infos (petit écran), gardé pour l'onglet du navigateur (lib/hooks/etatGarde.ts) ; le fil d'abord
+const validerOnglet = parmi<OngletFiche>(['fil', 'infos'])
 
 export default function FicheOperation({
   initiale, client: clientInitial, moi, comptes, villes, partenaires, intervientSurLeClient, fichesClient, filInitial, bareme, creee,
-  activiteCiblee = null,
+  activiteCiblee = null, onTitre,
 }: Props) {
   const [operation, setOperation] = useState<Operation>(initiale.operation)
   const [intervenants, setIntervenants] = useState(initiale.intervenants)
@@ -71,10 +79,10 @@ export default function FicheOperation({
   const [erreur, setErreur] = useState<string | null>(null)
   const [feuille, setFeuille] = useState<FeuilleOuverte>(null)
   const [cible, setCible] = useState<Etape | null>(null)
-  const [ongletGarde, setOngletMobile] = useEtatGarde<'infos' | 'fil'>('capsul.operation.onglet-mobile', 'infos', { portee: 'onglet', valider: validerOngletMobile })
-  // Arrivée depuis une notification : l'onglet Fil, tant qu'aucun onglet n'a été choisi
+  const [ongletGarde, setOnglet] = useEtatGarde<OngletFiche>('capsul.operation.onglet-mobile', 'fil', { portee: 'onglet', valider: validerOnglet })
+  // Arrivée depuis une notification : le fil, tant qu'aucun onglet n'a été choisi
   const [ongletChoisi, setOngletChoisi] = useState(false)
-  const ongletMobile = activiteCiblee && !ongletChoisi ? 'fil' : ongletGarde
+  const onglet = activiteCiblee && !ongletChoisi ? 'fil' : ongletGarde
   const [clientsRattachement, setClientsRattachement] = useState<{ id: string; nom: string }[] | null>(null)
   const { inscrire, toutEnregistrer } = useInscriptions()
 
@@ -85,6 +93,7 @@ export default function FicheOperation({
   const ouverte = operation.statut === 'en_cours' || operation.statut === 'standby'
   const ville = villeOperation(operation, villes)
   const referent = comptes.find((c) => c.id === operation.chargeId) ?? null
+  const ligne = useMemo(() => ligneDeLOperation(operation, { client: client.nom, ville }), [operation, client.nom, ville])
 
   const ctx = useMemo<ContexteFil>(() => ({
     nomCompte: (id) => comptes.find((c) => c.id === id)?.nom ?? null,
@@ -94,10 +103,13 @@ export default function FicheOperation({
     nomClient: (id) => (id === client.id ? client.nom : null),
   }), [comptes, partenaires, villes, fichesClient, client.id, client.nom])
 
-  const onEnregistre = useCallback((m: Partial<Operation>) => {
-    setOperation((o) => ({ ...o, ...m }))
+  /** Écriture d'un éditeur : la base, puis l'écran, et le fil qui en garde la trace. */
+  const enregistrer = useCallback(async (colonnes: ColonnesOperation) => {
+    await modifierOperation(operation.id, colonnes)
+    setOperation((o) => appliquerColonnes(o, colonnes))
     setVersionFil((v) => v + 1)
-  }, [])
+    if (colonnes.adresse) onTitre?.(colonnes.adresse)
+  }, [operation.id, onTitre])
 
   const recharger = useCallback(async () => {
     const frais = await chargerOperation(operation.id)
@@ -141,201 +153,285 @@ export default function FicheOperation({
   }
 
   const ouvrirEtape = (e: Etape | null) => { setCible(e); setFeuille('etape') }
+  const pretAttendu = ouverte && operation.etape === 'compromis' && !operation.dates.date_accord_pret && operation.financementMode !== 'comptant'
+  const ouvrirFinancement = pretAttendu && !lectureSeule ? () => setFeuille('financement') : undefined
+  const suivante = etapeSuivante(operation.etape)
+  const appel = personneAAppeler(client.personnes)
+  const autresAppels = client.personnes.filter((p) => p.telephone && p.id !== appel?.id)
+  const typeBien = libelleTypeBien(operation.typeBien)
+
+  // Le seul bouton principal, d'après le statut et les droits. `court` : « Acte » plutôt qu'« Acte authentique », sur téléphone
+  const principal = (classe = '', court = false): ReactNode => {
+    if (lectureSeule) {
+      return moi?.actif && !moiIntervenant && (
+        <button type="button" className={`cs-btn cs-btn-primary ${classe}`} onClick={() => void agir(() => rejoindre(operation.id, moi.id))}>
+          <UserPlusIcon size={15} strokeWidth={2} aria-hidden="true" />
+          Rejoindre l’opération
+        </button>
+      )
+    }
+    if (operation.statut === 'en_cours' && suivante) {
+      return (
+        <button type="button" className={`cs-btn cs-btn-primary ${classe}`} onClick={() => ouvrirEtape(suivante)}>
+          Passer à : {(court ? LIBELLES_ETAPE_COURTS : LIBELLES_ETAPE)[suivante]}
+          <ArrowRightIcon size={15} strokeWidth={2.2} aria-hidden="true" />
+        </button>
+      )
+    }
+    if (operation.statut === 'standby' || operation.statut === 'abandonnee') {
+      return (
+        <button type="button" className={`cs-btn cs-btn-primary ${classe}`} onClick={() => void agir(() => reprendre(operation.id))}>
+          {operation.statut === 'standby' ? <PlayIcon size={15} strokeWidth={2} aria-hidden="true" /> : <RotateCcwIcon size={15} strokeWidth={2} aria-hidden="true" />}
+          {operation.statut === 'standby' ? 'Reprendre' : 'Rouvrir'}
+        </button>
+      )
+    }
+    return null
+  }
+
+  const ecrire = peutEcrire(client.personnes)
+  const menu = (!lectureSeule || ecrire || autresAppels.length > 0) && (
+    <MenuActions libelle="Autres actions">
+      {autresAppels.map((p) => (
+        <LienMenu key={p.id} icone={PhoneIcon} href={lienTel(p.telephone!)} detail={afficherTelephone(p.telephone!)}>Appeler {nomPersonne(p) || 'l’autre personne'}</LienMenu>
+      ))}
+      {ecrire && <ElementMenu icone={MailIcon} onChoisir={() => setFeuille('ecrire')}>Écrire un mail</ElementMenu>}
+      {!lectureSeule && (
+        <>
+          {(ecrire || autresAppels.length > 0) && <SeparateurMenu />}
+          {ouvrirFinancement && <ElementMenu icone={BanknoteIcon} onChoisir={ouvrirFinancement}>Financement obtenu</ElementMenu>}
+          {ouverte && <ElementMenu icone={ListChecksIcon} onChoisir={() => ouvrirEtape(null)}>Autre étape</ElementMenu>}
+          {operation.statut === 'terminee' && <ElementMenu icone={RotateCcwIcon} onChoisir={() => ouvrirEtape(null)}>Revenir à une étape</ElementMenu>}
+          {operation.statut === 'en_cours' && <ElementMenu icone={CirclePauseIcon} onChoisir={() => void agir(() => mettreEnStandby(operation.id))}>Mettre en standby</ElementMenu>}
+          {moi?.admin && (
+            <ElementMenu
+              icone={UsersIcon}
+              onChoisir={() => {
+                setFeuille('rattacher')
+                if (!clientsRattachement) listerNomsClients().then(setClientsRattachement).catch((err) => setErreur(messageErreurOperation(err)))
+              }}
+            >
+              Rattacher à un autre client
+            </ElementMenu>
+          )}
+          {ouverte && <ElementMenu icone={CircleXIcon} danger onChoisir={() => setFeuille('abandon')}>Abandonner</ElementMenu>}
+        </>
+      )}
+    </MenuActions>
+  )
 
   return (
-    <div className="max-w-[1180px] mx-auto px-4 md:px-10 pt-8 pb-16">
-      <LienRetour href="/operations" libelle="Opérations" />
-
-      {/* En-tête */}
-      <div className="min-w-0">
-        <h1 className="cs-h1 [overflow-wrap:anywhere]">{operation.adresse}</h1>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px]" style={{ color: 'var(--cs-mist)' }}>
-          <PastilleEtape etape={operation.etape} />
-          <PastilleStatutOperation statut={operation.statut} etape={operation.etape} />
-          {operation.projetSupp && <span className="cs-pill" style={{ backgroundColor: 'var(--cs-ivory)', color: 'var(--cs-ink)', border: '1px solid var(--cs-line)' }}>Projet supp.</span>}
-          <Link href={`/clients/${client.id}`} className="font-semibold hover:underline" style={{ color: 'var(--cs-navy)' }}>{client.nom}</Link>
-          {[ville, libelleTypeBien(operation.typeBien)].filter(Boolean).map((t) => <span key={t}>{t}</span>)}
-          <span>
-            Référent : {referent
-              ? <span className="font-semibold" style={{ color: 'var(--cs-ink)' }}>{referent.nom}{referent.id === moi?.id ? ' (vous)' : ''}</span>
-              : <span className="font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>aucun</span>}
-          </span>
-        </div>
-        {operation.statut === 'abandonnee' && operation.motifAbandon && (
-          <p className="cs-sub mt-1">Motif : {LIBELLES_MOTIF_ABANDON[operation.motifAbandon]}{operation.dateCloture ? `, le ${operation.dateCloture.split('-').reverse().join('/')}` : ''}</p>
-        )}
-      </div>
-
-      {/* Actions d'étape et de statut */}
-      {!lectureSeule && (
-        <div className="mt-5 flex flex-wrap gap-2">
-          <BoutonsAvancement
-            etape={operation.etape} statut={operation.statut}
-            onEtape={ouvrirEtape}
-            onStandby={() => void agir(() => mettreEnStandby(operation.id))}
-            onReprendre={() => void agir(() => reprendre(operation.id))}
-            onAbandonner={() => setFeuille('abandon')}
-            apresPasser={ouverte && operation.etape === 'compromis' && !operation.dates.date_accord_pret && operation.financementMode !== 'comptant' && (
-              <button type="button" className="cs-btn cs-btn-gold" onClick={() => setFeuille('financement')}>
-                <BanknoteIcon size={15} strokeWidth={2} aria-hidden="true" />
-                Financement obtenu
-              </button>
-            )}
-            fin={moi?.admin && (
-              <button
-                type="button" className="cs-btn"
-                onClick={() => {
-                  setFeuille('rattacher')
-                  if (!clientsRattachement) listerNomsClients().then(setClientsRattachement).catch((err) => setErreur(messageErreurOperation(err)))
-                }}
-              >
-                Rattacher à un autre client
-              </button>
-            )}
-          />
-        </div>
-      )}
-
-      <div className="mt-4">
-        <ActionsRapides
-          personnes={client.personnes}
-          objet={[operation.adresse, ville].filter(Boolean).join(', ')}
-          lienWhatsapp={operation.lienWhatsapp}
-          lienCanva={operation.lienCanva}
-          lien3d={operation.lien3d}
-          ficheId={operation.ficheId}
-        />
-      </div>
-
-      <div className="mt-5 space-y-3 empty:hidden">
-        {creee && <Alerte ton="succes">Opération créée. Dates, montants et équipe se complètent ici : chaque bloc s’enregistre au fil de la saisie.</Alerte>}
-        {erreur && <Alerte ton="erreur">{erreur}</Alerte>}
-        {lectureSeule && (
-          <Alerte ton="attention">
-            {moi && !moi.actif ? (
-              'Lecture seule : votre compte n’est pas activé.'
-            ) : (
-              <span className="flex flex-wrap items-center gap-3">
-                Lecture seule : le chargé du client, ses intervenants et les admins modifient cette opération.
-                {moi && !moiIntervenant && (
-                  <button type="button" className="cs-btn" onClick={() => void agir(() => rejoindre(operation.id, moi.id))}>
-                    <UserPlusIcon size={15} strokeWidth={2} aria-hidden="true" />
-                    Rejoindre l’opération pour la modifier
-                  </button>
-                )}
+    <InscriptionsDeLaPage.Provider value={inscrire}>
+      <div className={`${LARGEUR_FICHE} pb-16 pt-4 sm:pt-8`}>
+        <EnTeteFiche
+          retour={{ href: '/operations', libelle: 'Opérations' }}
+          titre={(
+            <ChampModifiable
+              carte crayon libelle="Adresse" lectureSeule={lectureSeule} largeur={420} valeur={operation.adresse}
+              contenu={() => <EditeurAdresse adresse={operation.adresse} enregistrer={enregistrer} />}
+            />
+          )}
+          infos={(
+            <>
+              <PastilleStatutOperation statut={operation.statut} />
+              <Link href={`/clients/${client.id}`} className="cs-cible font-semibold hover:underline underline-offset-2" style={{ color: 'var(--cs-navy)' }}>{client.nom}</Link>
+              <InfoEnTete libelle="Ville" valeur={ville} manque="Ville" lectureSeule={lectureSeule} contenu={() => <EditeurVille villeId={operation.villeId} villeAutre={operation.villeAutre} villes={villes} enregistrer={enregistrer} />} />
+              <InfoEnTete libelle="Type de bien" valeur={typeBien} manque="Type de bien" lectureSeule={lectureSeule} contenu={() => <EditeurTypeBien typeBien={operation.typeBien} enregistrer={enregistrer} />} />
+              <span className="max-sm:hidden">
+                <ChampModifiable
+                  carte libelleVisible libelle="Référent" largeur={360} lectureSeule={!referentModifiable}
+                  valeur={(
+                    <>
+                      Référent : {referent
+                        ? <span className="font-semibold" style={{ color: 'var(--cs-navy)' }}>{referent.id === moi?.id ? 'vous' : nomMention(referent, comptes)}</span>
+                        : <span className="font-semibold" style={{ color: ouverte ? 'var(--cs-gold-ink)' : undefined }}>aucun</span>}
+                    </>
+                  )}
+                  contenu={() => (
+                    <EditeurReferent
+                      operation={operation} moi={moi} comptes={comptes}
+                      onConfier={(chargeId) => agir(() => modifierOperation(operation.id, { charge_id: chargeId }))}
+                    />
+                  )}
+                />
               </span>
-            )}
-          </Alerte>
-        )}
-        {operation.repriseNotion && <Alerte ton="attention">Opération reprise de Notion : son historique vient de l’ancienne base.</Alerte>}
-      </div>
+              {operation.projetSupp && (
+                <ChampModifiable
+                  carte libelle="Projet supp." lectureSeule={lectureSeule} largeur={300}
+                  valeur={<span className="cs-pill" style={{ backgroundColor: 'var(--cs-ivory)', color: 'var(--cs-ink)', border: '1px solid var(--cs-line)' }}>Projet supp.</span>}
+                  contenu={() => <EditeurProjetSupp projetSupp={operation.projetSupp} enregistrer={enregistrer} />}
+                />
+              )}
+            </>
+          )}
+          actions={(
+            <>
+              {appel && <BoutonAppel personne={appel} />}
+              <BoutonWhatsapp groupe={operation.lienWhatsapp} personne={appel} />
+              {menu}
+              {principal()}
+            </>
+          )}
+          menu={menu}
+        />
 
-      {/* Onglets sur téléphone et tablette */}
-      <div className="lg:hidden mt-6 flex gap-0.5 p-1 rounded-[11px] bg-white w-fit" style={{ border: '1px solid var(--cs-line)' }} role="tablist" aria-label="Contenu de l’opération">
-        {(['infos', 'fil'] as const).map((o) => (
-          <button
-            key={o}
-            type="button"
-            role="tab"
-            aria-selected={ongletMobile === o}
-            onClick={() => { setOngletMobile(o); setOngletChoisi(true) }}
-            className="cs-cible rounded-lg px-4 py-1.5 text-[13px] font-semibold"
-            style={{ backgroundColor: ongletMobile === o ? 'var(--cs-navy)' : 'transparent', color: ongletMobile === o ? '#fff' : 'var(--cs-mist)' }}
-          >
-            {o === 'infos' ? 'Infos' : 'Fil'}
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
-        <div className={`space-y-5 ${ongletMobile === 'infos' ? '' : 'hidden lg:block'}`} key={version}>
-          <BlocBien operation={operation} lectureSeule={lectureSeule} inscrire={inscrire} onEnregistre={onEnregistre} villes={villes} />
-          <BlocEquipe
-            operation={operation} intervenants={intervenants} moi={moi} comptes={comptes} peutModifier={peutModifier}
-            peutChangerReferent={referentModifiable} agir={agir}
-            onChangerReferent={(chargeId) => modifierOperation(operation.id, { charge_id: chargeId })}
-            onRejoindre={() => (moi ? rejoindre(operation.id, moi.id) : Promise.resolve())}
-            onAjouter={(userId, role) => ajouterIntervenant(operation.id, userId, role)}
-            onRetirer={(userId) => retirerIntervenant(operation.id, userId)}
-          />
-          <BlocDates operation={operation} lectureSeule={lectureSeule} inscrire={inscrire} onEnregistre={onEnregistre} />
-          <BlocPrix operation={operation} lectureSeule={lectureSeule} inscrire={inscrire} onEnregistre={onEnregistre} />
-          <BlocFinancement operation={operation} lectureSeule={lectureSeule} inscrire={inscrire} onEnregistre={onEnregistre} bareme={bareme} />
-          <BlocPartenaires
-            partenairesOperation={partenairesOp} partenaires={partenaires} peutModifier={peutModifier} agir={agir}
-            onAjouter={(partenaireId, role) => ajouterPartenaireOperation(operation.id, partenaireId, role)}
-            onRetirer={(partenaireId, role) => retirerPartenaireOperation(operation.id, partenaireId, role)}
-          />
-          <BlocFiche
-            operation={operation} fichesClient={fichesClient} comptes={comptes} peutModifier={peutModifier} agir={agir}
-            onRetenir={(ficheId) => modifierOperation(operation.id, { fiche_id: ficheId })}
-          />
-          <BlocLiens operation={operation} lectureSeule={lectureSeule} inscrire={inscrire} onEnregistre={onEnregistre} />
+        <div className="mt-4 space-y-3 empty:hidden">
+          {creee && <Alerte ton="succes">Opération créée. Un clic sur une info la complète : dates, montants, équipe. Tout s’enregistre au fil de la saisie.</Alerte>}
+          {erreur && <Alerte ton="erreur">{erreur}</Alerte>}
+          {lectureSeule && (
+            <Alerte ton="attention">
+              {moi && !moi.actif
+                ? 'Lecture seule : votre compte n’est pas activé.'
+                : 'Lecture seule : rejoignez l’opération pour la modifier. Le chargé du client, ses intervenants et les admins le peuvent déjà.'}
+            </Alerte>
+          )}
         </div>
 
-        <div className={ongletMobile === 'fil' ? '' : 'hidden lg:block'}>
-          <Section titre="Fil d’activité" id="bloc-fil">
+        <div className="mt-3.5 sm:mt-5">
+          <AvancementOperation operation={operation} ligne={ligne} lectureSeule={lectureSeule} enregistrer={enregistrer} onFinancement={ouvrirFinancement} />
+        </div>
+
+        {/* Sur téléphone, joindre le client et passer à la suite, sous l'échéance */}
+        <div className="mt-2.5 flex gap-2 empty:hidden sm:hidden">
+          {appel && <BoutonAppel personne={appel} icone className="w-[52px]" />}
+          <BoutonWhatsapp groupe={operation.lienWhatsapp} personne={appel} icone className="w-[52px]" />
+          {principal('min-w-0 flex-1', true)}
+        </div>
+
+        <div className="mt-3 sm:mt-5">
+          <OngletsFiche actif={onglet} onChange={(o) => { setOnglet(o); setOngletChoisi(true) }} libelle="Contenu de l’opération" />
+        </div>
+        <CorpsFiche
+          onglet={onglet}
+          fil={(
             <FilActivite
               filtre={{ operationId: operation.id }} clientId={client.id} initial={filInitial} version={versionFil} ctx={ctx}
               comptes={comptes} moi={moi} activiteCiblee={activiteCiblee}
               pointChantier={operation.etape === 'travaux' || operation.etape === 'decoration' || operation.etape === 'terminee'}
             />
-          </Section>
-        </div>
-      </div>
+          )}
+          infos={(
+            <InfosOperation
+              operation={operation} ligne={ligne} intervenants={intervenants} partenairesOperation={partenairesOp} moi={moi} comptes={comptes} villes={villes}
+              partenaires={partenaires} fichesClient={fichesClient} bareme={bareme} lectureSeule={lectureSeule} peutChangerReferent={referentModifiable}
+              enregistrer={enregistrer} agir={agir} onFinancement={ouvrirFinancement}
+              actions={{
+                changerReferent: (chargeId) => modifierOperation(operation.id, { charge_id: chargeId }),
+                rejoindre: () => (moi ? rejoindre(operation.id, moi.id) : Promise.resolve()),
+                ajouterIntervenant: (userId, role) => ajouterIntervenant(operation.id, userId, role),
+                retirerIntervenant: (userId) => retirerIntervenant(operation.id, userId),
+                ajouterPartenaire: (partenaireId, role) => ajouterPartenaireOperation(operation.id, partenaireId, role),
+                retirerPartenaire: (partenaireId, role) => retirerPartenaireOperation(operation.id, partenaireId, role),
+                retenirFiche: (ficheId) => modifierOperation(operation.id, { fiche_id: ficheId }),
+              }}
+            />
+          )}
+        />
 
-      <FeuilleEtape
-        ouverte={feuille === 'etape'} onOuverte={(o) => setFeuille(o ? 'etape' : null)} operation={operation} cibleInitiale={cible}
-        onValider={passerEtape}
+        <FeuilleEcrire
+          ouverte={feuille === 'ecrire'} onOuverte={(o) => setFeuille(o ? 'ecrire' : null)} personnes={client.personnes}
+          objet={[operation.adresse, ville].filter(Boolean).join(', ')}
+        />
+        <FeuilleEtape
+          ouverte={feuille === 'etape'} onOuverte={(o) => setFeuille(o ? 'etape' : null)} operation={operation} cibleInitiale={cible}
+          onValider={passerEtape}
+        />
+        <FeuilleFinancement
+          key={`financement-${version}`}
+          ouverte={feuille === 'financement'} onOuverte={(o) => setFeuille(o ? 'financement' : null)} operation={operation}
+          onValider={async (date, montant) => {
+            const ok = await agir(() => financementObtenu(operation.id, date, montant))
+            if (ok) setFeuille(null)
+            return ok
+          }}
+        />
+        <FeuilleAbandon
+          key={`abandon-${version}`}
+          ouverte={feuille === 'abandon'} onOuverte={(o) => setFeuille(o ? 'abandon' : null)}
+          onValider={async (motif) => {
+            const ok = await agir(() => abandonner(operation.id, motif))
+            if (ok) setFeuille(null)
+            return ok
+          }}
+        />
+        <FeuilleRattachement
+          key={`rattacher-${version}`}
+          ouverte={feuille === 'rattacher'} onOuverte={(o) => setFeuille(o ? 'rattacher' : null)}
+          clients={clientsRattachement} clientActuel={client.id} ficheRetenue={!!operation.ficheId}
+          onValider={async (clientId) => {
+            const ok = await agir(async () => {
+              if (operation.ficheId) await modifierOperation(operation.id, { fiche_id: null })
+              await modifierOperation(operation.id, { client_id: clientId })
+            })
+            // Client, fiches et droits changent avec lui : la page se relit entièrement
+            if (ok) window.location.assign(`/operations/${operation.id}`)
+            return ok
+          }}
+        />
+        <FeuilleFinDossier
+          ouverte={feuille === 'fin'} onOuverte={(o) => setFeuille(o ? 'fin' : null)} nomClient={client.nom}
+          onChoisir={async (statut) => {
+            try {
+              await modifierClient(client.id, { statut })
+              setClient((c) => ({ ...c, statut }))
+              setFeuille(null)
+              setVersionFil((v) => v + 1)
+              return true
+            } catch (err) {
+              setErreur(messageErreurOperation(err))
+              setFeuille(null)
+              return false
+            }
+          }}
+        />
+      </div>
+    </InscriptionsDeLaPage.Provider>
+  )
+}
+
+/** Info de l'en-tête (ville, type de bien) : modifiable sur grand écran, « + Ville » quand elle manque. */
+function InfoEnTete({ libelle, valeur, manque, lectureSeule, contenu }: {
+  libelle: string
+  valeur: string | null
+  manque: string
+  lectureSeule: boolean
+  contenu: () => ReactNode
+}) {
+  if (!valeur && lectureSeule) return null
+  // Toujours le même élément : une ville hors catalogue s'enregistre pendant qu'on la tape, la fenêtre reste ouverte
+  return (
+    <span className={valeur ? undefined : 'max-sm:hidden'}>
+      <ChampModifiable
+        carte libelle={libelle} largeur={320} lectureSeule={lectureSeule} contenu={contenu} apparence={valeur ? undefined : 'cs-ajout'} libelleVisible={!valeur}
+        valeur={valeur ?? <TexteAjout>{manque}</TexteAjout>}
       />
-      <FeuilleFinancement
-        key={`financement-${version}`}
-        ouverte={feuille === 'financement'} onOuverte={(o) => setFeuille(o ? 'financement' : null)} operation={operation}
-        onValider={async (date, montant) => {
-          const ok = await agir(() => financementObtenu(operation.id, date, montant))
-          if (ok) setFeuille(null)
+    </span>
+  )
+}
+
+/** Confier l'opération, depuis l'en-tête : une action explicite, la fenêtre se ferme quand elle a réussi. */
+function EditeurReferent({ operation, moi, comptes, onConfier }: {
+  operation: Operation
+  moi: Compte | null
+  comptes: Compte[]
+  onConfier: (chargeId: string) => Promise<boolean>
+}) {
+  const { fermer } = useEdition()
+  const referent = comptes.find((c) => c.id === operation.chargeId) ?? null
+  return (
+    <>
+      <EnteteEditeur titre="Référent" />
+      <p className="text-[14px] font-medium" style={{ color: 'var(--cs-ink)' }}>
+        {referent ? `${referent.nom}${referent.id === moi?.id ? ' (vous)' : ''}` : 'Aucun référent'}
+      </p>
+      <ChoixReferent
+        className="mt-3" chargeId={operation.chargeId} moi={moi} comptes={comptes}
+        onConfier={async (chargeId) => {
+          const ok = await onConfier(chargeId)
+          if (ok) void fermer()
           return ok
         }}
       />
-      <FeuilleAbandon
-        key={`abandon-${version}`}
-        ouverte={feuille === 'abandon'} onOuverte={(o) => setFeuille(o ? 'abandon' : null)}
-        onValider={async (motif) => {
-          const ok = await agir(() => abandonner(operation.id, motif))
-          if (ok) setFeuille(null)
-          return ok
-        }}
-      />
-      <FeuilleRattachement
-        key={`rattacher-${version}`}
-        ouverte={feuille === 'rattacher'} onOuverte={(o) => setFeuille(o ? 'rattacher' : null)}
-        clients={clientsRattachement} clientActuel={client.id} ficheRetenue={!!operation.ficheId}
-        onValider={async (clientId) => {
-          const ok = await agir(async () => {
-            if (operation.ficheId) await modifierOperation(operation.id, { fiche_id: null })
-            await modifierOperation(operation.id, { client_id: clientId })
-          })
-          // Client, fiches et droits changent avec lui : la page se relit entièrement
-          if (ok) window.location.assign(`/operations/${operation.id}`)
-          return ok
-        }}
-      />
-      <FeuilleFinDossier
-        ouverte={feuille === 'fin'} onOuverte={(o) => setFeuille(o ? 'fin' : null)} nomClient={client.nom}
-        onChoisir={async (statut) => {
-          try {
-            await modifierClient(client.id, { statut })
-            setClient((c) => ({ ...c, statut }))
-            setFeuille(null)
-            setVersionFil((v) => v + 1)
-            return true
-          } catch (err) {
-            setErreur(messageErreurOperation(err))
-            setFeuille(null)
-            return false
-          }
-        }}
-      />
-    </div>
+    </>
   )
 }

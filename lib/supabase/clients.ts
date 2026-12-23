@@ -466,6 +466,14 @@ export async function statutsAffiches(): Promise<Map<string, string>> {
   return new Map((data as { id: string; statut_affiche: string }[]).map((l) => [l.id, l.statut_affiche]))
 }
 
+/** Statut affiché d'un client (sa fiche, relu après chaque changement) ; null s'il est introuvable. */
+export async function statutAfficheDe(id: string): Promise<string | null> {
+  if (!UUID.test(id)) return null
+  const { data, error } = await createClient().from('clients_liste').select('statut_affiche').eq('id', id).maybeSingle()
+  if (error) throw error
+  return (data as { statut_affiche: string } | null)?.statut_affiche ?? null
+}
+
 /** Chargé de chaque client : les droits d'une opération en dépendent (peutModifierOperation). */
 export async function chargesDesClients(): Promise<Map<string, string | null>> {
   const { data, error } = await createClient().from('clients').select('id, charge_id')

@@ -25,6 +25,21 @@ export function correspondRecherche(client: Client, requete: string): boolean {
   return client.personnes.some((p) => p.telephone && chiffresTelephone(p.telephone).some((c) => c.includes(chiffres)))
 }
 
+/**
+ * Clients dont le nom contient tous les mots tapés (accents, casse et ordre ignorés) : ceux dont le nom commence par
+ * le premier mot d'abord, puis ceux dont un autre mot commence par lui. Rien tant que rien n'est tapé.
+ */
+export function chercherParNom<T extends { nom: string }>(clients: T[], requete: string): T[] {
+  const mots = cleRecherche(requete).split('-').filter(Boolean)
+  if (mots.length === 0) return []
+  const rang = (cle: string) => (cle.startsWith(mots[0]) ? 0 : cle.split('-').some((m) => m.startsWith(mots[0])) ? 1 : 2)
+  return clients
+    .map((client) => ({ client, cle: cleRecherche(client.nom) }))
+    .filter(({ cle }) => mots.every((m) => cle.includes(m)))
+    .sort((a, b) => rang(a.cle) - rang(b.cle) || a.client.nom.localeCompare(b.client.nom, 'fr', { sensitivity: 'base' }))
+    .map(({ client }) => client)
+}
+
 export interface CriteresRecherche {
   /** Ville du catalogue (id) ou ville hors catalogue (« hors:Niort »), '' pour toutes. */
   ville: string

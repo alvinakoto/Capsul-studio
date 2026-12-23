@@ -2,7 +2,7 @@
 
 État au 14 décembre 2026 : demandée par Alvin (« les infos que l'on voit depuis la vue doivent être modifiables rapidement, un peu comme sur Notion »), conception résumée à Alvin le même jour (feu vert, et « la même chose pour les opérations », panneau du bas validé sur téléphone), construite et vérifiée dans un navigateur sur une fausse base locale (section 6). Derrière `SUIVI_ACTIF`, comme les écrans concernés. Aucune migration.
 
-**Mise à jour du 23 décembre 2026** (lot 1 de la reprise de l'interface, `docs/v2/interface/README.md`) : sur téléphone, toute la carte ouvre la fiche ; le panneau s'ouvre par le crayon seul, en haut et non plus sur une info. À partir de 640 px, rien ne change.
+**Mise à jour du 23 décembre 2026** (lot 1 de la reprise de l'interface, `docs/v2/interface/README.md`) : sur téléphone, toute la carte ouvre la fiche ; le panneau s'ouvre par le crayon seul, en haut et non plus sur une info. À partir de 640 px, rien ne change. Le lot 2 (`docs/v2/interface/lot-2-fiches.md`) reprend la même modification sur place dans les deux fiches, avec les mêmes éditeurs.
 
 ## En bref
 
@@ -29,7 +29,7 @@
 | Opérations | Étape et statut | Actions de la fiche (`BoutonsAvancement`) : Passer à, Autre étape, Standby, Reprendre, Abandonner, Rouvrir, Revenir à une étape. Sur ordinateur et tablette, une flèche « Passer à : … » dans la barre de la carte ouvre directement la feuille d'étape |
 | Opérations | Référent | Choix de la fiche (`ChoixReferent`), réservé au référent en place et aux admins |
 | Opérations | Dates à compléter | « Début des travaux », « Fin des travaux »… : la date manquante se saisit sur place |
-| Opérations | Prochaine échéance | La date qui la porte (« Acte dans 12 j » : l'acte prévu). Limite de prêt : rappel de l'avenant, sans confirmation, comme le bloc Dates de la fiche |
+| Opérations | Prochaine échéance | La date qui la porte (« Acte dans 12 j » : l'acte prévu). Limite de prêt : rappel de l'avenant, sans confirmation, comme sur la fiche |
 | Opérations | Projet supp. | Oui ou non |
 | Opérations | Motif d'abandon | Motifs saisis ; « Archivé dans Notion » se remplace mais ne se choisit pas |
 
@@ -48,21 +48,22 @@ Restent en lecture : tâches et dernière activité (calculées), date de clôtu
 
 ## 3. Où est le code
 
-- `components/suivi/edition.tsx` : `ChampModifiable` (fenêtre ancrée), `PanneauModification` et `SectionPanneau` (panneau du bas), `TitreModifiable` (lien, crayon ou cadenas), `CrayonOuCadenas`, `LIEN_CARTE` et `COIN_CARTE` (carte sur téléphone), `EnteteEditeur`, `useFermetureApresChoix`. Styles `cs-modifiable` et `cs-fenetre` dans `app/globals.css`.
-- `components/clients/EditionClient.tsx` : éditeurs, panneau, carte et colonnes du tableau des clients.
-- `components/operations/EditionOperation.tsx` : éditeurs, panneau, carte (`CarteOperationModifiable`) et colonnes du tableau des opérations. `CarteOperation` est la carte de la fiche client : un lien.
+- `components/suivi/edition.tsx` : `ChampModifiable` (fenêtre ancrée ; sur une fiche au téléphone, feuille en bas d'écran), `PanneauModification` et `SectionPanneau` (panneau du bas), `TitreModifiable` (lien, crayon ou cadenas), `CrayonOuCadenas`, `LIEN_CARTE` et `COIN_CARTE` (carte sur téléphone), `EnteteEditeur`, `useFermetureApresChoix`. Styles `cs-modifiable` et `cs-fenetre` dans `app/globals.css`.
+- `components/clients/editeurs.tsx` et `components/operations/editeurs.tsx` : les éditeurs, partagés par les listes et par les fiches.
+- `components/clients/EditionClient.tsx` : panneau, carte et colonnes du tableau des clients.
+- `components/operations/EditionOperation.tsx` : panneau, carte (`CarteOperationModifiable`) et colonnes du tableau des opérations.
 - `components/ui/tableau.tsx` : `ouvrirAuClic={false}`, la ligne n'ouvre plus rien.
 - `components/ui/message.tsx` : message flottant en bas d'écran, partagé avec la vue Gantt.
 
 ## 4. Partagé avec les fiches (importer, ne jamais recopier)
 
-- `components/clients/saisiesClient.tsx` : `usePersonneEnregistree`, `AjoutPersonne`, `useCriteresEnregistres`, `ChoixCharge`, `BandeauACompleter`, utilisés par `FicheClient.tsx`.
-- `components/operations/BoutonsAvancement.tsx` (en-tête de la fiche opération) et `ChoixReferent` (`EquipeOperation.tsx`, bloc Équipe).
-- Contrôles dans `lib/supabase/clients.ts` (`erreurNomClient`, `erreurDateSignature`) et `lib/supabase/operations.ts` (`erreurAdresseOperation`, `erreurVilleAutre`), utilisés par les blocs Dossier et Bien des fiches. `prochaineEcheance` rend aussi la colonne de l'échéance (`cle`), `fusionnerColonnes` reporte une écriture dans la ligne affichée en attendant la relecture.
+- Les éditeurs eux-mêmes (section 3), et `components/clients/saisiesClient.tsx` dont ils se servent : `usePersonneEnregistree`, `AjoutPersonne`, `useCriteresEnregistres`, `ChoixCharge`.
+- `ChoixReferent` (`EquipeOperation.tsx`). `BoutonsAvancement.tsx` ne sert plus qu'aux listes : la fiche a un seul bouton principal et un menu, avec les mêmes conditions.
+- Contrôles dans `lib/supabase/clients.ts` (`erreurNomClient`, `erreurDateSignature`) et `lib/supabase/operations.ts` (`erreurAdresseOperation`, `erreurVilleAutre`), utilisés par les éditeurs. `prochaineEcheance` rend aussi la colonne de l'échéance (`cle`), `fusionnerColonnes` reporte une écriture dans la ligne affichée en attendant la relecture.
 
 ## 5. Tests
 
-- `npx tsx test/operations.ts` (127 vérifications, dont les contrôles, la colonne de chaque échéance, le report des colonnes et les règles de la liste) et `npx tsx test/suivi.ts` (143, dont le nom, la date de signature et les droits d'un intervenant).
+- `npx tsx test/operations.ts` (158 vérifications, dont les contrôles, la colonne de chaque échéance, le report des colonnes et les règles de la liste) et `npx tsx test/suivi.ts` (143, dont le nom, la date de signature et les droits d'un intervenant).
 - Navigateur (Playwright, hors dépôt), sur une fausse base locale qui imite l'authentification et PostgREST avec des données fictives, sans toucher la recette : 27 vérifications sur l'écran Clients, 25 sur Opérations, 13 de non-régression des fiches et du Gantt, plus une écriture refusée (fenêtre ouverte, message, réessai) et un client confié qui quitte « Mes clients ». Aucune erreur dans la console.
 - Largeur des tableaux : aucun défilement à 1 280 et 1 440 px ; à 1 024 px, le défilement dans la carte existait déjà (160 et 190 px avant, 169 et 190 px après).
 

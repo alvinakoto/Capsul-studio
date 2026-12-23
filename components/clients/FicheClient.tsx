@@ -2,41 +2,44 @@
 
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { PlusIcon, StarIcon, Trash2Icon } from 'lucide-react'
-import ActionsContact from './ActionsContact'
-import ChampsPersonne from './ChampsPersonne'
-import CriteresClient from './CriteresClient'
-import OrigineClient from './OrigineClient'
-import PastilleStatut from './PastilleStatut'
-import { Alerte, Champ, GroupePuces, Puce, Section, decritPar, styleErreur } from './champs'
-import { AjoutPersonne, BandeauACompleter, ChoixCharge, useCriteresEnregistres, usePersonneEnregistree } from './saisiesClient'
-import { Textarea } from '@/components/ui/textarea'
-import { EtatBloc, ErreurBloc, Lecture, Vide, useBloc, useInscriptions, type Inscrire } from '@/components/suivi/blocs'
-import type { Compte } from '@/lib/supabase/charge'
-import type { Partenaire } from '@/lib/supabase/partenaires'
+import { CheckIcon, FilePlusIcon, FolderPenIcon, HousePlusIcon, MailIcon, PhoneIcon } from 'lucide-react'
 import {
-  LIMITES_CLIENT, changerPersonnePrincipale, erreurDateSignature, erreurNomClient, erreursOrigine, messageErreurClient,
-  modifierClient, nomPersonne, origineDepuisClient, origineVersModification, peutModifierClient, peutReattribuerClient,
-  retirerPersonne, sansChargeActif,
-  type Client, type Personne, type SaisieOrigine,
+  EditeurCharge, EditeurCriteres, EditeurNom, EditeurNouvellePersonne, EditeurOrigine, EditeurPersonne, EditeurSignature, EditeurStatut,
+  EditeurTypeClient,
+} from './editeurs'
+import InfosClient, { apporteurDuClient, type PanneauClient } from './InfosClient'
+import OperationsClient from './OperationsClient'
+import PastilleStatut from './PastilleStatut'
+import { Alerte } from './champs'
+import FilActivite from '@/components/operations/FilActivite'
+import { BoutonAppel, BoutonWhatsapp, personneAAppeler } from '@/components/suivi/contact'
+import { ChampModifiable } from '@/components/suivi/edition'
+import { Ajouter, Bandeau, CelluleBandeau, CorpsFiche, EnTeteFiche, LARGEUR_FICHE, OngletsFiche, useSaisieGardee, type OngletFiche } from '@/components/suivi/fiche'
+import { ElementMenu, LienMenu, MenuActions, SeparateurMenu } from '@/components/ui/menu'
+import type { ContexteFil } from '@/lib/data/activites'
+import { LIBELLES_MANQUE, manquesClient, rechercheClient, resumeOperations, trierOperationsClient, type ManqueClient } from '@/lib/data/ficheClient'
+import { nomMention } from '@/lib/data/mentions'
+import { LIBELLES_ORIGINE, LIBELLES_TYPE_CLIENT } from '@/lib/data/suivi'
+import type { Ville } from '@/lib/data/villes'
+import type { Compte } from '@/lib/supabase/charge'
+import {
+  messageErreurClient, modifierClient, nomPersonne, peutModifierClient, peutReattribuerClient, sansChargeActif, statutAfficheDe, type Client,
 } from '@/lib/supabase/clients'
 import {
-  DESCRIPTIONS_EXPLOITATION, LIBELLES_EXPLOITATION, LIBELLES_ORIGINE, LIBELLES_STATUT_CLIENT, LIBELLES_TYPE_CLIENT,
-  STATUTS_CLIENT, TYPES_CLIENT, type StatutClient, type TypeClient,
-} from '@/lib/data/suivi'
-import type { Ville } from '@/lib/data/villes'
+  delierFiche, fichesRetenues, lierFiche, liensEcrire, listerFichesClient, listerMesFichesLibres, messageErreurOperation,
+  type Evenement, type FicheResume, type LigneTableau,
+} from '@/lib/supabase/operations'
+import type { Partenaire } from '@/lib/supabase/partenaires'
+import { dateLongue } from '@/lib/utils/dates'
 import { euros } from '@/lib/utils/format'
-import { aujourdhuiParis, dateLongue } from '@/lib/utils/dates'
-import { afficherTelephone } from '@/lib/utils/telephone'
-import { LienRetour } from '@/components/layout/retour'
+import { afficherTelephone, lienTel } from '@/lib/utils/telephone'
+import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
 
-// Fiche d'un client (spécification v2, section 9, écran 5), au sprint 1 :
-// personnes, dossier (statut, type, date), chargé, critères, origine et notes.
-// Chaque bloc s'enregistre seul, 0,8 s après la dernière frappe
-// (useEnregistrementAuto), avec son état visible. Le chargé, la personne
-// principale, l'ajout et le retrait d'une personne sont des actions explicites.
-// Sans droit de modification (option 2), tout est en lecture. Les fiches
-// proposées, opérations, tâches, documents et le fil arrivent aux sprints suivants.
+// Fiche d'un client (spécification v2, section 9, écran 5 ; lot 2 de la reprise de l'interface, docs/v2/interface) :
+// même modèle que la fiche d'une opération. Son numéro et l'essentiel en tête, ses opérations et le fil au centre, les
+// infos à droite, en lecture. Une info se modifie d'un clic et s'enregistre seule ; ce qui manque est une action en or.
+// Lier une fiche, changer de chargé ou de personne principale restent des actions explicites. Sans droit de
+// modification (option 2), tout est en lecture. Sous 1 120 px, le fil et les infos sont en onglets.
 
 interface Props {
   clientInitial: Client
@@ -48,58 +51,218 @@ interface Props {
   parrains: { id: string; nom: string }[]
   /** Arrivée depuis « Nouveau client » : message de confirmation. */
   cree: boolean
-  /** Statut déduit des opérations (vue clients_liste : Sous projet, Sous offre ou Standby), s'il diffère du statut saisi. */
-  statutDeduit?: string | null
+  /** Statut affiché (vue clients_liste) : déduit de ses opérations, sinon le statut saisi. */
+  statutInitial: string
   /** Je suis intervenant de l'une de ses opérations : je peux le modifier (option 2), pas le réattribuer. */
-  intervient?: boolean
-  /** Opérations, fiches et fil du client (sprint 2), rendus après les blocs (components/clients/SuiviClient.tsx). */
-  suivi?: (contexte: { peutModifier: boolean; onStatut: (statut: StatutClient) => void }) => ReactNode
+  intervient: boolean
+  operations: LigneTableau[]
+  fiches: FicheResume[]
+  /** Mes fiches sans client, à lier. */
+  mesFiches: FicheResume[]
+  /** Fiches retenues par une opération. */
+  retenues: Set<string>
+  filInitial: Evenement[]
+  /** Commentaire à montrer à l'arrivée (lien d'une notification). */
+  activiteCiblee?: number | null
+  /** Nom modifié : l'onglet du navigateur suit. */
+  onTitre?: (titre: string) => void
 }
 
-export default function FicheClient({ clientInitial, moi, comptes, villes, partenaires: partenairesInitiaux, parrains, cree, statutDeduit, intervient = false, suivi }: Props) {
-  const [client, setClient] = useState(clientInitial)
-  const [partenaires, setPartenaires] = useState(partenairesInitiaux)
-  const majClient = useCallback((m: Partial<Client>) => setClient((c) => ({ ...c, ...m })), [])
+// Onglet Fil | Infos (petit écran), gardé pour l'onglet du navigateur (lib/hooks/etatGarde.ts) ; le fil d'abord
+const validerOnglet = parmi<OngletFiche>(['fil', 'infos'])
 
-  // Enregistrements en attente de chaque bloc, vidés avant de changer de chargé
-  // (sans quoi une modification partirait après la perte du droit de modifier)
-  const { inscrire, toutEnregistrer } = useInscriptions()
+export default function FicheClient({
+  clientInitial, moi, comptes, villes, partenaires: partenairesInitiaux, parrains, cree, statutInitial, intervient, operations: operationsInitiales,
+  fiches: fichesInitiales, mesFiches: mesFichesInitiales, retenues: retenuesInitiales, filInitial, activiteCiblee = null, onTitre,
+}: Props) {
+  const [client, setClient] = useState(clientInitial)
+  const [statutAffiche, setStatutAffiche] = useState(statutInitial)
+  const [partenaires, setPartenaires] = useState(partenairesInitiaux)
+  const [fiches, setFiches] = useState({ liees: fichesInitiales, libres: mesFichesInitiales, retenues: retenuesInitiales })
+  const [versionFil, setVersionFil] = useState(0)
+  const [erreur, setErreur] = useState<string | null>(null)
+  const [panneau, setPanneau] = useState<PanneauClient | null>(null)
+  const [completion, setCompletion] = useState(false)
+  const [proposerSousProposition, setProposerSousProposition] = useState(false)
+  const [ongletGarde, setOnglet] = useEtatGarde<OngletFiche>('capsul.client.onglet-mobile', 'fil', { portee: 'onglet', valider: validerOnglet })
+  const [ongletChoisi, setOngletChoisi] = useState(false)
+  const onglet = activiteCiblee && !ongletChoisi ? 'fil' : ongletGarde
+  const operations = useMemo(() => trierOperationsClient(operationsInitiales), [operationsInitiales])
+
+  /** Ce qui vient d'être enregistré : reporté à l'écran, le fil relu, et le statut affiché s'il a pu changer. */
+  const onEnregistre = useCallback((m: Partial<Client>) => {
+    setClient((c) => ({ ...c, ...m }))
+    setVersionFil((v) => v + 1)
+    if (m.nom) onTitre?.(m.nom)
+    if (m.statut) statutAfficheDe(clientInitial.id).then((s) => setStatutAffiche(s ?? m.statut!)).catch(() => setStatutAffiche(m.statut!))
+  }, [clientInitial.id, onTitre])
 
   const peutModifier = peutModifierClient(client.chargeId, moi, comptes, intervient)
   const peutReattribuer = peutReattribuerClient(client.chargeId, moi, comptes)
   const lectureSeule = !peutModifier
+  if (lectureSeule && panneau) setPanneau(null)
   const charge = comptes.find((c) => c.id === client.chargeId) ?? null
   const sansCharge = sansChargeActif(client.chargeId, comptes)
 
-  const ajouterPartenaire = (p: Partenaire) =>
-    setPartenaires((liste) => [...liste, p].sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' })))
+  const ajouterPartenaire = useCallback((p: Partenaire) =>
+    setPartenaires((liste) => [...liste, p].sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }))), [])
+
+  // ─── Fiches d'analyse : actions explicites, puis relecture ──────────────────
+
+  const agirSurFiches = async (action: () => Promise<unknown>): Promise<boolean> => {
+    setErreur(null)
+    try {
+      await action()
+      const [liees, libres, retenues] = await Promise.all([
+        listerFichesClient(client.id), moi?.actif ? listerMesFichesLibres(moi.id) : Promise.resolve([]), fichesRetenues(client.id),
+      ])
+      setFiches({ liees, libres, retenues })
+      setVersionFil((v) => v + 1)
+      return true
+    } catch (err) {
+      setErreur(messageErreurOperation(err))
+      return false
+    }
+  }
+  const lier = async (ficheId: string) => {
+    const premiere = fiches.liees.length === 0
+    const ok = await agirSurFiches(() => lierFiche(ficheId, client.id))
+    if (ok && premiere && client.statut === 'libre' && peutModifier) setProposerSousProposition(true)
+    return ok
+  }
+
+  const marquerComplet = async () => {
+    setErreur(null)
+    setCompletion(true)
+    try {
+      await modifierClient(client.id, { aCompleter: false })
+      onEnregistre({ aCompleter: false })
+    } catch (err) {
+      setErreur(messageErreurClient(err))
+    } finally {
+      setCompletion(false)
+    }
+  }
+
+  // ─── Fil ────────────────────────────────────────────────────────────────────
+
+  const ctx = useMemo<ContexteFil>(() => ({
+    nomCompte: (id) => comptes.find((c) => c.id === id)?.nom ?? null,
+    nomPartenaire: (id) => partenaires.find((p) => p.id === id)?.nom ?? null,
+    nomVille: (id) => villes.find((v) => v.id === id)?.nom ?? null,
+    nomFiche: (id) => fiches.liees.find((f) => f.id === id)?.nom ?? null,
+    nomClient: (id) => (id === client.id ? client.nom : null),
+  }), [comptes, partenaires, villes, fiches.liees, client.id, client.nom])
+  const nomOperation = useCallback((id: string) => operations.find((o) => o.id === id)?.adresse ?? null, [operations])
+
+  // ─── Éditeurs ouverts par l'en-tête, le bandeau et la liste de ce qui manque ─
+
+  const commun = { client, onEnregistre }
+  const saisies: Record<ManqueClient, () => ReactNode> = {
+    personne: () => <EditeurNouvellePersonne {...commun} />,
+    telephone: () => <EditeurPersonne {...commun} personne={client.personnes[0]} contact={false} />,
+    mail: () => <EditeurPersonne {...commun} personne={client.personnes[0]} contact={false} />,
+    charge: () => <EditeurCharge {...commun} moi={moi} comptes={comptes} peutReattribuer={peutReattribuer} />,
+    origine: () => <EditeurOrigine {...commun} partenaires={partenaires} onPartenaireCree={ajouterPartenaire} parrains={parrains} />,
+    budget: () => <EditeurCriteres {...commun} villes={villes} parties={['budget']} />,
+    exploitations: () => <EditeurCriteres {...commun} villes={villes} parties={['exploitations']} />,
+    villes: () => <EditeurCriteres {...commun} villes={villes} parties={['villes']} />,
+    signature: () => <EditeurSignature {...commun} />,
+  }
+  const manques = client.aCompleter ? manquesClient(client, { statut: statutAffiche, sansCharge }) : []
+  // Une saisie ouverte reste dans la liste jusqu'à sa fermeture, même une fois enregistrée
+  const { gardee, suivre } = useSaisieGardee<ManqueClient>()
+  const demandes = (Object.keys(LIBELLES_MANQUE) as ManqueClient[]).filter((m) => manques.includes(m) || gardee(m))
+
+  const appel = personneAAppeler(client.personnes)
+  const autresAppels = client.personnes.filter((p) => p.telephone && p.id !== appel?.id)
+  const mails = liensEcrire(client.personnes.map((p) => p.email ?? ''), '')
+  const resume = resumeOperations(operations)
+  const cherche = rechercheClient(client, villes)
+  const apporteur = apporteurDuClient(client, partenaires, parrains)
+
+  const boutonMail = (icone: boolean) => mails && (
+    <a href={mails.mailto} className={`cs-btn shrink-0 ${icone ? 'w-[52px] px-0' : ''}`} aria-label={`Écrire un mail à ${client.nom}`}>
+      <MailIcon size={icone ? 19 : 15} strokeWidth={2} aria-hidden="true" />
+      {!icone && 'Mail'}
+    </a>
+  )
+  const menu = (
+    <MenuActions libelle="Autres actions">
+      {autresAppels.map((p) => (
+        <LienMenu key={p.id} icone={PhoneIcon} href={lienTel(p.telephone!)} detail={afficherTelephone(p.telephone!)}>Appeler {nomPersonne(p) || 'l’autre personne'}</LienMenu>
+      ))}
+      {mails && <LienMenu icone={MailIcon} href={mails.outlook} externe>Écrire depuis Outlook sur le web</LienMenu>}
+      {(autresAppels.length > 0 || mails) && (peutModifier || moi?.actif) && <SeparateurMenu />}
+      {peutModifier && <LienMenu icone={HousePlusIcon} href={`/operations/nouvelle?client=${client.id}`}>Nouvelle opération</LienMenu>}
+      {moi?.actif && <LienMenu icone={FilePlusIcon} href={`/projets/nouveau?client=${client.id}`}>Nouvelle fiche d’analyse</LienMenu>}
+      {peutModifier && <ElementMenu icone={FolderPenIcon} onChoisir={() => setPanneau('dossier')}>Modifier le dossier</ElementMenu>}
+    </MenuActions>
+  )
+
+  // Dossier repris sans fiche client : ce qui manque, à remplir d'un clic. Au-dessus du bandeau ; sur téléphone, en
+  // tête de l'onglet Infos, pour laisser la place aux opérations et au fil
+  const aCompleter = client.aCompleter && !lectureSeule && (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border px-4 py-2 pointer-coarse:gap-y-1 pointer-coarse:py-1" style={{ backgroundColor: 'var(--cs-gold-wash)', borderColor: '#E9D9BC' }} role="group" aria-label="Dossier à compléter">
+      <span className="text-[13px] font-bold" style={{ color: 'var(--cs-gold-deep)' }}>{demandes.length > 0 ? 'Il manque :' : 'Rien ne manque : le dossier est complet.'}</span>
+      {demandes.map((m) => (
+        <Ajouter key={m} libelle={LIBELLES_MANQUE[m]} largeur={m === 'villes' || m === 'origine' ? 480 : 420} contenu={saisies[m]} onOuvert={suivre(m)} className="!text-[var(--cs-gold-deep)] hover:!bg-[#EFE2C8]" />
+      ))}
+      <button type="button" className="cs-ajout !text-[var(--cs-navy)] hover:!bg-[#EFE2C8] disabled:opacity-60 sm:ml-auto" disabled={completion} onClick={marquerComplet}>
+        <CheckIcon size={15} strokeWidth={2.4} aria-hidden="true" />
+        {completion ? 'Enregistrement…' : 'Marquer comme complété'}
+      </button>
+    </div>
+  )
 
   return (
-    <div className="max-w-[880px] mx-auto px-4 md:px-10 pt-8 pb-16">
-      <LienRetour href="/clients" libelle="Clients" />
-
-      <div className="min-w-0">
-        <h1 className="cs-h1 [overflow-wrap:anywhere]">{client.nom}</h1>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px]" style={{ color: 'var(--cs-mist)' }}>
-          <PastilleStatut statut={statutDeduit ?? client.statut} />
-          {statutDeduit && <span>Statut saisi : {LIBELLES_STATUT_CLIENT[client.statut]}</span>}
-          <span>
-            {sansCharge ? (
-              <span className="font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>Sans chargé</span>
-            ) : (
-              <>Chargé : <span className="font-semibold" style={{ color: 'var(--cs-ink)' }}>{charge?.nom}{charge?.id === moi?.id ? ' (vous)' : ''}</span></>
+    <div className={`${LARGEUR_FICHE} pb-16 pt-4 sm:pt-8`}>
+      <EnTeteFiche
+        retour={{ href: '/clients', libelle: 'Clients' }}
+        titre={<ChampModifiable carte crayon libelle="Nom affiché" lectureSeule={lectureSeule} largeur={420} valeur={client.nom} contenu={() => <EditeurNom {...commun} />} />}
+        infos={(
+          <>
+            <ChampModifiable
+              carte libelle="Statut" lectureSeule={lectureSeule} largeur={360} valeur={<PastilleStatut statut={statutAffiche} />}
+              contenu={() => <EditeurStatut {...commun} statutAffiche={statutAffiche} />}
+            />
+            {client.typeClient !== 'particulier' && (
+              <ChampModifiable carte libelle="Type de client" lectureSeule={lectureSeule} largeur={340} valeur={LIBELLES_TYPE_CLIENT[client.typeClient]} contenu={() => <EditeurTypeClient {...commun} />} />
             )}
-          </span>
-          {client.dateSignature && <span>Client depuis le {dateLongue(client.dateSignature)}</span>}
-        </div>
+            <ChampModifiable
+              carte libelleVisible libelle="Chargé" lectureSeule={lectureSeule} largeur={400} contenu={saisies.charge}
+              valeur={sansCharge
+                ? <span className="font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>Sans chargé</span>
+                : <>Chargé : <span className="font-semibold" style={{ color: 'var(--cs-navy)' }}>{charge && (charge.id === moi?.id ? 'vous' : nomMention(charge, comptes))}</span></>}
+            />
+            {client.dateSignature && (
+              <span className="max-sm:hidden">
+                <ChampModifiable carte libelleVisible libelle="Date de signature" lectureSeule={lectureSeule} largeur={300} valeur={`Client depuis le ${dateLongue(client.dateSignature)}`} contenu={saisies.signature} />
+              </span>
+            )}
+          </>
+        )}
+        actions={(
+          <>
+            {appel && <BoutonAppel personne={appel} numero />}
+            <BoutonWhatsapp personne={appel} />
+            {boutonMail(false)}
+            {menu}
+          </>
+        )}
+        menu={menu}
+      />
+
+      {/* Sur téléphone, joindre le client en un appui */}
+      <div className="mt-3 flex gap-2 empty:hidden sm:hidden">
+        {appel && <BoutonAppel personne={appel} numero className="min-w-0 flex-1 !text-[14.5px]" />}
+        <BoutonWhatsapp personne={appel} icone className="w-[52px]" />
+        {boutonMail(true)}
       </div>
 
-      <div className="mt-5 space-y-3 empty:hidden">
-        {cree && (
-          <Alerte ton="succes">
-            Client créé. Critères, notes et autres personnes se complètent ici quand vous voulez : chaque bloc s’enregistre au fil de la saisie.
-          </Alerte>
-        )}
+      <div className="mt-4 space-y-3 empty:hidden">
+        {cree && <Alerte ton="succes">Client créé. Un clic sur une info la complète : critères, notes, autres personnes. Tout s’enregistre au fil de la saisie.</Alerte>}
+        {erreur && <Alerte ton="erreur">{erreur}</Alerte>}
         {lectureSeule && (
           <Alerte ton="attention">
             {moi && !moi.actif
@@ -107,401 +270,78 @@ export default function FicheClient({ clientInitial, moi, comptes, villes, parte
               : `Lecture seule : seuls ${charge ? `son chargé (${charge.nom})` : 'son chargé'}, les intervenants de ses opérations et les admins modifient ce client.`}
           </Alerte>
         )}
-        {client.aCompleter && <BandeauACompleter client={client} lectureSeule={lectureSeule} onComplete={() => majClient({ aCompleter: false })} />}
+        {aCompleter && <div className="max-sm:hidden">{aCompleter}</div>}
       </div>
 
-      <div className="mt-6 space-y-5">
-        <BlocPersonnes client={client} lectureSeule={lectureSeule} inscrire={inscrire} />
-        <BlocDossier client={client} lectureSeule={lectureSeule} inscrire={inscrire} onEnregistre={majClient} />
-        <BlocCharge
-          client={client} moi={moi} comptes={comptes} peutReattribuer={peutReattribuer}
-          toutEnregistrer={toutEnregistrer} onReattribue={(chargeId) => majClient({ chargeId })}
-        />
-        <BlocCriteres client={client} villes={villes} lectureSeule={lectureSeule} inscrire={inscrire} />
-        <BlocOrigine
-          client={client} lectureSeule={lectureSeule} inscrire={inscrire}
-          partenaires={partenaires} onPartenaireCree={ajouterPartenaire} parrains={parrains}
-        />
-        <BlocNotes client={client} lectureSeule={lectureSeule} inscrire={inscrire} />
-        {suivi?.({ peutModifier, onStatut: (statut) => majClient({ statut }) })}
-      </div>
-    </div>
-  )
-}
-
-// ─── Personnes ────────────────────────────────────────────────────────────────
-
-function BlocPersonnes({ client, lectureSeule, inscrire }: { client: Client; lectureSeule: boolean; inscrire: Inscrire }) {
-  const [personnes, setPersonnes] = useState(client.personnes)
-  const [ajout, setAjout] = useState(false)
-  const [erreur, setErreur] = useState<string | null>(null)
-  const principale = personnes.find((p) => p.principale) ?? null
-  const majPersonne = useCallback((id: string, colonnes: Partial<Personne>) =>
-    setPersonnes((liste) => liste.map((p) => (p.id === id ? { ...p, ...colonnes } : p))), [])
-
-  const definirPrincipale = async (id: string) => {
-    setErreur(null)
-    try {
-      await changerPersonnePrincipale(id, principale?.id ?? null)
-      setPersonnes((liste) => liste.map((p) => ({ ...p, principale: p.id === id })))
-    } catch (err) {
-      setErreur(messageErreurClient(err))
-    }
-  }
-
-  const retirer = async (id: string) => {
-    setErreur(null)
-    try {
-      await retirerPersonne(id)
-      setPersonnes((liste) => liste.filter((p) => p.id !== id))
-    } catch (err) {
-      setErreur(messageErreurClient(err))
-    }
-  }
-
-  return (
-    <Section id="personnes" titre="Personnes" description={lectureSeule ? undefined : 'Chaque fiche de personne s’enregistre seule.'}>
-      {erreur && <Alerte ton="erreur" className="mb-4">{erreur}</Alerte>}
-      {personnes.length === 0 && !ajout && (
-        <p className="cs-sub mb-4">Aucune personne enregistrée pour ce client.</p>
-      )}
-      <ul className="grid gap-3">
-        {personnes.map((p) => (
-          <li key={p.id}>
-            <CartePersonne
-              personne={p} lectureSeule={lectureSeule} inscrire={inscrire}
-              onEnregistree={(colonnes) => majPersonne(p.id, colonnes)}
-              onPrincipale={() => definirPrincipale(p.id)} onRetirer={() => retirer(p.id)}
-            />
-          </li>
-        ))}
-      </ul>
-      {!lectureSeule && (
-        ajout ? (
-          <AjoutPersonne
-            clientId={client.id} principale={!principale}
-            onAjoutee={(p) => { setPersonnes((liste) => [...liste, p]); setAjout(false) }}
-            onAnnuler={() => setAjout(false)}
+      <div className="cs-card mt-5 overflow-hidden max-sm:hidden">
+        <Bandeau entier>
+          <CelluleBandeau libelle="Opérations" valeur={resume.valeur} detail={resume.detail ?? undefined} lectureSeule />
+          <CelluleBandeau libelle="Budget" valeur={client.budget !== null ? euros(client.budget) : null} lectureSeule={lectureSeule} largeur={320} contenu={saisies.budget} />
+          <CelluleBandeau
+            libelle="Cherche" lectureSeule={lectureSeule} largeur={480} nom="Ce que le client cherche"
+            valeur={cherche.exploitations ?? cherche.villes} detail={cherche.exploitations && cherche.villes ? cherche.ou : undefined}
+            contenu={() => <EditeurCriteres {...commun} villes={villes} parties={['exploitations', 'villes']} />}
           />
-        ) : (
-          <button type="button" onClick={() => setAjout(true)} className="cs-btn mt-3">
-            <PlusIcon size={15} strokeWidth={2.2} aria-hidden="true" />
-            Ajouter une personne
-          </button>
-        )
-      )}
-    </Section>
-  )
-}
-
-function CartePersonne({ personne, lectureSeule, inscrire, onEnregistree, onPrincipale, onRetirer }: {
-  personne: Personne
-  lectureSeule: boolean
-  inscrire: Inscrire
-  /** Colonnes enregistrées, pour garder la liste à jour. */
-  onEnregistree: (colonnes: Pick<Personne, 'prenom' | 'nom' | 'email' | 'telephone'>) => void
-  onPrincipale: () => Promise<void>
-  onRetirer: () => Promise<void>
-}) {
-  const [confirmerRetrait, setConfirmerRetrait] = useState(false)
-  const [action, setAction] = useState(false)
-  // Nom, appel, WhatsApp et mail : la saisie si elle est valide (elle part en base), sinon ce qui est enregistré
-  const { saisie, setSaisie, aCorriger, valide, statut, enregistrerMaintenant, erreur } = usePersonneEnregistree(personne, inscrire, onEnregistree)
-  const nom = nomPersonne(valide) || 'Personne sans nom'
-
-  const lancer = async (f: () => Promise<void>) => {
-    setAction(true)
-    await f()
-    setAction(false)
-  }
-
-  return (
-    <div className="rounded-xl border border-[var(--cs-line-soft)] bg-[#FBFAF7] p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <p className="text-[14px] font-bold [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}>{nom}</p>
-          {personne.principale && (
-            <span className="cs-pill" style={{ backgroundColor: 'var(--cs-gold-wash)', color: 'var(--cs-gold-deep)' }}>
-              <StarIcon size={11} strokeWidth={2.4} fill="currentColor" aria-hidden="true" />
-              Principale
-            </span>
-          )}
-        </div>
-        <EtatBloc statut={statut} aCorriger={aCorriger} lectureSeule={lectureSeule} onReessayer={() => { void enregistrerMaintenant() }} />
+          <CelluleBandeau
+            libelle="Origine" lectureSeule={lectureSeule} largeur={480} ajout="À préciser"
+            valeur={client.origine === 'inconnue' ? null : LIBELLES_ORIGINE[client.origine]} detail={client.originePrecision?.trim() || undefined} contenu={saisies.origine}
+            complement={apporteur && <Link href={apporteur.href} className="text-[13px] font-semibold text-[var(--cs-navy)] hover:underline underline-offset-2">{apporteur.nom}</Link>}
+          />
+        </Bandeau>
       </div>
 
-      <ActionsContact personne={valide} />
+      <OperationsClient operations={operations} clientId={client.id} peutCreer={peutModifier} className="mt-4 sm:mt-5 fiche:hidden" />
 
-      {lectureSeule ? (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Lecture libelle="Téléphone">{valide.telephone ? afficherTelephone(valide.telephone) : <Vide />}</Lecture>
-          <Lecture libelle="Mail">{valide.email ?? <Vide />}</Lecture>
-        </div>
-      ) : (
-        <>
-          <div className="mt-4">
-            <ChampsPersonne id={`personne-${personne.id}`} valeur={saisie} onChange={setSaisie} />
-          </div>
-          <ErreurBloc statut={statut} erreur={erreur} />
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            {!personne.principale && (
-              <button type="button" className="cs-btn" disabled={action} onClick={() => lancer(onPrincipale)}>
-                <StarIcon size={14} strokeWidth={2} aria-hidden="true" />
-                Définir comme principale
-              </button>
-            )}
-            {confirmerRetrait ? (
-              <span className="flex flex-wrap items-center gap-2" role="group" aria-label={`Retirer ${nom}`}>
-                <span className="text-[13px] font-semibold" style={{ color: 'var(--cs-ink)' }}>Retirer {nom} ?</span>
-                <button type="button" className="cs-btn cs-btn-danger-plein" disabled={action} onClick={() => lancer(onRetirer)}>
-                  Oui, retirer
-                </button>
-                <button type="button" className="cs-btn" disabled={action} onClick={() => setConfirmerRetrait(false)}>Annuler</button>
-              </span>
-            ) : (
-              <button type="button" className="cs-btn cs-btn-danger" onClick={() => setConfirmerRetrait(true)}>
-                <Trash2Icon size={14} strokeWidth={2} aria-hidden="true" />
-                Retirer
-              </button>
-            )}
-          </div>
-        </>
-      )}
-    </div>
-  )
-}
-
-// ─── Dossier : nom, statut, type, date de signature ──────────────────────────
-
-interface SaisieDossier { nom: string; statut: StatutClient; typeClient: TypeClient; dateSignature: string }
-
-function BlocDossier({ client, lectureSeule, inscrire, onEnregistre }: {
-  client: Client
-  lectureSeule: boolean
-  inscrire: Inscrire
-  onEnregistre: (m: Partial<Client>) => void
-}) {
-  const [saisie, setSaisie] = useState<SaisieDossier>(() => ({
-    nom: client.nom, statut: client.statut, typeClient: client.typeClient, dateSignature: client.dateSignature ?? '',
-  }))
-  const dateInitiale = client.dateSignature ?? ''
-  const erreurs = useMemo(() => {
-    const e: Partial<Record<'nom' | 'dateSignature', string>> = {}
-    const nom = erreurNomClient(saisie.nom)
-    if (nom) e.nom = nom
-    // Contrôlée si elle change : un client repris de Notion peut ne pas en avoir
-    const date = erreurDateSignature(saisie.dateSignature, dateInitiale, saisie.typeClient)
-    if (date) e.dateSignature = date
-    return e
-  }, [saisie, dateInitiale])
-  const aCorriger = Object.keys(erreurs).length > 0
-  const payload = useMemo(() => (aCorriger ? null : {
-    nom: saisie.nom.trim(),
-    statut: saisie.statut,
-    typeClient: saisie.typeClient,
-    dateSignature: saisie.dateSignature || null,
-  }), [aCorriger, saisie])
-  const enregistrer = useCallback(async (p: NonNullable<typeof payload>) => {
-    await modifierClient(client.id, p)
-    onEnregistre({ nom: p.nom, statut: p.statut, typeClient: p.typeClient, dateSignature: p.dateSignature })
-  }, [client.id, onEnregistre])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurClient)
-
-  return (
-    <Section
-      id="dossier" titre="Dossier"
-      statut={<EtatBloc statut={statut} aCorriger={aCorriger} lectureSeule={lectureSeule} onReessayer={() => { void enregistrerMaintenant() }} />}
-    >
-      {lectureSeule ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Lecture libelle="Nom affiché">{saisie.nom}</Lecture>
-          <Lecture libelle="Statut"><PastilleStatut statut={saisie.statut} /></Lecture>
-          <Lecture libelle="Type">{LIBELLES_TYPE_CLIENT[saisie.typeClient] ?? saisie.typeClient}</Lecture>
-          <Lecture libelle="Date de signature">{saisie.dateSignature ? dateLongue(saisie.dateSignature) : <Vide />}</Lecture>
-        </div>
-      ) : (
-        <div className="grid gap-5">
-          <Champ id="dossier-nom" label="Nom affiché" erreur={erreurs.nom}>
-            <input
-              id="dossier-nom" value={saisie.nom} onChange={(e) => setSaisie({ ...saisie, nom: e.target.value })}
-              maxLength={LIMITES_CLIENT.nom} autoComplete="off"
-              aria-invalid={erreurs.nom ? true : undefined} aria-describedby={decritPar('dossier-nom', erreurs.nom)}
-              style={styleErreur(erreurs.nom)} className="cs-input"
+      <div className="mt-3 sm:mt-5">
+        <OngletsFiche actif={onglet} onChange={(o) => { setOnglet(o); setOngletChoisi(true) }} libelle="Contenu de la fiche" aCompleter={lectureSeule ? 0 : manques.length} />
+      </div>
+      <CorpsFiche
+        onglet={onglet}
+        fil={(
+          <>
+            <OperationsClient operations={operations} clientId={client.id} peutCreer={peutModifier} className="max-fiche:hidden" />
+            <FilActivite
+              filtre={{ clientId: client.id }} clientId={client.id} initial={filInitial} version={versionFil} ctx={ctx}
+              // Une seule opération : son nom à chaque ligne n'apprendrait rien, elle est juste au-dessus
+              nomOperation={operations.length > 1 ? nomOperation : undefined}
+              comptes={comptes} moi={moi} activiteCiblee={activiteCiblee} invite="Note d’appel ou commentaire"
             />
-          </Champ>
-          <GroupePuces id="dossier-statut" legende="Statut" aide="Sous offre et Sous projet viendront des opérations en cours.">
-            {STATUTS_CLIENT.map((s) => (
-              <Puce key={s} actif={saisie.statut === s} onClick={() => setSaisie({ ...saisie, statut: s })}>
-                {LIBELLES_STATUT_CLIENT[s]}
-              </Puce>
-            ))}
-          </GroupePuces>
-          <div className="grid gap-x-5 gap-y-4 md:grid-cols-2">
-            <GroupePuces id="dossier-type" legende="Type" aide={saisie.typeClient === 'interne' ? 'Achats-reventes de Lucas, hors statistiques clients.' : null}>
-              {TYPES_CLIENT.map((t) => (
-                <Puce key={t} actif={saisie.typeClient === t} onClick={() => setSaisie({ ...saisie, typeClient: t })}>
-                  {LIBELLES_TYPE_CLIENT[t]}
-                </Puce>
-              ))}
-            </GroupePuces>
-            <Champ id="dossier-date" label="Date de signature du contrat" erreur={erreurs.dateSignature}>
-              <input
-                id="dossier-date" type="date" value={saisie.dateSignature} max={aujourdhuiParis()}
-                onChange={(e) => setSaisie({ ...saisie, dateSignature: e.target.value })}
-                aria-invalid={erreurs.dateSignature ? true : undefined}
-                aria-describedby={decritPar('dossier-date', erreurs.dateSignature)}
-                style={styleErreur(erreurs.dateSignature)}
-                className="cs-input text-left [&::-webkit-date-and-time-value]:text-left"
-              />
-            </Champ>
-          </div>
-        </div>
-      )}
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </Section>
-  )
-}
-
-// ─── Chargé : M'attribuer, confier à un collègue ─────────────────────────────
-
-function BlocCharge({ client, moi, comptes, peutReattribuer, toutEnregistrer, onReattribue }: {
-  client: Client
-  moi: Compte | null
-  comptes: Compte[]
-  peutReattribuer: boolean
-  toutEnregistrer: () => Promise<boolean>
-  onReattribue: (chargeId: string) => void
-}) {
-  return (
-    <Section id="charge" titre="Chargé">
-      <ChoixCharge
-        client={client} moi={moi} comptes={comptes} peutReattribuer={peutReattribuer}
-        toutEnregistrer={toutEnregistrer} onReattribue={onReattribue}
+          </>
+        )}
+        infos={(
+          <>
+            {aCompleter && <div className="mb-4 sm:hidden">{aCompleter}</div>}
+            <InfosClient
+              panneau={panneau} ouvrir={setPanneau}
+              client={client} statutAffiche={statutAffiche} moi={moi} comptes={comptes} villes={villes} partenaires={partenaires} onPartenaireCree={ajouterPartenaire}
+              parrains={parrains} fiches={fiches.liees} mesFiches={fiches.libres} retenues={fiches.retenues} lectureSeule={lectureSeule} peutReattribuer={peutReattribuer}
+              onEnregistre={onEnregistre} onLierFiche={lier} onDelierFiche={(id) => agirSurFiches(() => delierFiche(id))}
+              proposition={proposerSousProposition && (
+                <Alerte ton="succes" className="my-2">
+                  <span className="block">Première fiche liée : passer le client en Sous proposition ?</span>
+                  <span className="mt-2 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button" className="cs-btn !h-[34px]"
+                      onClick={async () => {
+                        try {
+                          await modifierClient(client.id, { statut: 'sous_proposition' })
+                          onEnregistre({ statut: 'sous_proposition' })
+                          setProposerSousProposition(false)
+                        } catch (err) {
+                          setErreur(messageErreurClient(err))
+                        }
+                      }}
+                    >
+                      Passer en Sous proposition
+                    </button>
+                    <button type="button" className="cs-link text-[13px]" onClick={() => setProposerSousProposition(false)}>Non merci</button>
+                  </span>
+                </Alerte>
+              )}
+            />
+          </>
+        )}
       />
-    </Section>
-  )
-}
-
-// ─── Critères ─────────────────────────────────────────────────────────────────
-
-function BlocCriteres({ client, villes, lectureSeule, inscrire }: {
-  client: Client
-  villes: Ville[]
-  lectureSeule: boolean
-  inscrire: Inscrire
-}) {
-  const { saisie, setSaisie, aCorriger, statut, enregistrerMaintenant, erreur } = useCriteresEnregistres(client, inscrire)
-
-  const nomsVilles = villes.filter((v) => saisie.villeIds.includes(v.id)).map((v) => v.nom)
-
-  return (
-    <Section
-      id="criteres" titre="Critères de recherche" description="Budget, exploitations et villes : ils servent à retrouver qui cherche un bien."
-      statut={<EtatBloc statut={statut} aCorriger={aCorriger} lectureSeule={lectureSeule} onReessayer={() => { void enregistrerMaintenant() }} />}
-    >
-      {lectureSeule ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Lecture libelle="Budget">{saisie.budget !== '' ? euros(saisie.budget) : <Vide />}</Lecture>
-          <Lecture libelle="Exploitations">
-            {saisie.exploitations.length
-              ? saisie.exploitations.map((e) => `${LIBELLES_EXPLOITATION[e]} (${DESCRIPTIONS_EXPLOITATION[e]})`).join(', ')
-              : <Vide />}
-          </Lecture>
-          <Lecture libelle="Villes">
-            {[...nomsVilles, ...saisie.villesHorsCatalogue, ...(saisie.villeIndifferente ? ['peu importe'] : [])].join(', ') || <Vide />}
-          </Lecture>
-        </div>
-      ) : (
-        <CriteresClient id="criteres" valeur={saisie} onChange={setSaisie} villes={villes} />
-      )}
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </Section>
-  )
-}
-
-// ─── Origine et apporteur ─────────────────────────────────────────────────────
-
-function BlocOrigine({ client, lectureSeule, inscrire, partenaires, onPartenaireCree, parrains }: {
-  client: Client
-  lectureSeule: boolean
-  inscrire: Inscrire
-  partenaires: Partenaire[]
-  onPartenaireCree: (p: Partenaire) => void
-  parrains: { id: string; nom: string }[]
-}) {
-  const [saisie, setSaisie] = useState<SaisieOrigine>(() => origineDepuisClient(client))
-  const aCorriger = Object.keys(erreursOrigine(saisie)).length > 0
-  // « inconnue » (reprise de Notion) : rien ne part tant qu'une vraie origine n'est pas choisie
-  const payload = useMemo(() => (aCorriger ? null : origineVersModification(saisie)), [aCorriger, saisie])
-  const enregistrer = useCallback(async (p: NonNullable<typeof payload>) => {
-    await modifierClient(client.id, p)
-  }, [client.id])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurClient)
-
-  const apporteur = saisie.origine === 'partenaire' ? partenaires.find((p) => p.id === saisie.apporteurPartenaireId) : undefined
-  const parrain = saisie.origine === 'recommandation_client' ? parrains.find((p) => p.id === saisie.parrainClientId) : undefined
-
-  return (
-    <Section
-      id="origine" titre="Origine"
-      statut={<EtatBloc statut={statut} aCorriger={aCorriger} lectureSeule={lectureSeule} onReessayer={() => { void enregistrerMaintenant() }} />}
-    >
-      {lectureSeule ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Lecture libelle="Origine">{saisie.origine ? LIBELLES_ORIGINE[saisie.origine] : <Vide />}</Lecture>
-          {apporteur && <Lecture libelle="Partenaire apporteur">{apporteur.nom}</Lecture>}
-          {parrain && (
-            <Lecture libelle="Recommandé par">
-              <Link href={`/clients/${parrain.id}`} className="cs-link">{parrain.nom}</Link>
-            </Lecture>
-          )}
-          {saisie.originePrecision.trim() && <Lecture libelle="Précision">{saisie.originePrecision}</Lecture>}
-        </div>
-      ) : (
-        <OrigineClient
-          id="origine" valeur={saisie} onChange={setSaisie} forcerErreurs={aCorriger}
-          partenaires={partenaires} onPartenaireCree={onPartenaireCree} parrains={parrains}
-        />
-      )}
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </Section>
-  )
-}
-
-// ─── Notes ────────────────────────────────────────────────────────────────────
-
-function BlocNotes({ client, lectureSeule, inscrire }: { client: Client; lectureSeule: boolean; inscrire: Inscrire }) {
-  const [notes, setNotes] = useState(client.notes ?? '')
-  const payload = useMemo(() => ({ notes: notes.trim() || null }), [notes])
-  const enregistrer = useCallback(async (p: { notes: string | null }) => {
-    await modifierClient(client.id, p)
-  }, [client.id])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurClient)
-
-  return (
-    <Section
-      id="notes" titre="Notes" description={lectureSeule ? undefined : 'Visibles par toute l’équipe, jamais par le client.'}
-      statut={<EtatBloc statut={statut} aCorriger={false} lectureSeule={lectureSeule} onReessayer={() => { void enregistrerMaintenant() }} />}
-    >
-      {lectureSeule ? (
-        <p className="whitespace-pre-line text-[14px] leading-relaxed [overflow-wrap:anywhere]" style={{ color: notes.trim() ? 'var(--cs-ink)' : 'var(--cs-mist)' }}>
-          {notes.trim() || 'Aucune note.'}
-        </p>
-      ) : (
-        <>
-          <label htmlFor="notes-client" className="sr-only">Notes sur le client</label>
-          <Textarea
-            id="notes-client" value={notes} onChange={(e) => setNotes(e.target.value)}
-            maxLength={LIMITES_CLIENT.notes} minRows={4}
-            placeholder="Situation, projet, points d’attention…"
-            aria-describedby="notes-client-compteur"
-          />
-          <p id="notes-client-compteur" className="cs-hint mt-1.5 text-right tabular-nums">
-            {notes.length.toLocaleString('fr-FR')} / {LIMITES_CLIENT.notes.toLocaleString('fr-FR')}
-          </p>
-        </>
-      )}
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </Section>
+    </div>
   )
 }

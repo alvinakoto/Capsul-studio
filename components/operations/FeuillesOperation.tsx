@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Feuille, FeuilleContenu, FeuilleFermer } from '@/components/ui/feuille'
+import ChoixClient from '@/components/clients/ChoixClient'
 import { Alerte, Champ, GroupePuces, Puce, SaisieMontant } from '@/components/clients/champs'
 import {
   ETAPES, LIBELLES_DATE, LIBELLES_ETAPE, LIBELLES_MOTIF_ABANDON, MOTIFS_ABANDON_SAISIS, etapeSuivante, jalon, rangEtape,
@@ -280,6 +281,7 @@ export function FeuilleRattachement({ ouverte, onOuverte, clients, clientActuel,
   onValider: (clientId: string) => Promise<boolean>
 }) {
   const [cible, setCible] = useState('')
+  const proposes = useMemo(() => (clients ?? []).filter((c) => c.id !== clientActuel), [clients, clientActuel])
   return (
     <Feuille open={ouverte} onOpenChange={onOuverte}>
       <FeuilleContenu
@@ -294,10 +296,7 @@ export function FeuilleRattachement({ ouverte, onOuverte, clients, clientActuel,
       >
         <div className="space-y-4">
           <Champ id="rattacher-client" label="Nouveau client" requis>
-            <select id="rattacher-client" value={cible} onChange={(e) => setCible(e.target.value)} className="cs-input" disabled={!clients}>
-              <option value="">{clients ? 'Choisir…' : 'Chargement des clients…'}</option>
-              {(clients ?? []).filter((c) => c.id !== clientActuel).map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
-            </select>
+            <ChoixClient id="rattacher-client" valeur={cible} onChange={setCible} clients={proposes} desactive={!clients} />
           </Champ>
           {ficheRetenue && (
             <Alerte ton="attention">La fiche retenue appartient à l’ancien client : elle ne sera plus retenue. Retenez ensuite une fiche du nouveau client.</Alerte>

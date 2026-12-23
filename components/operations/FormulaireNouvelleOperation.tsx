@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import ChoixClient from '@/components/clients/ChoixClient'
 import { Alerte, Champ, GroupePuces, Puce, SaisieMontant, Section, Selecteur } from '@/components/clients/champs'
 import { peutEtreCharge, type Compte } from '@/lib/supabase/charge'
 import type { Client } from '@/lib/supabase/clients'
@@ -101,6 +102,11 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
 }) {
   const router = useRouter()
   const referents = comptes.filter(peutEtreCharge)
+  // Le chargé distingue deux clients au même nom
+  const clientsProposes = useMemo(
+    () => clients.map((c) => ({ id: c.id, nom: c.nom, detail: comptes.find((x) => x.id === c.chargeId)?.nom ?? null })),
+    [clients, comptes],
+  )
   // Saisie de départ (préremplie depuis la fiche), puis le brouillon d'une saisie interrompue s'il y en a un
   const [depart] = useState<SaisieOperation>(() => ({
     clientId: clientFixe?.id ?? '',
@@ -257,10 +263,10 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
             ) : (
               <Champ id="nouvelle-client" label="Client" requis erreur={montrer('client')} className="md:col-span-2"
                 aide={fiche ? 'La fiche sera rattachée à ce client.' : null}>
-                <Selecteur id="nouvelle-client" valeur={clientId} onChange={(v) => { setClientId(v); setChargeChoisi(null) }} erreur={montrer('client')}>
-                  <option value="">Choisir le client…</option>
-                  {clients.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
-                </Selecteur>
+                <ChoixClient
+                  id="nouvelle-client" valeur={clientId} clients={clientsProposes} erreur={montrer('client')}
+                  aide={fiche ? 'La fiche sera rattachée à ce client.' : null} onChange={(v) => { setClientId(v); setChargeChoisi(null) }}
+                />
               </Champ>
             )}
             <Champ id="nouvelle-adresse" label="Adresse" requis erreur={montrer('adresse')} className="md:col-span-2">

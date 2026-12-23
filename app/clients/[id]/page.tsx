@@ -4,14 +4,17 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
 import FicheClient from '@/components/clients/FicheClient'
-import SuiviClient from '@/components/clients/SuiviClient'
-import { idActivite } from '@/lib/data/mentions'
 import { Alerte } from '@/components/clients/champs'
+import { LARGEUR_FICHE, SqueletteFiche } from '@/components/suivi/fiche'
+import { idActivite } from '@/lib/data/mentions'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
-import { chargerClient, listerNomsClients, statutsAffiches, type Client } from '@/lib/supabase/clients'
+import { chargerClient, listerNomsClients, statutAfficheDe, type Client } from '@/lib/supabase/clients'
 import { listerPartenaires, type Partenaire } from '@/lib/supabase/partenaires'
-import { intervientSurClient } from '@/lib/supabase/operations'
+import {
+  fichesRetenues, intervientSurClient, listerFichesClient, listerFil, listerMesFichesLibres, listerOperationsClient,
+  type Evenement, type FicheResume, type LigneTableau,
+} from '@/lib/supabase/operations'
 import { listerVilles } from '@/lib/supabase/villes'
 import type { Ville } from '@/lib/data/villes'
 import { useTitrePage } from '@/lib/hooks/titrePage'
@@ -28,13 +31,20 @@ interface Donnees {
   statutAffiche: string | null
   /** Intervenant de l'une de ses opérations : il peut modifier le client (option 2). */
   intervient: boolean
+  operations: LigneTableau[]
+  fiches: FicheResume[]
+  mesFiches: FicheResume[]
+  retenues: Set<string>
+  fil: Evenement[]
 }
 
 export default function ClientPage() {
   const { id } = useParams<{ id: string }>()
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
-  useTitrePage(donnees?.client?.nom)
+  // Le nom, tenu à jour quand on le modifie sur la fiche
+  const [titre, setTitre] = useState<string | null>(null)
+  useTitrePage(titre)
   // Arrivée depuis « Nouveau client » (?cree=1) : message de confirmation, retenu au premier
   // rendu (useSearchParams voit déjà l'adresse d'arrivée, window.location pas toujours)
   const parametres = useSearchParams()
@@ -48,30 +58,37 @@ export default function ClientPage() {
   }, [cree, id])
 
   useEffect(() => {
-    Promise.all([chargerClient(id), chargerEquipe(createClient()), listerVilles(), listerPartenaires(), listerNomsClients(), statutsAffiches()])
-      .then(async ([client, equipe, villes, partenaires, clients, statuts]) => {
-        const intervient = client && equipe.moi ? await intervientSurClient(client.id, equipe.moi.id) : false
-        setDonnees({ client, ...equipe, villes, partenaires, clients, statutAffiche: statuts.get(id) ?? null, intervient })
+    let annule = false
+    const charger = async (): Promise<Donnees> => {
+      const [client, equipe, villes, partenaires, clients, statutAffiche, operations, fiches, retenues, fil] = await Promise.all([
+        chargerClient(id), chargerEquipe(createClient()), listerVilles(), listerPartenaires(), listerNomsClients(), statutAfficheDe(id),
+        listerOperationsClient(id), listerFichesClient(id), fichesRetenues(id), listerFil({ clientId: id }),
+      ])
+      const [intervient, mesFiches] = client && equipe.moi?.actif
+        ? await Promise.all([intervientSurClient(client.id, equipe.moi.id), listerMesFichesLibres(equipe.moi.id)])
+        : [false, []]
+      return { client, ...equipe, villes, partenaires, clients, statutAffiche, intervient, operations, fiches, mesFiches, retenues, fil }
+    }
+    charger()
+      .then((d) => {
+        if (annule) return
+        setDonnees(d)
+        setTitre(d.client?.nom ?? null)
       })
       .catch((err) => {
         console.error('Chargement du client échoué :', err)
-        setErreur('Impossible de charger ce client. Vérifiez la connexion, puis rechargez la page.')
+        if (!annule) setErreur('Impossible de charger ce client. Vérifiez la connexion, puis rechargez la page.')
       })
+    return () => { annule = true }
   }, [id])
 
   if (erreur) return (
-    <div className="max-w-[880px] mx-auto px-4 md:px-10 py-8">
+    <div className={`${LARGEUR_FICHE} py-8`}>
       <Alerte ton="erreur">{erreur}</Alerte>
     </div>
   )
 
-  if (!donnees) return (
-    <div className="max-w-[880px] mx-auto px-4 md:px-10 py-8 space-y-4" aria-hidden="true">
-      {[72, 260, 200, 160].map((h, i) => (
-        <div key={i} className="rounded-xl animate-pulse" style={{ height: h, backgroundColor: 'var(--cs-stone)' }} />
-      ))}
-    </div>
-  )
+  if (!donnees) return <SqueletteFiche />
 
   // Compte inactif : la base ne lui montre aucun client
   if (donnees.moi && !donnees.moi.actif) return (
@@ -98,14 +115,15 @@ export default function ClientPage() {
       partenaires={donnees.partenaires}
       parrains={donnees.clients.filter((c) => c.id !== donnees.client?.id)}
       cree={cree}
-      statutDeduit={donnees.statutAffiche && donnees.statutAffiche !== donnees.client.statut ? donnees.statutAffiche : null}
+      statutInitial={donnees.statutAffiche ?? donnees.client.statut}
       intervient={donnees.intervient}
-      suivi={({ peutModifier, onStatut }) => donnees.client && (
-        <SuiviClient
-          client={donnees.client} moi={donnees.moi} comptes={donnees.comptes} villes={donnees.villes}
-          partenaires={donnees.partenaires} peutModifier={peutModifier} onStatut={onStatut} activiteCiblee={activiteCiblee}
-        />
-      )}
+      operations={donnees.operations}
+      fiches={donnees.fiches}
+      mesFiches={donnees.mesFiches}
+      retenues={donnees.retenues}
+      filInitial={donnees.fil}
+      activiteCiblee={activiteCiblee}
+      onTitre={setTitre}
     />
   )
 }

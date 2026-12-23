@@ -5,6 +5,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  /* Fiches opération et client : le fil au centre et les infos à droite à partir de 1 120 px, des onglets en dessous */
+  --breakpoint-fiche: 70rem;
   /* Typography */
   --font-sans: var(--font-montserrat);
   --font-mono: var(--font-geist-mono);
@@ -331,6 +333,31 @@
   .cs-modifiable:focus-visible .cs-modifiable-icone,
   .cs-modifiable[data-state="open"] .cs-modifiable-icone { opacity: 1; }
   @media (pointer: coarse) { .cs-modifiable-icone { opacity: .5; } }
+
+  /* « + Ajouter la date » : ce qui manque sur une fiche, en or, à remplir d'un clic */
+  .cs-ajout {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 2px 6px; margin: -2px -6px; border-radius: 7px;
+    text-align: left; font-size: 13px; font-weight: 600; color: var(--cs-gold-ink); cursor: pointer; transition: background-color .15s;
+  }
+  .cs-ajout:hover { background: var(--cs-gold-wash); color: var(--cs-gold-deep); }
+  .cs-ajout:focus-visible { outline: 2px solid var(--cs-navy); outline-offset: 1px; }
+  @media (pointer: coarse) { .cs-ajout { min-height: 44px; } }
+
+  /* Frise des étapes d'une opération (fiche, lot 2 de la reprise de l'interface) : franchies en bleu, en cours en or */
+  .cs-frise { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 16px 20px 13px; }
+  .cs-frise > li { position: relative; min-width: 0; padding: 22px 10px 0 0; font-size: 13px; line-height: 1.4; font-weight: 600; color: var(--cs-mist); }
+  .cs-frise > li::before { content: ''; position: absolute; top: 6px; left: 0; right: 0; height: 3px; background: var(--cs-line); }
+  .cs-frise > li:last-child::before { display: none; }
+  .cs-frise > li::after { content: ''; position: absolute; top: 1px; left: 0; width: 13px; height: 13px; border-radius: 50%; background: #fff; border: 3px solid #CFC8BA; }
+  .cs-frise > li[data-etat="fait"] { color: var(--cs-ink); }
+  .cs-frise > li[data-etat="fait"]::before { background: var(--cs-navy); }
+  .cs-frise > li[data-etat="fait"]::after { background: var(--cs-navy); border-color: var(--cs-navy); }
+  .cs-frise > li[data-etat="ici"] { color: var(--cs-navy); font-weight: 700; --f: var(--cs-gold); }
+  .cs-frise > li[data-etat="ici"]::before { background: linear-gradient(90deg, var(--f) 50%, var(--cs-line) 50%); }
+  .cs-frise > li[data-etat="ici"]::after { background: var(--f); border-color: var(--f); box-shadow: 0 0 0 4px color-mix(in srgb, var(--f) 22%, transparent); }
+  /* Standby et abandon : l'étape atteinte, sans élan */
+  .cs-frise[data-arret] > li[data-etat="ici"] { --f: #8B877E; }
+  .cs-frise[data-termine] > li:last-child::after { background: var(--cs-pos); border-color: var(--cs-pos); }
 
   /* Fenêtre ancrée d'une modification rapide */
   .cs-fenetre {

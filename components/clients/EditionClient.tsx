@@ -1,32 +1,29 @@
 'use client'
 
-import { createContext, useCallback, useContext, useId, useMemo, useState } from 'react'
-import ActionsContact from './ActionsContact'
-import ChampsPersonne from './ChampsPersonne'
-import CriteresClient, { type PartieCriteres } from './CriteresClient'
+import { createContext, useCallback, useContext } from 'react'
+import type { PartieCriteres } from './CriteresClient'
 import PastilleStatut from './PastilleStatut'
-import { Alerte, Puce, decritPar, styleErreur } from './champs'
-import { AjoutPersonne, BandeauACompleter, ChoixCharge, useCriteresEnregistres, usePersonneEnregistree } from './saisiesClient'
-import { ErreurBloc, useBloc } from '@/components/suivi/blocs'
+import { Alerte } from './champs'
 import {
-  ChampModifiable, EnteteEditeur, PanneauModification, SectionPanneau, TitreModifiable, useEdition, useFermetureApresChoix,
+  EditeurCharge as Charge, EditeurCriteres as Criteres, EditeurNom as Nom, EditeurNouvellePersonne as NouvellePersonne,
+  EditeurPersonne as PersonneDuClient, EditeurSignature as Signature, EditeurStatut as Statut,
+} from './editeurs'
+import { BandeauACompleter } from './saisiesClient'
+import {
+  ChampModifiable, EnteteEditeur, PanneauModification, SectionPanneau, TitreModifiable, useEdition,
 } from '@/components/suivi/edition'
 import type { Colonne } from '@/components/ui/tableau'
 import type { Compte } from '@/lib/supabase/charge'
-import {
-  LIMITES_CLIENT, erreurDateSignature, erreurNomClient, messageErreurClient, modifierClient, nomPersonne, peutModifierClient,
-  peutReattribuerClient, sansChargeActif,
-  type Client, type Personne,
-} from '@/lib/supabase/clients'
-import { LIBELLES_EXPLOITATION, LIBELLES_STATUT_CLIENT, STATUTS_CLIENT, type StatutClient } from '@/lib/data/suivi'
+import { nomPersonne, peutModifierClient, peutReattribuerClient, sansChargeActif, type Client } from '@/lib/supabase/clients'
+import { LIBELLES_EXPLOITATION, LIBELLES_STATUT_CLIENT, type StatutClient } from '@/lib/data/suivi'
 import type { Ville } from '@/lib/data/villes'
-import { aujourdhuiParis, dateLongue } from '@/lib/utils/dates'
+import { dateLongue } from '@/lib/utils/dates'
 import { euros } from '@/lib/utils/format'
 import { afficherTelephone } from '@/lib/utils/telephone'
 
 // Modification rapide de la liste des clients (cartes et tableau ; docs/v2/modification-rapide) :
 // chaque info d'une carte ou d'une ligne se modifie sur place (components/suivi/edition.tsx),
-// avec les écritures et les contrôles de la fiche (saisiesClient.tsx, lib/supabase/clients.ts).
+// avec les écritures et les contrôles de la fiche (editeurs.tsx, saisiesClient.tsx, lib/supabase/clients.ts).
 // Le nom ouvre la fiche, et sur téléphone toute la carte ; le crayon ouvre le panneau de toutes les infos.
 
 /** Ce que la page des clients prête aux cartes, aux lignes et au panneau. */
@@ -85,159 +82,41 @@ function texteCriteres(c: Client, villes: Ville[]): string | null {
 }
 
 // ─── Éditeurs ─────────────────────────────────────────────────────────────────
-// Chacun s'enregistre seul (useBloc), dans une fenêtre ou dans le panneau (useEdition).
+// Partagés avec la fiche (editeurs.tsx) : ici, ce que chacun enregistre est reporté dans la liste.
 
-function EditeurNom({ client }: { client: Client }) {
-  const id = useId()
-  const { inscrire } = useEdition()
+function useReport(client: Client) {
   const { majClient } = useListe()
-  const [nom, setNom] = useState(client.nom)
-  const erreurSaisie = erreurNomClient(nom)
-  const payload = useMemo(() => (erreurSaisie ? null : { nom: nom.trim() }), [erreurSaisie, nom])
-  const enregistrer = useCallback(async (p: { nom: string }) => {
-    await modifierClient(client.id, p)
-    majClient(client.id, p)
-  }, [client.id, majClient])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurClient)
-  return (
-    <>
-      <EnteteEditeur titre="Nom affiché" statut={statut} aCorriger={!!erreurSaisie} onReessayer={enregistrerMaintenant} />
-      <label htmlFor={`${id}-nom`} className="sr-only">Nom affiché du client</label>
-      <input
-        id={`${id}-nom`} value={nom} onChange={(e) => setNom(e.target.value)}
-        maxLength={LIMITES_CLIENT.nom} autoComplete="off" className="cs-input"
-        aria-invalid={erreurSaisie ? true : undefined} aria-describedby={decritPar(`${id}-nom`, erreurSaisie)} style={styleErreur(erreurSaisie)}
-      />
-      {erreurSaisie && <p id={`${id}-nom-erreur`} className="mt-1.5 text-[13px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </>
-  )
+  return useCallback((m: Partial<Client>) => majClient(client.id, m), [client.id, majClient])
 }
 
+const EditeurNom = ({ client }: { client: Client }) => <Nom client={client} onEnregistre={useReport(client)} />
+const EditeurSignature = ({ client }: { client: Client }) => <Signature client={client} onEnregistre={useReport(client)} />
+const EditeurCriteres = ({ client, parties }: { client: Client; parties?: PartieCriteres[] }) => (
+  <Criteres client={client} villes={useListe().villes} parties={parties} onEnregistre={useReport(client)} />
+)
+
 function EditeurStatut({ client }: { client: Client }) {
-  const { inscrire } = useEdition()
-  const { majClient, relireStatuts, statutDe } = useListe()
-  const [saisi, setSaisi] = useState<StatutClient>(client.statut)
-  // Statut affiché à l'ouverture : il diffère du statut saisi quand des opérations en cours le déduisent
-  const [affiche] = useState(() => statutDe(client))
-  const deduit = affiche !== client.statut
-  const payload = useMemo(() => ({ statut: saisi }), [saisi])
-  const enregistrer = useCallback(async (p: { statut: StatutClient }) => {
-    await modifierClient(client.id, p)
-    majClient(client.id, p)
-    relireStatuts()
-  }, [client.id, majClient, relireStatuts])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurClient)
-  const fermerApresChoix = useFermetureApresChoix(saisi)
-  return (
-    <>
-      <EnteteEditeur
-        titre={deduit ? 'Statut saisi' : 'Statut'} statut={statut} onReessayer={enregistrerMaintenant}
-        aide={deduit ? `Affiché : ${LIBELLES_STATUT_CLIENT[affiche as StatutClient] ?? affiche}, déduit de ses opérations. Le statut saisi reprend la main quand elles se terminent.` : undefined}
-      />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Statut du client">
-        {STATUTS_CLIENT.map((s) => (
-          <Puce key={s} actif={saisi === s} onClick={() => { setSaisi(s); fermerApresChoix() }}>{LIBELLES_STATUT_CLIENT[s]}</Puce>
-        ))}
-      </div>
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </>
-  )
+  const { relireStatuts, statutDe } = useListe()
+  const reporter = useReport(client)
+  return <Statut client={client} statutAffiche={statutDe(client)} onEnregistre={(m) => { reporter(m); relireStatuts() }} />
 }
 
 function EditeurPersonne({ client }: { client: Client }) {
-  const { majClient } = useListe()
+  const reporter = useReport(client)
   const principale = client.personnes[0] ?? null
-  if (!principale) {
-    return (
-      <>
-        <EnteteEditeur titre="Personne principale" aide="Aucune personne enregistrée pour ce client." />
-        <AjoutPersonne
-          clientId={client.id} principale
-          onAjoutee={(p) => majClient(client.id, (c) => ({ personnes: [p, ...c.personnes] }))}
-        />
-      </>
-    )
-  }
-  return <EditeurPersonneExistante key={principale.id} client={client} personne={principale} />
-}
-
-function EditeurPersonneExistante({ client, personne }: { client: Client; personne: Personne }) {
-  const { inscrire } = useEdition()
-  const { majClient } = useListe()
   const autres = client.personnes.length - 1
-  const onEnregistree = useCallback((colonnes: Pick<Personne, 'prenom' | 'nom' | 'email' | 'telephone'>) =>
-    majClient(client.id, (c) => ({ personnes: c.personnes.map((p) => (p.id === personne.id ? { ...p, ...colonnes } : p)) })),
-  [client.id, personne.id, majClient])
-  const { saisie, setSaisie, aCorriger, valide, statut, enregistrerMaintenant, erreur } = usePersonneEnregistree(personne, inscrire, onEnregistree)
+  if (!principale) return <NouvellePersonne client={client} aide="Aucune personne enregistrée pour ce client." onEnregistre={reporter} />
   return (
-    <>
-      <EnteteEditeur
-        titre={personne.principale ? 'Personne principale' : 'Personne'} statut={statut} aCorriger={aCorriger} onReessayer={enregistrerMaintenant}
-        aide={autres > 0 ? `${autres} autre${autres > 1 ? 's' : ''} personne${autres > 1 ? 's' : ''} : sur la fiche du client.` : undefined}
-      />
-      <ChampsPersonne id={`personne-rapide-${personne.id}`} valeur={saisie} onChange={setSaisie} />
-      <div className="mt-3"><ActionsContact personne={valide} /></div>
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </>
+    <PersonneDuClient
+      key={principale.id} client={client} personne={principale} onEnregistre={reporter}
+      aide={autres > 0 ? `${autres} autre${autres > 1 ? 's' : ''} personne${autres > 1 ? 's' : ''} : sur la fiche du client.` : undefined}
+    />
   )
 }
 
 function EditeurCharge({ client }: { client: Client }) {
-  const { toutEnregistrer } = useEdition()
   const liste = useListe()
-  return (
-    <>
-      <EnteteEditeur titre="Chargé" />
-      <ChoixCharge
-        client={client} moi={liste.moi} comptes={liste.comptes} peutReattribuer={droits(client, liste).peutReattribuer}
-        toutEnregistrer={toutEnregistrer} onReattribue={(chargeId) => liste.majClient(client.id, { chargeId })}
-      />
-    </>
-  )
-}
-
-function EditeurCriteres({ client, parties }: { client: Client; parties?: PartieCriteres[] }) {
-  const id = useId()
-  const { inscrire } = useEdition()
-  const { villes, majClient } = useListe()
-  const onEnregistre = useCallback((m: Partial<Client>) => majClient(client.id, m), [client.id, majClient])
-  const { saisie, setSaisie, aCorriger, statut, enregistrerMaintenant, erreur } = useCriteresEnregistres(client, inscrire, onEnregistre)
-  return (
-    <>
-      <EnteteEditeur titre={parties ? 'Critères' : 'Critères de recherche'} statut={statut} aCorriger={aCorriger} onReessayer={enregistrerMaintenant} />
-      <CriteresClient id={`criteres-${id}`} valeur={saisie} onChange={setSaisie} villes={villes} parties={parties} />
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </>
-  )
-}
-
-function EditeurSignature({ client }: { client: Client }) {
-  const id = useId()
-  const { inscrire } = useEdition()
-  const { majClient } = useListe()
-  const [initiale] = useState(client.dateSignature ?? '')
-  const [date, setDate] = useState(initiale)
-  const erreurSaisie = erreurDateSignature(date, initiale, client.typeClient)
-  const payload = useMemo(() => (erreurSaisie ? null : { dateSignature: date || null }), [erreurSaisie, date])
-  const enregistrer = useCallback(async (p: { dateSignature: string | null }) => {
-    await modifierClient(client.id, p)
-    majClient(client.id, p)
-  }, [client.id, majClient])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurClient)
-  return (
-    <>
-      <EnteteEditeur titre="Date de signature du contrat" statut={statut} aCorriger={!!erreurSaisie} onReessayer={enregistrerMaintenant} />
-      <label htmlFor={`${id}-date`} className="sr-only">Date de signature du contrat</label>
-      <input
-        id={`${id}-date`} type="date" value={date} max={aujourdhuiParis()} onChange={(e) => setDate(e.target.value)}
-        aria-invalid={erreurSaisie ? true : undefined} aria-describedby={decritPar(`${id}-date`, erreurSaisie)} style={styleErreur(erreurSaisie)}
-        className="cs-input text-left [&::-webkit-date-and-time-value]:text-left"
-      />
-      {erreurSaisie && <p id={`${id}-date-erreur`} className="mt-1.5 text-[13px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </>
-  )
+  return <Charge client={client} moi={liste.moi} comptes={liste.comptes} peutReattribuer={droits(client, liste).peutReattribuer} onEnregistre={useReport(client)} />
 }
 
 function EditeurACompleter({ client }: { client: Client }) {

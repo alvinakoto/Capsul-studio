@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Champ, GroupePuces, Puce, Selecteur, decritPar, styleErreur } from './champs'
+import ChoixClient from './ChoixClient'
 import { AjoutPartenaire } from '@/components/partenaires/AjoutPartenaire'
 import { LIBELLES_ORIGINE, ORIGINES_SAISIES } from '@/lib/data/suivi'
 import { LIMITES_CLIENT, erreursOrigine, type SaisieOrigine } from '@/lib/supabase/clients'
@@ -70,14 +71,11 @@ export default function OrigineClient({ id, valeur, onChange, partenaires, onPar
       )}
 
       {valeur.origine === 'recommandation_client' && (
-        <Champ id={`${id}-parrain`} label="Client qui l’a recommandé" aide="Facultatif.">
-          <Selecteur
-            id={`${id}-parrain`} valeur={valeur.parrainClientId} aide="Facultatif."
+        <Champ id={`${id}-parrain`} label="Client qui l’a recommandé (facultatif)">
+          <ChoixClient
+            id={`${id}-parrain`} valeur={valeur.parrainClientId} clients={parrains} facultatif
             onChange={(parrainClientId) => onChange({ ...valeur, parrainClientId })}
-          >
-            <option value="">{parrains.length ? 'Choisir un client' : 'Aucun autre client pour l’instant'}</option>
-            {parrains.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
-          </Selecteur>
+          />
         </Champ>
       )}
 

@@ -3,8 +3,7 @@
 import { useId, useState } from 'react'
 import Link from 'next/link'
 import { UserPlusIcon, XIcon } from 'lucide-react'
-import { Champ, Section, Selecteur } from '@/components/clients/champs'
-import { Vide } from '@/components/suivi/blocs'
+import { Champ, Selecteur } from '@/components/clients/champs'
 import { peutEtreCharge, type Compte } from '@/lib/supabase/charge'
 import type { Partenaire } from '@/lib/supabase/partenaires'
 import type { FicheResume, Intervenant, Operation, PartenaireOperation } from '@/lib/supabase/operations'
@@ -15,8 +14,9 @@ import {
 import { euros } from '@/lib/utils/format'
 
 // Équipe d'une opération : référent, intervenants (« Rejoindre », « Ajouter »),
-// partenaires et fiche retenue. Ce sont des actions explicites : la page vide
-// d'abord les blocs en attente, écrit, puis relit l'opération et le fil (`agir`).
+// partenaires et fiche retenue, dans les panneaux de la fiche (InfosOperation.tsx).
+// Ce sont des actions explicites : la page enregistre d'abord ce qui est en
+// attente, écrit, puis relit l'opération et le fil (`agir`).
 
 type Agir = (action: () => Promise<unknown>) => Promise<boolean>
 
@@ -76,7 +76,7 @@ export function ChoixReferent({ chargeId, moi, comptes, onConfier, idChamp, clas
   )
 }
 
-export function BlocEquipe({ operation, intervenants, moi, comptes, peutModifier, peutChangerReferent, agir, onChangerReferent, onRejoindre, onAjouter, onRetirer }: {
+export function GestionEquipe({ operation, intervenants, moi, comptes, peutModifier, peutChangerReferent, agir, onChangerReferent, onRejoindre, onAjouter, onRetirer }: {
   operation: Operation
   intervenants: Intervenant[]
   moi: Compte | null
@@ -98,8 +98,8 @@ export function BlocEquipe({ operation, intervenants, moi, comptes, peutModifier
   const candidatsAjout = comptes.filter((c) => c.actif && !intervenants.some((i) => i.userId === c.id))
 
   return (
-    <Section titre="Équipe" id="bloc-equipe" description="Le référent est toujours intervenant ; la déco rejoint d’office une opération locative ou RP.">
-      <ul className="divide-y" style={{ borderColor: 'var(--cs-line-soft)' }}>
+    <div className="pb-2">
+      <ul className="divide-y divide-[var(--cs-line-soft)]">
         {tries.map((i) => {
           const estMoi = i.userId === moi?.id
           const retirable = i.role !== 'charge' && (estMoi || peutModifier)
@@ -162,13 +162,13 @@ export function BlocEquipe({ operation, intervenants, moi, comptes, peutModifier
           </button>
         </div>
       )}
-    </Section>
+    </div>
   )
 }
 
 // ─── Partenaires ──────────────────────────────────────────────────────────────
 
-export function BlocPartenaires({ partenairesOperation, partenaires, peutModifier, agir, onAjouter, onRetirer }: {
+export function GestionPartenaires({ partenairesOperation, partenaires, peutModifier, agir, onAjouter, onRetirer }: {
   partenairesOperation: PartenaireOperation[]
   partenaires: Partenaire[]
   peutModifier: boolean
@@ -182,11 +182,11 @@ export function BlocPartenaires({ partenairesOperation, partenaires, peutModifie
   const actifs = partenaires.filter((p) => p.actif)
 
   return (
-    <Section titre="Partenaires" id="bloc-partenaires" description="Courtier, assurance emprunteur, entreprise de travaux…">
+    <div className="pb-2">
       {partenairesOperation.length === 0 ? (
         <p className="cs-hint">Aucun partenaire sur cette opération.</p>
       ) : (
-        <ul className="divide-y" style={{ borderColor: 'var(--cs-line-soft)' }}>
+        <ul className="divide-y divide-[var(--cs-line-soft)]">
           {partenairesOperation.map((p) => (
             <li key={`${p.partenaireId}:${p.role}`} className="flex items-center justify-between gap-3 py-2.5">
               <div className="min-w-0">
@@ -221,17 +221,22 @@ export function BlocPartenaires({ partenairesOperation, partenaires, peutModifie
         </div>
       )}
       {peutModifier && actifs.length === 0 && <p className="cs-hint mt-3">Aucun partenaire enregistré : créez-le depuis l’écran <Link href="/partenaires" className="cs-link">Partenaires</Link>.</p>}
-    </Section>
+    </div>
   )
 }
 
 // ─── Fiche retenue ────────────────────────────────────────────────────────────
 
-export function BlocFiche({ operation, fichesClient, comptes, peutModifier, agir, onRetenir }: {
+/** « Reims · 180 000 € · fiche de Quentin LEGRAND ». */
+export function resumeFiche(f: FicheResume, comptes: Compte[]): string {
+  const auteur = comptes.find((c) => c.id === f.chargeId)?.nom
+  return [f.ville, f.prixAchat !== null ? euros(f.prixAchat) : null, auteur ? `fiche de ${auteur}` : null].filter(Boolean).join(' · ')
+}
+
+export function GestionFiche({ operation, fichesClient, comptes, agir, onRetenir }: {
   operation: Operation
   fichesClient: FicheResume[]
   comptes: Compte[]
-  peutModifier: boolean
   agir: Agir
   onRetenir: (ficheId: string | null) => Promise<unknown>
 }) {
@@ -241,23 +246,17 @@ export function BlocFiche({ operation, fichesClient, comptes, peutModifier, agir
   const auteur = (f: FicheResume) => comptes.find((c) => c.id === f.chargeId)?.nom ?? null
 
   return (
-    <Section titre="Fiche retenue" id="bloc-fiche" description="La fiche d’analyse rattachée au client qui a mené à cette opération.">
+    <div className="pb-2">
       {operation.ficheId ? (
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <Link href={`/projets/${operation.ficheId}`} className="cs-link text-[14px]">{retenue?.nom ?? 'Ouvrir la fiche'}</Link>
-            {retenue && (
-              <p className="cs-hint mt-0.5">
-                {[retenue.ville, retenue.prixAchat !== null ? euros(retenue.prixAchat) : null, auteur(retenue) ? `fiche de ${auteur(retenue)}` : null].filter(Boolean).join(' · ')}
-              </p>
-            )}
+            {retenue && <p className="cs-hint mt-0.5">{resumeFiche(retenue, comptes)}</p>}
           </div>
-          {peutModifier && <button type="button" className="cs-btn shrink-0" onClick={() => void agir(() => onRetenir(null))}>Ne plus retenir</button>}
+          <button type="button" className="cs-btn shrink-0" onClick={() => void agir(() => onRetenir(null))}>Ne plus retenir</button>
         </div>
-      ) : (
-        <p><Vide>Aucune fiche retenue.</Vide></p>
-      )}
-      {peutModifier && autres.length > 0 && (
+      ) : fichesClient.length > 0 && <p className="cs-hint">Aucune fiche retenue pour l’instant.</p>}
+      {autres.length > 0 && (
         <div className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <Champ id="op-fiche" label={operation.ficheId ? 'Retenir une autre fiche du client' : 'Retenir une fiche du client'}>
             <Selecteur id="op-fiche" valeur={choix} onChange={setChoix}>
@@ -270,9 +269,11 @@ export function BlocFiche({ operation, fichesClient, comptes, peutModifier, agir
           </button>
         </div>
       )}
-      {peutModifier && fichesClient.length === 0 && (
-        <p className="cs-hint mt-3">Aucune fiche n’est rattachée à ce client : liez-en une depuis la fiche du client.</p>
+      {fichesClient.length === 0 && (
+        <p className="cs-sub">
+          Aucune fiche n’est rattachée à ce client : liez-en une depuis <Link href={`/clients/${operation.clientId}`} className="cs-link">sa fiche</Link>.
+        </p>
       )}
-    </Section>
+    </div>
   )
 }

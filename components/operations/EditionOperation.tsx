@@ -1,30 +1,31 @@
 'use client'
 
-import { createContext, useCallback, useContext, useId, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useState } from 'react'
 import Link from 'next/link'
 import { ArrowRightIcon, CalendarPlusIcon, ClockIcon, ListChecksIcon, UserPlusIcon } from 'lucide-react'
 import { BoutonsAvancement } from './BoutonsAvancement'
 import { ChoixReferent } from './EquipeOperation'
 import { PastilleEtape, PastilleStatutOperation } from './PastilleEtape'
-import { Puce, Selecteur, decritPar, styleErreur } from '@/components/clients/champs'
-import { ErreurBloc, useBloc } from '@/components/suivi/blocs'
+import {
+  EditeurAdresse as Adresse, EditeurDate as DateDuDossier, EditeurMotif as Motif, EditeurProjetSupp as ProjetSupp,
+  EditeurTypeBien as TypeBien, EditeurVille as VilleDuBien,
+} from './editeurs'
 import {
   COIN_CARTE, ChampModifiable, CrayonOuCadenas, EnteteEditeur, LIEN_CARTE, PanneauModification, SectionPanneau, TitreModifiable, useEdition,
-  useFenetres, useFermetureApresChoix, type PropsActionTitre,
+  useFenetres, type PropsActionTitre,
 } from '@/components/suivi/edition'
 import { Initiales } from '@/components/ui/initiales'
 import type { Colonne } from '@/components/ui/tableau'
 import { AJOUTER_DATE, datesACompleter, texteEcheanceCourt } from '@/lib/data/listeOperations'
 import type { Compte } from '@/lib/supabase/charge'
 import {
-  LIBELLES_DATE, LIBELLES_ETAPE, LIBELLES_MOTIF_ABANDON, LIBELLES_STATUT_OPERATION, MOTIFS_ABANDON_SAISIS, etapeSuivante, rangEtape,
-  type DateOperation, type Etape, type MotifAbandon,
+  LIBELLES_DATE, LIBELLES_ETAPE, LIBELLES_MOTIF_ABANDON, LIBELLES_STATUT_OPERATION, etapeSuivante, rangEtape,
+  type DateOperation, type Etape,
 } from '@/lib/data/suivi'
-import { LIBELLES_TYPE_BIEN, TYPES_BIEN_OPERATION } from '@/lib/data/typesBien'
 import type { Ville } from '@/lib/data/villes'
 import {
-  LIMITES_OPERATION, dateDeLaLigne, erreurAdresseOperation, erreurVilleAutre, messageErreurOperation, mettreEnStandby,
-  modifierOperation, peutChangerReferent, prochaineEcheance, reprendre, texteDerniereActivite, texteEcheance,
+  dateDeLaLigne, mettreEnStandby, modifierOperation, peutChangerReferent, prochaineEcheance, reprendre, texteDerniereActivite,
+  texteEcheance,
   type ColonnesOperation, type LigneTableau,
 } from '@/lib/supabase/operations'
 import { dateLongue } from '@/lib/utils/dates'
@@ -76,164 +77,30 @@ function raisonLecture(l: ListeOperations): string {
 
 // ─── Éditeurs ─────────────────────────────────────────────────────────────────
 
-/** Enregistrement d'un éditeur : colonnes envoyées à la base par la page (écriture, report, relecture). */
+/** Écriture d'un éditeur (editeurs.tsx, partagés avec la fiche) : la page écrit, reporte dans la liste et relit. */
 function useEnregistrer(o: LigneTableau) {
   const { enregistrer } = useListe()
   return useCallback((colonnes: ColonnesOperation) => enregistrer(o.id, colonnes), [o.id, enregistrer])
 }
 
-function EditeurAdresse({ o }: { o: LigneTableau }) {
-  const id = useId()
-  const { inscrire } = useEdition()
-  const [adresse, setAdresse] = useState(o.adresse)
-  const erreurSaisie = erreurAdresseOperation(adresse)
-  const payload = useMemo<ColonnesOperation | null>(() => (erreurSaisie ? null : { adresse: adresse.trim() }), [erreurSaisie, adresse])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, useEnregistrer(o), inscrire, messageErreurOperation)
-  return (
-    <>
-      <EnteteEditeur titre="Adresse" statut={statut} aCorriger={!!erreurSaisie} onReessayer={enregistrerMaintenant} />
-      <label htmlFor={`${id}-adresse`} className="sr-only">Adresse du bien</label>
-      <input
-        id={`${id}-adresse`} value={adresse} onChange={(e) => setAdresse(e.target.value)} maxLength={LIMITES_OPERATION.adresse}
-        autoComplete="off" className="cs-input"
-        aria-invalid={erreurSaisie ? true : undefined} aria-describedby={decritPar(`${id}-adresse`, erreurSaisie)} style={styleErreur(erreurSaisie)}
-      />
-      {erreurSaisie && <p id={`${id}-adresse-erreur`} className="mt-1.5 text-[13px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </>
-  )
-}
-
-const AUTRE_VILLE = '__autre'
-
-function EditeurVille({ o }: { o: LigneTableau }) {
-  const id = useId()
-  const { inscrire } = useEdition()
-  const { villes } = useListe()
-  // La vue donne le nom de la ville hors catalogue quand ville_id est vide
-  const [autreInitiale] = useState(o.villeId ? '' : o.villeNom ?? '')
-  const [choix, setChoix] = useState(o.villeId ?? (autreInitiale ? AUTRE_VILLE : ''))
-  const [autre, setAutre] = useState(autreInitiale)
-  const erreurSaisie = choix === AUTRE_VILLE ? erreurVilleAutre(autre) : null
-  const payload = useMemo<ColonnesOperation | null>(() => (erreurSaisie ? null : {
-    ville_id: choix && choix !== AUTRE_VILLE ? choix : null,
-    ville_autre: choix === AUTRE_VILLE ? autre.trim() : null,
-  }), [erreurSaisie, choix, autre])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, useEnregistrer(o), inscrire, messageErreurOperation)
-  const fermerApresChoix = useFermetureApresChoix(choix)
-  return (
-    <>
-      <EnteteEditeur titre="Ville" statut={statut} aCorriger={!!erreurSaisie} onReessayer={enregistrerMaintenant} />
-      <label htmlFor={`${id}-ville`} className="sr-only">Ville du bien</label>
-      <Selecteur id={`${id}-ville`} valeur={choix} onChange={(v) => { setChoix(v); if (v !== AUTRE_VILLE) fermerApresChoix() }}>
-        <option value="">Non renseignée</option>
-        {villes.map((v) => <option key={v.id} value={v.id}>{v.nom}</option>)}
-        <option value={AUTRE_VILLE}>Autre ville, hors catalogue</option>
-      </Selecteur>
-      {choix === AUTRE_VILLE && (
-        <div className="mt-3 grid gap-1.5">
-          <label htmlFor={`${id}-autre`} className="cs-field-label">Ville hors catalogue</label>
-          <input
-            id={`${id}-autre`} value={autre} onChange={(e) => setAutre(e.target.value)} maxLength={LIMITES_OPERATION.villeAutre}
-            autoComplete="off" className="cs-input"
-            aria-invalid={erreurSaisie ? true : undefined} aria-describedby={decritPar(`${id}-autre`, erreurSaisie)} style={styleErreur(erreurSaisie)}
-          />
-          {erreurSaisie && <p id={`${id}-autre-erreur`} className="text-[13px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
-        </div>
-      )}
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </>
-  )
-}
-
-function EditeurTypeBien({ o }: { o: LigneTableau }) {
-  const id = useId()
-  const { inscrire } = useEdition()
-  const [type, setType] = useState(o.typeBien ?? '')
-  const payload = useMemo<ColonnesOperation>(() => ({ type_bien: type || null }), [type])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, useEnregistrer(o), inscrire, messageErreurOperation)
-  const fermerApresChoix = useFermetureApresChoix(type)
-  return (
-    <>
-      <EnteteEditeur titre="Type de bien" statut={statut} onReessayer={enregistrerMaintenant} />
-      <label htmlFor={`${id}-type`} className="sr-only">Type de bien</label>
-      <Selecteur id={`${id}-type`} valeur={type} onChange={(v) => { setType(v); fermerApresChoix() }}>
-        <option value="">Non renseigné</option>
-        {TYPES_BIEN_OPERATION.map((t) => <option key={t} value={t}>{LIBELLES_TYPE_BIEN[t]}</option>)}
-      </Selecteur>
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </>
-  )
-}
-
-function EditeurProjetSupp({ o }: { o: LigneTableau }) {
-  const { inscrire } = useEdition()
-  const [oui, setOui] = useState(o.projetSupp)
-  const payload = useMemo<ColonnesOperation>(() => ({ projet_supp: oui }), [oui])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, useEnregistrer(o), inscrire, messageErreurOperation)
-  const fermerApresChoix = useFermetureApresChoix(oui)
-  return (
-    <>
-      <EnteteEditeur titre="Projet supp." aide="Deuxième projet d’un client." statut={statut} onReessayer={enregistrerMaintenant} />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Projet supp.">
-        <Puce actif={oui} onClick={() => { setOui(true); fermerApresChoix() }}>Oui</Puce>
-        <Puce actif={!oui} onClick={() => { setOui(false); fermerApresChoix() }}>Non</Puce>
-      </div>
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </>
-  )
-}
+const EditeurAdresse = ({ o }: { o: LigneTableau }) => <Adresse adresse={o.adresse} enregistrer={useEnregistrer(o)} />
+const EditeurTypeBien = ({ o }: { o: LigneTableau }) => <TypeBien typeBien={o.typeBien} enregistrer={useEnregistrer(o)} />
+const EditeurProjetSupp = ({ o }: { o: LigneTableau }) => <ProjetSupp projetSupp={o.projetSupp} enregistrer={useEnregistrer(o)} />
+const EditeurMotif = ({ o }: { o: LigneTableau }) => <Motif motif={o.motifAbandon} enregistrer={useEnregistrer(o)} />
+// La vue donne le nom de la ville hors catalogue quand ville_id est vide
+const EditeurVille = ({ o }: { o: LigneTableau }) => (
+  <VilleDuBien villeId={o.villeId} villeAutre={o.villeId ? null : o.villeNom} villes={useListe().villes} enregistrer={useEnregistrer(o)} />
+)
+/** Une date de l'opération : celle de la prochaine échéance, ou une date à compléter (« + Fin des travaux »). */
+const EditeurDate = ({ o, cle }: { o: LigneTableau; cle: DateOperation }) => (
+  <DateDuDossier cle={cle} valeur={dateDeLaLigne(o, cle)} enregistrer={useEnregistrer(o)} />
+)
 
 /** La date qui porte la prochaine échéance (« Acte dans 12 j » : l'acte prévu), figée à l'ouverture. */
 function EditeurEcheance({ o }: { o: LigneTableau }) {
   const [cle] = useState(() => prochaineEcheance(o)?.cle ?? null)
   if (!cle) return null
   return <EditeurDate o={o} cle={cle} />
-}
-
-/** Une date de l'opération : celle de la prochaine échéance, ou une date à compléter (« + Fin des travaux »). */
-function EditeurDate({ o, cle }: { o: LigneTableau; cle: DateOperation }) {
-  const id = useId()
-  const { inscrire } = useEdition()
-  const [date, setDate] = useState(dateDeLaLigne(o, cle) ?? '')
-  const [renseignee] = useState(!!date)
-  const payload = useMemo(() => ({ [cle]: date || null }) as ColonnesOperation, [cle, date])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, useEnregistrer(o), inscrire, messageErreurOperation)
-  return (
-    <>
-      <EnteteEditeur
-        titre={LIBELLES_DATE[cle]} statut={statut} onReessayer={enregistrerMaintenant}
-        aide={cle !== 'date_limite_pret' ? undefined : renseignee
-          ? 'C’est une date du compromis : la changer suppose un avenant signé par les parties.'
-          : 'La date fixée par le compromis pour obtenir le prêt.'}
-      />
-      <label htmlFor={`${id}-date`} className="sr-only">{LIBELLES_DATE[cle]}</label>
-      <input id={`${id}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} className="cs-input text-left [&::-webkit-date-and-time-value]:text-left" />
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </>
-  )
-}
-
-function EditeurMotif({ o }: { o: LigneTableau }) {
-  const { inscrire } = useEdition()
-  const [motif, setMotif] = useState<MotifAbandon | null>(o.motifAbandon)
-  const payload = useMemo<ColonnesOperation | null>(() => (motif ? { motif_abandon: motif } : null), [motif])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, useEnregistrer(o), inscrire, messageErreurOperation)
-  const fermerApresChoix = useFermetureApresChoix(motif)
-  return (
-    <>
-      <EnteteEditeur
-        titre="Motif d’abandon" statut={statut} onReessayer={enregistrerMaintenant}
-        aide={o.motifAbandon === 'archive_notion' ? 'Repris de Notion (« Archivé dans Notion ») : un autre motif le remplace.' : undefined}
-      />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Motif d’abandon">
-        {MOTIFS_ABANDON_SAISIS.map((m) => (
-          <Puce key={m} actif={motif === m} onClick={() => { setMotif(m); fermerApresChoix() }}>{LIBELLES_MOTIF_ABANDON[m]}</Puce>
-        ))}
-      </div>
-      <ErreurBloc statut={statut} erreur={erreur} />
-    </>
-  )
 }
 
 /** Étape et statut : les actions de l'en-tête de la fiche. Chacune ferme d'abord la fenêtre ou le panneau. */

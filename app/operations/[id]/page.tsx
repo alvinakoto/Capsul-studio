@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
 import FicheOperation from '@/components/operations/FicheOperation'
-import type { Bareme } from '@/components/operations/BlocsOperation'
+import type { Bareme } from '@/components/operations/InfosOperation'
 import { Alerte } from '@/components/clients/champs'
+import { LARGEUR_FICHE, SqueletteFiche } from '@/components/suivi/fiche'
 import { calculerDetailHonorairesCapsul } from '@/lib/calculs/communs'
 import { donneesProjet } from '@/lib/calculs/depuisProjet'
 import { createClient } from '@/lib/supabase/client'
@@ -53,7 +54,9 @@ export default function OperationPage() {
   const { id } = useParams<{ id: string }>()
   const [donnees, setDonnees] = useState<Donnees | 'introuvable' | 'inactif' | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
-  useTitrePage(donnees && typeof donnees === 'object' ? donnees.operation.operation.adresse : null)
+  // L'adresse, tenue à jour quand on la modifie sur la fiche
+  const [titre, setTitre] = useState<string | null>(null)
+  useTitrePage(titre)
   const parametres = useSearchParams()
   const [creee] = useState(() => parametres.has('creee'))
   // Arrivée depuis une notification (?activite=<id>) : le commentaire est montré dans le fil
@@ -85,7 +88,11 @@ export default function OperationPage() {
       }
     }
     charger()
-      .then((d) => { if (!annule) setDonnees(d) })
+      .then((d) => {
+        if (annule) return
+        setDonnees(d)
+        setTitre(typeof d === 'object' ? d.operation.operation.adresse : null)
+      })
       .catch((err) => {
         console.error('Chargement de l’opération échoué :', err)
         if (!annule) setErreur('Impossible de charger cette opération. Vérifiez la connexion, puis rechargez la page.')
@@ -94,18 +101,12 @@ export default function OperationPage() {
   }, [id])
 
   if (erreur) return (
-    <div className="max-w-[1180px] mx-auto px-4 md:px-10 py-8">
+    <div className={`${LARGEUR_FICHE} py-8`}>
       <Alerte ton="erreur">{erreur}</Alerte>
     </div>
   )
 
-  if (!donnees) return (
-    <div className="max-w-[1180px] mx-auto px-4 md:px-10 py-8 space-y-4" aria-hidden="true">
-      {[72, 48, 260, 200].map((h, i) => (
-        <div key={i} className="rounded-xl animate-pulse" style={{ height: h, backgroundColor: 'var(--cs-stone)' }} />
-      ))}
-    </div>
-  )
+  if (!donnees) return <SqueletteFiche />
 
   if (donnees === 'inactif') return (
     <div className="max-w-[880px] mx-auto px-4 md:px-10 py-16 text-center">
@@ -136,6 +137,7 @@ export default function OperationPage() {
       bareme={donnees.bareme}
       creee={creee}
       activiteCiblee={activiteCiblee}
+      onTitre={setTitre}
     />
   )
 }

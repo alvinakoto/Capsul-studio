@@ -1,15 +1,15 @@
 'use client'
 
-import type { ReactNode } from 'react'
 import { ArrowRightIcon, CirclePauseIcon, CircleXIcon, PlayIcon, RotateCcwIcon } from 'lucide-react'
 import { LIBELLES_ETAPE, etapeSuivante, type Etape, type StatutOperation } from '@/lib/data/suivi'
 
 // Actions d'étape et de statut d'une opération (spécification v2, section 3) : « Passer à : … »,
-// « Autre étape », Standby, Reprendre, Abandonner, Rouvrir, « Revenir à une étape ». Partagé par
-// l'en-tête de la fiche et la modification rapide des listes : mêmes actions, mêmes conditions.
+// « Autre étape », Standby, Reprendre, Abandonner, Rouvrir, « Revenir à une étape », côte à côte dans la modification
+// rapide des listes. Sur la fiche (FicheOperation.tsx), les mêmes, avec les mêmes conditions : un seul bouton
+// principal, le reste dans le menu « … ».
 // Le changement d'étape et l'abandon ouvrent leur feuille (FeuillesOperation.tsx).
 
-export function BoutonsAvancement({ etape, statut, onEtape, onStandby, onReprendre, onAbandonner, apresPasser, fin }: {
+export function BoutonsAvancement({ etape, statut, onEtape, onStandby, onReprendre, onAbandonner }: {
   etape: Etape
   statut: StatutOperation
   /** Feuille d'étape, sur une étape (« Passer à : … ») ou au choix (null). */
@@ -18,10 +18,6 @@ export function BoutonsAvancement({ etape, statut, onEtape, onStandby, onReprend
   /** Reprendre un standby, rouvrir un abandon. */
   onReprendre: () => void
   onAbandonner: () => void
-  /** Juste après « Passer à : … » (la fiche y met « Financement obtenu »). */
-  apresPasser?: ReactNode
-  /** En dernier (la fiche y met « Rattacher à un autre client »). */
-  fin?: ReactNode
 }) {
   const ouverte = statut === 'en_cours' || statut === 'standby'
   const suivante = etapeSuivante(etape)
@@ -33,7 +29,6 @@ export function BoutonsAvancement({ etape, statut, onEtape, onStandby, onReprend
           <ArrowRightIcon size={15} strokeWidth={2.2} aria-hidden="true" />
         </button>
       )}
-      {apresPasser}
       {ouverte && <button type="button" className="cs-btn" onClick={() => onEtape(null)}>Autre étape</button>}
       {statut === 'en_cours' && (
         <button type="button" className="cs-btn" onClick={onStandby}>
@@ -65,7 +60,6 @@ export function BoutonsAvancement({ etape, statut, onEtape, onStandby, onReprend
           Revenir à une étape
         </button>
       )}
-      {fin}
     </>
   )
 }

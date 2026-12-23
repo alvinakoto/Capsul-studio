@@ -3,25 +3,27 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Popover } from 'radix-ui'
+import { Dialog as DialogPrimitive, Popover } from 'radix-ui'
 import { ArrowUpRightIcon, LockIcon, PencilIcon } from 'lucide-react'
 import { EtatBloc, useInscriptions, type Inscrire } from './blocs'
 import { Feuille, FeuilleContenu } from '@/components/ui/feuille'
 import { useEcran } from '@/components/ui/tableau'
 import type { StatutEnregistrement } from '@/lib/hooks/enregistrementAuto'
 
-// Modification rapide des listes (Clients, Opérations ; docs/v2/modification-rapide) :
-// une info d'une carte ou d'une ligne se modifie sur place, sans ouvrir la fiche.
+// Modification sur place, dans les listes (Clients, Opérations ; docs/v2/modification-rapide) et sur les fiches
+// (docs/v2/interface, lot 2) : les infos se lisent, un clic sur l'une d'elles la modifie, sans quitter l'écran.
 // - À partir de 640 px : un clic ouvre une fenêtre ancrée au champ (ChampModifiable).
-// - En dessous, toute la carte ouvre la fiche (lot 1 de la reprise de l'interface, décembre 2026 : au doigt, le nom
-//   seul était trop petit et un appui à côté ouvrait une modification). Le crayon, toujours au même coin de la
-//   carte, ouvre le panneau du bas qui réunit toutes ses infos (PanneauModification).
+// - En dessous, dans une liste, toute la carte ouvre la fiche (lot 1 de la reprise de l'interface, décembre 2026 : au
+//   doigt, le nom seul était trop petit et un appui à côté ouvrait une modification). Le crayon, toujours au même
+//   coin de la carte, ouvre le panneau du bas qui réunit toutes ses infos (PanneauModification).
+// - En dessous, sur une fiche (`fiche`), un appui sur l'info ouvre la même saisie dans une feuille en bas de l'écran.
 // Chaque éditeur s'enregistre seul (useBloc, comme les blocs des fiches) et
 // s'inscrit auprès de sa fenêtre ou de son panneau : fermer enregistre d'abord ce
 // qui reste en attente, et une écriture en échec garde la fenêtre ouverte avec son
 // message. Importer, ne jamais recopier.
 
-export type ModeEdition = 'fenetre' | 'panneau'
+/** Fenêtre ancrée, feuille d'une seule info (elle porte déjà son nom), ou panneau de plusieurs éditeurs. */
+export type ModeEdition = 'fenetre' | 'feuille' | 'panneau'
 
 interface ContexteEdition {
   mode: ModeEdition
@@ -34,6 +36,24 @@ interface ContexteEdition {
 
 const Contexte = createContext<ContexteEdition | null>(null)
 
+/**
+ * Registre de la fiche (useInscriptions) : ce qui se saisit dans une fenêtre s'y inscrit aussi, pour être
+ * enregistré avant une action explicite de la page (changement d'étape, de référent…).
+ */
+export const InscriptionsDeLaPage = createContext<Inscrire | null>(null)
+
+/** Registre d'une fenêtre ou d'un panneau, relié à celui de la page. */
+function useInscriptionsReliees() {
+  const page = useContext(InscriptionsDeLaPage)
+  const { inscrire: locale, toutEnregistrer } = useInscriptions()
+  const inscrire = useCallback<Inscrire>((vider) => {
+    const retirer = locale(vider)
+    const retirerDeLaPage = page?.(vider)
+    return () => { retirer(); retirerDeLaPage?.() }
+  }, [locale, page])
+  return { inscrire, toutEnregistrer }
+}
+
 export function useEdition(): ContexteEdition {
   const c = useContext(Contexte)
   if (!c) throw new Error('Éditeur rendu hors d’une fenêtre ou d’un panneau de modification')
@@ -43,7 +63,7 @@ export function useEdition(): ContexteEdition {
 /**
  * Choix unique (statut, motif) dans une fenêtre : elle se ferme une fois le choix enregistré. Appeler ce hook
  * APRÈS useBloc : son effet passe après celui qui met à jour la valeur à enregistrer, sinon la fenêtre
- * enregistrerait l'ancienne. Dans le panneau, rien ne se ferme.
+ * enregistrerait l'ancienne. Dans le panneau (plusieurs infos), rien ne se ferme.
  */
 export function useFermetureApresChoix(valeur: unknown): () => void {
   const { mode, fermer } = useEdition()
@@ -53,7 +73,7 @@ export function useFermetureApresChoix(valeur: unknown): () => void {
     demande.current = false
     void fermer()
   }, [valeur, fermer])
-  return useCallback(() => { if (mode === 'fenetre') demande.current = true }, [mode])
+  return useCallback(() => { if (mode !== 'panneau') demande.current = true }, [mode])
 }
 
 /** Vrai à partir de 640 px : les champs s'ouvrent en fenêtre ancrée ; en dessous, dans le panneau du bas. */
@@ -76,11 +96,14 @@ function useFermeture(toutEnregistrer: () => Promise<boolean>, fermerVraiment: (
 }
 
 /**
- * Une info d'une carte ou d'une ligne, modifiable sur place. Sans droit de
- * modification, la valeur seule ; dans une carte sur téléphone aussi (`carte`) :
- * un appui y ouvre la fiche.
+ * Une info d'une carte, d'une ligne ou d'une fiche, modifiable sur place. Sans droit de modification, la valeur
+ * seule ; dans une carte sur téléphone aussi (`carte`) : un appui y ouvre la fiche. Sur une fiche (`fiche`), un
+ * appui au téléphone ouvre la saisie dans une feuille.
  */
-export function ChampModifiable({ libelle, valeur, contenu, carte = false, onOuvert, lectureSeule = false, largeur = 340, bloc = false, className = '' }: {
+export function ChampModifiable({
+  libelle, valeur, contenu, carte = false, fiche = false, libelleVisible = false, onOuvert, lectureSeule = false, largeur = 340, bloc = false,
+  crayon = bloc, apparence, className = '',
+}: {
   /** « Statut », « Chargé »… : annoncé avec la valeur, et nom de la fenêtre. */
   libelle: string
   /** Ce qu'affiche la carte ou la cellule. */
@@ -89,6 +112,10 @@ export function ChampModifiable({ libelle, valeur, contenu, carte = false, onOuv
   contenu: () => ReactNode
   /** Dans une carte, qui ouvre la fiche sur téléphone. */
   carte?: boolean
+  /** Sur une fiche : au téléphone, la saisie s'ouvre dans une feuille en bas de l'écran. */
+  fiche?: boolean
+  /** La valeur affichée contient déjà le libellé (ligne d'une fiche) : il n'est pas annoncé deux fois. */
+  libelleVisible?: boolean
   /** Ouverture et fermeture de la fenêtre : la page garde l'élément affiché pendant qu'on le modifie. */
   onOuvert?: (ouvert: boolean) => void
   lectureSeule?: boolean
@@ -96,6 +123,10 @@ export function ChampModifiable({ libelle, valeur, contenu, carte = false, onOuv
   largeur?: number
   /** Toute la largeur disponible (ligne d'une carte, cellule) plutôt que la largeur du texte. */
   bloc?: boolean
+  /** Crayon au survol : d'office sur une ligne pleine largeur, à la demande au bout d'un titre. */
+  crayon?: boolean
+  /** Classes d'un bouton (« Changer », « + Ajouter la date ») à la place d'une info qui se modifie. */
+  apparence?: string
   className?: string
 }) {
   const fenetres = useFenetres()
@@ -120,23 +151,39 @@ export function ChampModifiable({ libelle, valeur, contenu, carte = false, onOuv
   }, [lectureSeule])
   useEffect(() => { ouvertRef.current = ouvert }, [ouvert])
   useEffect(() => () => { if (ouvertRef.current) signaler.current?.(false) }, [])
-  const { inscrire, toutEnregistrer } = useInscriptions()
+  const { inscrire, toutEnregistrer } = useInscriptionsReliees()
   const fermerVraiment = useCallback(() => setOuvert(false), [setOuvert])
   const fermer = useFermeture(toutEnregistrer, fermerVraiment)
-  const classes = `cs-modifiable ${bloc ? 'cs-modifiable-bloc' : ''} ${className}`
+  const classes = apparence ? `${apparence} ${className}` : `cs-modifiable ${bloc ? 'cs-modifiable-bloc' : ''} ${className}`
 
   if (lectureSeule || (carte && !fenetres)) return <span className={`min-w-0 ${className}`}>{valeur}</span>
 
   const interieur = (
     <>
-      <span className="sr-only">{libelle} : </span>
-      <span className="min-w-0">{valeur}</span>
-      {/* Crayon sur les lignes pleine largeur seulement : sur un mot ou une pastille, sa place (même invisible)
-          décalerait le texte qui suit */}
-      {bloc && <PencilIcon size={12} strokeWidth={2.2} className="cs-modifiable-icone" aria-hidden="true" />}
-      <span className="sr-only">, modifier</span>
+      {!libelleVisible && <span className="sr-only">{libelle} : </span>}
+      {apparence ? valeur : <span className="min-w-0">{valeur}</span>}
+      {/* Pas de crayon sur un mot ou une pastille : sa place, même invisible, décalerait le texte qui suit */}
+      {crayon && !apparence && <PencilIcon size={12} strokeWidth={2.2} className="cs-modifiable-icone" aria-hidden="true" />}
+      {!apparence && <span className="sr-only">, modifier</span>}
     </>
   )
+
+  if (fiche && !fenetres) {
+    return (
+      <Feuille open={ouvert} onOpenChange={(o) => { if (o) setOuvert(true); else void fermer() }}>
+        <DialogPrimitive.Trigger asChild>
+          <button type="button" className={classes}>{interieur}</button>
+        </DialogPrimitive.Trigger>
+        {ouvert && (
+          <FeuilleContenu titre={libelle} pied={<BoutonOk onClick={() => void fermer()} />}>
+            <Contexte.Provider value={{ mode: 'feuille', inscrire, toutEnregistrer, fermer }}>
+              {contenu()}
+            </Contexte.Provider>
+          </FeuilleContenu>
+        )}
+      </Feuille>
+    )
+  }
 
   return (
     <Popover.Root open={ouvert} onOpenChange={(o) => { if (o) setOuvert(true); else void fermer() }}>
@@ -169,9 +216,15 @@ export function ChampModifiable({ libelle, valeur, contenu, carte = false, onOuv
   )
 }
 
-/** En-tête d'un éditeur : son nom, une aide, et l'état de son enregistrement. */
+/** Ferme une feuille où tout s'enregistre au fil de la saisie. */
+function BoutonOk({ onClick }: { onClick: () => void }) {
+  return <button type="button" className="cs-btn cs-btn-primary cs-btn-lg min-w-[120px] px-5" onClick={onClick}>OK</button>
+}
+
+/** En-tête d'un éditeur : son nom (déjà donné par une feuille), une aide, et l'état de son enregistrement. */
 export function EnteteEditeur({ titre, aide, statut, aCorriger = false, onReessayer }: {
-  titre: string
+  /** null : le panneau n'a que cet éditeur, son titre suffit. */
+  titre: string | null
   aide?: ReactNode
   statut?: StatutEnregistrement
   aCorriger?: boolean
@@ -179,10 +232,10 @@ export function EnteteEditeur({ titre, aide, statut, aCorriger = false, onReessa
 }) {
   const { mode } = useEdition()
   return (
-    <div className="mb-3 flex items-start justify-between gap-x-3 gap-y-1">
+    <div className={`flex items-start justify-between gap-x-3 gap-y-1 ${mode === 'feuille' && !aide ? 'mb-1' : 'mb-3'}`}>
       <div className="min-w-0">
-        <p className={mode === 'panneau' ? 'cs-h3' : 'cs-label'}>{titre}</p>
-        {aide && <p className="cs-hint mt-0.5">{aide}</p>}
+        {mode !== 'feuille' && titre && <p className={mode === 'panneau' ? 'cs-h3' : 'cs-label'}>{titre}</p>}
+        {aide && <p className={mode === 'feuille' ? 'cs-hint' : 'cs-hint mt-0.5'}>{aide}</p>}
       </div>
       {statut && (
         <div className="flex min-h-[18px] shrink-0 items-center">
@@ -270,22 +323,22 @@ export function SectionPanneau({ children }: { children: ReactNode }) {
 }
 
 /**
- * Panneau de toutes les infos d'une carte, ouvert par son crayon : en bas de l'écran sur téléphone, au
- * centre au-delà de 640 px (components/ui/feuille.tsx).
- * « Ouvrir la fiche » et « Retour à la liste » enregistrent d'abord ce qui reste (« Terminé » serait
- * ambigu : c'est aussi un statut de client).
+ * Panneau de plusieurs infos : en bas de l'écran sur téléphone, au centre au-delà de 640 px (components/ui/feuille.tsx).
+ * - Dans une liste (`lienFiche`), toutes les infos d'une carte, ouvert par son crayon : « Ouvrir la fiche » et
+ *   « Retour à la liste » enregistrent d'abord ce qui reste (« Terminé » serait ambigu : c'est aussi un statut de client).
+ * - Sur une fiche, une section entière (« Tout modifier ») : « OK ».
  */
 export function PanneauModification({ ouvert, onOuvert, titre, description, lienFiche, libelleFiche = 'Ouvrir la fiche', children }: {
   ouvert: boolean
   onOuvert: (o: boolean) => void
   titre: string
   description?: ReactNode
-  lienFiche: string
+  lienFiche?: string
   libelleFiche?: string
   children: ReactNode
 }) {
   const router = useRouter()
-  const { inscrire, toutEnregistrer } = useInscriptions()
+  const { inscrire, toutEnregistrer } = useInscriptionsReliees()
   const fermerVraiment = useCallback(() => onOuvert(false), [onOuvert])
   const fermer = useFermeture(toutEnregistrer, fermerVraiment)
 
@@ -295,7 +348,7 @@ export function PanneauModification({ ouvert, onOuvert, titre, description, lien
         <FeuilleContenu
           titre={titre}
           description={description}
-          pied={(
+          pied={!lienFiche ? <BoutonOk onClick={() => void fermer()} /> : (
             <>
               <button
                 type="button"
