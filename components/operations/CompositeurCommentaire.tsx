@@ -192,7 +192,7 @@ function Saisie({
             ))}
           </ul>
         )}
-        <div className="flex items-end gap-2 px-2 pb-2 pt-1">
+        <div className="flex flex-wrap items-end gap-2 px-2 pb-2 pt-1">
           <Textarea
             ref={champ}
             minRows={2}
@@ -208,9 +208,9 @@ function Saisie({
             onChange={(e) => { setTexte(e.target.value); lireCurseur(e.target); setChoix(0) }}
             onSelect={(e) => lireCurseur(e.currentTarget)}
             onKeyDown={surTouche}
-            className="min-h-0 border-0 px-1.5 py-1.5 hover:border-0 focus-visible:shadow-none"
+            className="min-h-0 min-w-0 flex-1 basis-[18rem] border-0 px-1.5 py-1.5 hover:border-0 focus-visible:shadow-none"
           />
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
             {onAnnuler && (
               <button type="button" onClick={onAnnuler} className="cs-btn" disabled={envoi}>Annuler</button>
             )}

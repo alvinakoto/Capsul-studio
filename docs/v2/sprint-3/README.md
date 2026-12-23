@@ -9,8 +9,8 @@ Le sprint 3 apporte le fil (commentaires, mentions), les notifications (cloche, 
 | Migration `v2_fil_notifications` (commentaires, mentions, notifications, temps réel) | éprouvée sur le banc (section 3) ; **appliquée sur la recette le 22 décembre 2026** (version `20261222152109`, section 4.1) ; pas en production |
 | Migration `v2_planification` (pg_cron, pg_net, tâches planifiées, état pour les admins) | éprouvée sur le banc et avec un vrai pg_cron (section 3) ; **appliquée sur la recette le 22 décembre 2026** (version `20261222152620`) ; pas en production |
 | Écrans du fil et des notifications, route des mails rapides, derrière `SUIVI_ACTIF` | écrits ; vérifiés dans un navigateur sur une pile locale (section 3) |
-| Secrets (Vercel et Vault) | **à poser par Alvin** (section 4) |
-| Recette d'Alvin sur la preview | à faire après les deux points précédents (section 5) |
+| Secrets (Vercel et Vault) | **posés par Alvin le 22 décembre 2026**, preview redéployée (section 4.3) |
+| Recette d'Alvin sur la preview | **faite le 23 décembre 2026** : critères 1 à 6, 8 et 9 validés, le 7 au sprint 4 (section 5) |
 
 Hors du sprint 3, comme convenu : « En faire une tâche », l'écran Aujourd'hui, les rappels et le résumé du matin (sprint 4) ; les photos du point chantier, les documents et Outlook (sprint 5).
 
@@ -112,6 +112,12 @@ Constaté sur la recette juste après :
 
 Pas de clé Resend sur la recette : aucun vrai mail n'en part.
 
+### 4.3 Mise en place constatée (22 décembre 2026)
+- Les trois secrets de Vault sont présents ; l'adresse est exacte, aucun espace en trop (seuls les noms et les longueurs ont été lus).
+- Preview redéployée après les variables Vercel. Appel d'essai depuis la base : 200, une mention en attente envoyée en mail simulé, une seule fois.
+- Deux incidents de la mise en place, attendus : « secret absent » (Vault encore vide) et un 500 « CRON_SECRET absent du serveur » (preview pas encore redéployée).
+- Tâches planifiées : `capsul-notifications`, `capsul-controle` et `capsul-menage` ont tourné sans échec.
+
 ## 5. Recette (critères de la spécification, section 11)
 
 | Critère | Comment le vérifier |
@@ -125,6 +131,19 @@ Pas de clé Resend sur la recette : aucun vrai mail n'en part.
 | « En faire une tâche » écrit « tâche créée » dans le fil | sprint 4 (choix par défaut n°1) |
 | Une preview n'envoie aucun vrai mail | pas de clé Resend sur la preview ; « Mail simulé (recette) » |
 | Les appels des tâches planifiées répondent 200 ; une route qui répond 401 fait apparaître le bandeau rouge dans l'heure | je vérifie les réponses (`net._http_response`) ; pour le 401, on change un instant `cron_secret` dans Vault, puis on le remet |
+
+### 5.1 Résultat de la recette (23 décembre 2026)
+| Critère | Résultat |
+|---|---|
+| Mention en moins de 3 secondes sur un autre appareil | validé par Alvin (ordinateur et téléphone) |
+| Compteur exact après 10 minutes de veille | validé par Alvin |
+| Mail une seule fois si non lue, aucun si lue | validé, et vérifié en base : mentions non lues envoyées en mail simulé une fois ; mentions lues avant 5 minutes, aucun mail |
+| Mention ajoutée en modifiant : seule la nouvelle personne | validé, et vérifié en base (une seule notification nouvelle, pour la personne ajoutée) |
+| Commentaire sur un client sans chargé | validé, et vérifié en base (commentaire sur le client, aucune notification, aucune erreur notée) |
+| Texte d'un commentaire retiré absent de la base | vérifié en base (texte et mentions vides) ; sa mention, déjà envoyée par mail, reste dans les notifications, comme prévu |
+| « En faire une tâche » | sprint 4 |
+| Aucun vrai mail depuis une preview | validé (« Mail simulé (recette) ») |
+| Appels en 200 ; un 401 fait apparaître le bandeau rouge | appels de la tâche en 200 ; essai du 401 (secret faussé puis rétabli dans la même transaction, jamais affiché) noté par le contrôle et vu par Alvin dans le bandeau. L'outil SQL a rejoué l'essai une seconde fois : ce second appel a fini sur une erreur réseau (« HTTP2 framing layer »), notée elle aussi ; secret vérifié identique ensuite, appel suivant en 200 |
 
 ## 6. Production, quand tu le décides
 Même ordre (`v2_fil_notifications`, puis `v2_planification`) ; secrets de Vault `studio_url` (`https://studio.capsul-france.com`) et `cron_secret` (pas de `vercel_bypass`) ; variables Vercel de production `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY` (production) et `RESEND_API_KEY` (clé d'envoi de Resend, domaine `capsul-france.com` déjà vérifié pour les mails de connexion). Les mails partent de `Capsul Studio <studio@capsul-france.com>`.
