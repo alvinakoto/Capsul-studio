@@ -11,6 +11,7 @@ Le sprint 3 apporte le fil (commentaires, mentions), les notifications (cloche, 
 | Écrans du fil et des notifications, route des mails rapides, derrière `SUIVI_ACTIF` | écrits ; vérifiés dans un navigateur sur une pile locale (section 3) |
 | Secrets (Vercel et Vault) | **posés par Alvin le 22 décembre 2026**, preview redéployée (section 4.3) |
 | Recette d'Alvin sur la preview | **faite le 23 décembre 2026** : critères 1 à 6, 8 et 9 validés, le 7 au sprint 4 (section 5) |
+| Écarts par rapport à la spécification | **les 10 validés par Alvin le 23 décembre 2026** (section 1) |
 
 Hors du sprint 3, comme convenu : « En faire une tâche », l'écran Aujourd'hui, les rappels et le résumé du matin (sprint 4) ; les photos du point chantier, les documents et Outlook (sprint 5).
 
@@ -51,7 +52,7 @@ Fichier : `supabase/migrations/20261222170000_v2_planification.sql`. Annulation 
 - Adresse et secret lus dans Vault (`studio_url`, `cron_secret`, et `vercel_bypass` sur la recette) : rien dans le dépôt. Tant qu'un secret manque, rien n'est appelé et l'incident « secret absent » s'affiche aux admins.
 - `etat_planification()` (admins) : incidents des 7 derniers jours, plus les tâches absentes, désactivées ou arrêtées. Studio affiche un bandeau rouge aux admins pour un incident de moins de 24 heures.
 
-### Écarts et précisions par rapport à la spécification, à valider
+### Écarts et précisions par rapport à la spécification (validés par Alvin le 23 décembre 2026, tous les 10)
 1. **Un commentaire retiré efface ses notifications encore non lues** (ajout) : aucun mail ne part pour un message supprimé. Une notification déjà lue reste.
 2. **L'auteur d'un commentaire est posé par la base** (la spécification le fait seulement vérifier par la policy) : un auteur forgé est remplacé par le compte connecté.
 3. **`a_client`** (le client d'une ligne est celui de son opération) est posé dès maintenant sur `activites` ; la même fonction servira aux tâches, documents et mails des sprints 4 et 5.
