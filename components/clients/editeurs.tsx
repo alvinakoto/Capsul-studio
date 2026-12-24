@@ -8,7 +8,8 @@ import OrigineClient from './OrigineClient'
 import { Puce, decritPar, styleErreur } from './champs'
 import { AjoutPersonne, ChoixCharge, useCriteresEnregistres, usePersonneEnregistree } from './saisiesClient'
 import { ErreurBloc, useBloc } from '@/components/suivi/blocs'
-import { EnteteEditeur, useEdition, useFermetureApresChoix } from '@/components/suivi/edition'
+import { EnteteEditeur, OkDate, useEdition, useFermetureApresChoix } from '@/components/suivi/edition'
+import { SaisieDate } from '@/components/ui/saisie-date'
 import { Textarea } from '@/components/ui/textarea'
 import type { Compte } from '@/lib/supabase/charge'
 import {
@@ -30,13 +31,13 @@ import { aujourdhuiParis } from '@/lib/utils/dates'
 export type OnEnregistre = (m: Partial<Client>) => void
 
 /** useBloc d'une info du client : écriture, puis report à l'écran. */
-function useInfoClient<T extends ModificationClient & Partial<Client>>(client: Client, payload: T | null, onEnregistre: OnEnregistre) {
+function useInfoClient<T extends ModificationClient & Partial<Client>>(client: Client, payload: T | null, onEnregistre: OnEnregistre, attendre = false) {
   const { inscrire } = useEdition()
   const enregistrer = useCallback(async (p: T) => {
     await modifierClient(client.id, p)
     onEnregistre(p)
   }, [client.id, onEnregistre])
-  return useBloc(payload, enregistrer, inscrire, messageErreurClient)
+  return useBloc(payload, enregistrer, inscrire, messageErreurClient, attendre)
 }
 
 export function EditeurNom({ client, onEnregistre }: { client: Client; onEnregistre: OnEnregistre }) {
@@ -111,19 +112,19 @@ export function EditeurSignature({ client, onEnregistre }: { client: Client; onE
   const id = useId()
   const [initiale] = useState(client.dateSignature ?? '')
   const [date, setDate] = useState(initiale)
+  const [enCours, setEnCours] = useState(false)
   // Contrôlée si elle change : un client repris de Notion peut ne pas en avoir
   const erreurSaisie = erreurDateSignature(date, initiale, client.typeClient)
   const payload = useMemo(() => (erreurSaisie ? null : { dateSignature: date || null }), [erreurSaisie, date])
-  const { statut, enregistrerMaintenant, erreur } = useInfoClient(client, payload, onEnregistre)
+  const { statut, enregistrerMaintenant, erreur } = useInfoClient(client, payload, onEnregistre, enCours)
   return (
     <>
-      <EnteteEditeur titre="Date de signature du contrat" statut={statut} aCorriger={!!erreurSaisie} onReessayer={enregistrerMaintenant} />
+      <EnteteEditeur titre="Date de signature du contrat" statut={enCours ? 'idle' : statut} aCorriger={!!erreurSaisie} onReessayer={enregistrerMaintenant} />
       <label htmlFor={`${id}-date`} className="sr-only">Date de signature du contrat</label>
-      <input
-        id={`${id}-date`} type="date" value={date} max={aujourdhuiParis()} onChange={(e) => setDate(e.target.value)}
+      <OkDate><SaisieDate
+        id={`${id}-date`} valeur={date} max={aujourdhuiParis()} onChange={setDate} onEnCours={setEnCours}
         aria-invalid={erreurSaisie ? true : undefined} aria-describedby={decritPar(`${id}-date`, erreurSaisie)} style={styleErreur(erreurSaisie)}
-        className="cs-input text-left [&::-webkit-date-and-time-value]:text-left"
-      />
+      /></OkDate>
       {erreurSaisie && <p id={`${id}-date-erreur`} className="mt-1.5 text-[13px] font-medium" style={{ color: 'var(--cs-neg)' }}>{erreurSaisie}</p>}
       <ErreurBloc statut={statut} erreur={erreur} />
     </>

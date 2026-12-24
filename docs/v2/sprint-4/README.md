@@ -148,6 +148,14 @@ Sur un client d'essai (« ESSAI Tâches »), retiré ensuite avec ton accord.
 | 7 | Ouvrir la page Notifications un matin de semaine | « Simulé ce matin à 7 h 30 », une seule fois ; « Voir celui d'aujourd'hui » en montre le contenu |
 | 8 | « En faire une tâche » sur un commentaire | « Tâche créée pour … » dans le fil |
 
+**Résultats du 24 décembre 2026.** Points 1 à 6 et 8 validés à l'écran et contrôlés en base. Point 7 : mail simulé à 10 h 30 le jour de la mise en place ; reste le passage de 7 h 30 le lendemain, à contrôler.
+
+Corrigé après la recette :
+- **Aperçu du mail du matin** : le mail avait sa propre barre de défilement dans la fenêtre (cadre trop court de 2 px). Seule la fenêtre défile.
+- **« Autre date »** reste toujours proposé sur une tâche qui a déjà une date.
+- **Une date s'enregistre en quittant le champ, par Entrée, par OK ou en fermant**, plus pendant qu'on la compose : le fil gardait une ligne par étape de saisie, et les échéances suivaient chacune (`components/ui/saisie-date.tsx`, option `attendre` de `useBloc`).
+- **« Projet supp. »** se coche d'office aussi quand le client est choisi dans la liste ; un choix fait à la main l'emporte.
+
 Les points 5 à 7 se vérifient aussi en base ; je peux lancer le passage des rappels sans attendre l'heure.
 
 Ensuite, chaque référent prépare ses dossiers ouverts depuis « Aujourd'hui ».

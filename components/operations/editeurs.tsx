@@ -2,8 +2,9 @@
 
 import { useCallback, useId, useMemo, useState } from 'react'
 import { Champ, GroupePuces, Puce, SaisieMontant, Selecteur, decritPar, styleErreur } from '@/components/clients/champs'
+import { SaisieDate } from '@/components/ui/saisie-date'
 import { ErreurBloc, useBloc } from '@/components/suivi/blocs'
-import { EnteteEditeur, useEdition, useFermetureApresChoix } from '@/components/suivi/edition'
+import { EnteteEditeur, OkDate, useEdition, useFermetureApresChoix } from '@/components/suivi/edition'
 import { GROUPES_DATES } from '@/lib/data/ficheOperation'
 import {
   EXPLOITATIONS_OPERATION, LIBELLES_DATE, LIBELLES_EXPLOITATION, LIBELLES_MODE_FINANCEMENT, LIBELLES_MONTANT, LIBELLES_MOTIF_ABANDON,
@@ -26,12 +27,10 @@ import {
 export type EnregistrerColonnes = (colonnes: ColonnesOperation) => Promise<void>
 
 /** useBloc d'un éditeur : écriture de la page, registre de la fenêtre, messages des opérations. */
-function useColonnes(payload: ColonnesOperation | null, enregistrer: EnregistrerColonnes) {
+function useColonnes(payload: ColonnesOperation | null, enregistrer: EnregistrerColonnes, attendre = false) {
   const { inscrire } = useEdition()
-  return useBloc(payload, enregistrer, inscrire, messageErreurOperation)
+  return useBloc(payload, enregistrer, inscrire, messageErreurOperation, attendre)
 }
-
-const CLASSE_DATE = 'cs-input text-left [&::-webkit-date-and-time-value]:text-left'
 
 // ─── Bien ─────────────────────────────────────────────────────────────────────
 
@@ -189,18 +188,19 @@ export function EditeurDate({ cle, valeur, enregistrer }: { cle: DateOperation; 
   const id = useId()
   const [date, setDate] = useState(valeur ?? '')
   const [renseignee] = useState(!!valeur)
+  const [enCours, setEnCours] = useState(false)
   const payload = useMemo(() => ({ [cle]: date || null }) as ColonnesOperation, [cle, date])
-  const { statut, enregistrerMaintenant, erreur } = useColonnes(payload, enregistrer)
+  const { statut, enregistrerMaintenant, erreur } = useColonnes(payload, enregistrer, enCours)
   return (
     <>
       <EnteteEditeur
-        titre={LIBELLES_DATE[cle]} statut={statut} onReessayer={enregistrerMaintenant}
+        titre={LIBELLES_DATE[cle]} statut={enCours ? 'idle' : statut} onReessayer={enregistrerMaintenant}
         aide={cle !== 'date_limite_pret' ? undefined : renseignee
           ? 'C’est une date du compromis : la changer suppose un avenant signé par les parties.'
           : 'La date fixée par le compromis pour obtenir le prêt.'}
       />
       <label htmlFor={`${id}-date`} className="sr-only">{LIBELLES_DATE[cle]}</label>
-      <input id={`${id}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} className={CLASSE_DATE} />
+      <OkDate><SaisieDate id={`${id}-date`} valeur={date} onChange={setDate} onEnCours={setEnCours} /></OkDate>
       <ErreurBloc statut={statut} erreur={erreur} />
     </>
   )
@@ -211,14 +211,15 @@ export function EditeurToutesDates({ dates: initiales, nature, enregistrer }: { 
   const id = useId()
   const [groupes] = useState(() => GROUPES_DATES.filter((g) => g.titre !== 'Revente' || nature === 'marchand'))
   const [dates, setDates] = useState<Dates>(initiales)
+  const [enCours, setEnCours] = useState(false)
   const payload = useMemo(
     () => Object.fromEntries(groupes.flatMap((g) => g.dates).map((d) => [d, dates[d] || null])) as ColonnesOperation,
     [groupes, dates],
   )
-  const { statut, enregistrerMaintenant, erreur } = useColonnes(payload, enregistrer)
+  const { statut, enregistrerMaintenant, erreur } = useColonnes(payload, enregistrer, enCours)
   return (
     <>
-      <EnteteEditeur titre={null} aide="Les étapes franchies, et ce qui est prévu." statut={statut} onReessayer={enregistrerMaintenant} />
+      <EnteteEditeur titre={null} aide="Les étapes franchies, et ce qui est prévu." statut={enCours ? 'idle' : statut} onReessayer={enregistrerMaintenant} />
       <div className="space-y-5">
         {groupes.map((g) => (
           <fieldset key={g.titre} className="min-w-0 border-0 p-0">
@@ -226,7 +227,7 @@ export function EditeurToutesDates({ dates: initiales, nature, enregistrer }: { 
             <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
               {g.dates.map((d) => (
                 <Champ key={d} id={`${id}-${d}`} label={LIBELLES_DATE[d]}>
-                  <input id={`${id}-${d}`} type="date" value={dates[d] ?? ''} onChange={(e) => setDates({ ...dates, [d]: e.target.value || null })} className={CLASSE_DATE} />
+                  <SaisieDate id={`${id}-${d}`} valeur={dates[d] ?? ''} onChange={(v) => setDates({ ...dates, [d]: v || null })} onEnCours={setEnCours} />
                 </Champ>
               ))}
             </div>

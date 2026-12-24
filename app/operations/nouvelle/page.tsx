@@ -8,7 +8,7 @@ import { operationDepuisFiche } from '@/lib/calculs/depuisProjet'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
 import { chargerClient, listerClients, type Client } from '@/lib/supabase/clients'
-import { chargerFicheResume, listerOperationsClient, type FicheResume } from '@/lib/supabase/operations'
+import { chargerFicheResume, clientsAvecOperation, type FicheResume } from '@/lib/supabase/operations'
 import { getProjectById } from '@/lib/supabase/projects'
 import { listerVilles } from '@/lib/supabase/villes'
 import type { Ville } from '@/lib/data/villes'
@@ -22,7 +22,7 @@ interface Donnees {
   client: Client | null
   fiche: FicheResume | null
   prerempli: Prerempli | null
-  operationsDuClient: number
+  dejaUneOperation: Set<string>
   moi: Compte | null
   comptes: Compte[]
   villes: Ville[]
@@ -63,8 +63,8 @@ function NouvelleOperation() {
       const ligneFiche = fiche ? await getProjectById(fiche.id) : null
       const clientId = fiche?.clientId ?? clientParam
       const client = clientId ? await chargerClient(clientId) : null
-      const [operations, clients] = await Promise.all([
-        client ? listerOperationsClient(client.id) : Promise.resolve([]),
+      const [dejaUneOperation, clients] = await Promise.all([
+        clientsAvecOperation(),
         client ? Promise.resolve([]) : listerClients(),
       ])
       return {
@@ -72,7 +72,7 @@ function NouvelleOperation() {
         client,
         fiche,
         prerempli: ligneFiche ? operationDepuisFiche(ligneFiche) : null,
-        operationsDuClient: operations.filter((o) => o.statut !== 'abandonnee').length,
+        dejaUneOperation,
         ...equipe,
         villes,
       }
@@ -114,7 +114,7 @@ function NouvelleOperation() {
       clientFixe={donnees.client}
       fiche={donnees.fiche}
       prerempli={donnees.prerempli}
-      operationsDuClient={donnees.operationsDuClient}
+      dejaUneOperation={donnees.dejaUneOperation}
       moi={donnees.moi}
       comptes={donnees.comptes}
       villes={donnees.villes}

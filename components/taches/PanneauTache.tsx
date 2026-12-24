@@ -107,6 +107,7 @@ export default function PanneauTache({ tache: t, onFermer, ...props }: PropsPann
 function Contenu({ t, jour, moi, comptes, modifiable, onModifiee, inscrire }: Omit<PropsPanneauTache, 'tache' | 'onFermer'> & { t: Tache; inscrire: Inscrire }) {
   // Ce qui a été touché, et rien d'autre : une échéance recalculée entre-temps par la base n'est pas réécrite
   const [saisie, setSaisie] = useState<ColonnesTache>({})
+  const [dateEnCours, setDateEnCours] = useState(false)
   const libre = t.modeleId === null
   const titre = saisie.titre ?? t.titre
   const detail = saisie.description !== undefined ? saisie.description ?? '' : t.description ?? ''
@@ -122,7 +123,7 @@ function Contenu({ t, jour, moi, comptes, modifiable, onModifiee, inscrire }: Om
     const [m] = await modifierTaches([t.id], colonnes)
     if (m) onModifiee(m)
   }, [t.id, onModifiee])
-  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurTache)
+  const { statut, enregistrerMaintenant, erreur } = useBloc(payload, enregistrer, inscrire, messageErreurTache, dateEnCours)
 
   const nom = (id: string | null) => (id === moi?.id ? 'vous' : comptes.find((c) => c.id === id)?.nom ?? 'un ancien compte')
   const compte = comptes.find((c) => c.id === assigneId && c.actif) ?? null
@@ -152,12 +153,12 @@ function Contenu({ t, jour, moi, comptes, modifiable, onModifiee, inscrire }: Om
             aide={assigneId !== t.assigneId && compte && compte.id !== moi?.id ? `${nomMention(compte, comptes)} recevra une notification.` : null}
           />
           <ChoixQuand
-            valeur={echeance} onChange={(date) => setSaisie((s) => ({ ...s, echeance: date }))} jour={jour}
+            valeur={echeance} onChange={(date) => setSaisie((s) => ({ ...s, echeance: date }))} onEnCours={setDateEnCours} jour={jour}
             aide={origine && (echeance
               ? `Prévue ${origine}. Une date choisie ici ne suivra plus le dossier.`
               : `Se calculera ${origine}, dès que la date sera saisie.`)}
           />
-          {(statut !== 'idle' || !!erreurTitre) && (
+          {((statut !== 'idle' && !dateEnCours) || !!erreurTitre) && (
             <div className="flex min-h-5 items-center" aria-live="polite">
               <EtatBloc statut={statut} aCorriger={!!erreurTitre} lectureSeule={false} onReessayer={enregistrerMaintenant} />
             </div>

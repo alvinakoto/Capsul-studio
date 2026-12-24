@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Alerte } from '@/components/clients/champs'
 import { useAttente } from '@/components/layout/attente'
 import { useUtilisateur } from '@/components/layout/utilisateur'
@@ -45,7 +45,6 @@ function Apercu() {
   const { dossiers } = useAttente()
   const [equipe, setEquipe] = useState<DonneesEquipe | null>(null)
   const [erreur, setErreur] = useState(false)
-  const [hauteur, setHauteur] = useState(420)
   const jour = aujourdhuiParis()
 
   useEffect(() => {
@@ -70,13 +69,35 @@ function Apercu() {
         : !pret ? <div className="h-40 animate-pulse rounded-xl" style={{ backgroundColor: 'var(--cs-stone)' }} aria-hidden="true" />
           : !mail ? <p className="pb-2 text-[14px]" style={{ color: 'var(--cs-ink)' }}>Rien à vous dire aujourd’hui : aucun mail ne partirait.</p>
             : (
-              // Sans script (sandbox) ; les liens s'ouvrent dans un nouvel onglet
-              <iframe
-                title="Aperçu du mail" srcDoc={mail.html.replace('<head>', '<head><base target="_blank">')} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-                className="block w-full rounded-xl border border-[var(--cs-line)]" style={{ height: hauteur }}
-                onLoad={(e) => { const h = e.currentTarget.contentDocument?.documentElement.scrollHeight; if (h) setHauteur(h) }}
-              />
+              <CadreMail html={mail.html} />
             )}
     </FeuilleContenu>
+  )
+}
+
+/**
+ * Le mail dans son propre cadre, à sa hauteur exacte : seule la fenêtre défile, jamais le cadre (recette du sprint 4).
+ * La bordure est autour du cadre : posée dessus, elle lui prenait 2 px, et il défilait à son tour. Hauteur relue à
+ * chaque changement (barre de défilement qui apparaît, téléphone tourné).
+ */
+function CadreMail({ html }: { html: string }) {
+  const [hauteur, setHauteur] = useState(420)
+  const [corps, setCorps] = useState<HTMLElement | null>(null)
+  const charger = useCallback((cadre: HTMLIFrameElement) => { setCorps(cadre.contentDocument?.body ?? null) }, [])
+  useEffect(() => {
+    if (!corps) return
+    const observateur = new ResizeObserver(() => setHauteur(Math.ceil(corps.getBoundingClientRect().height)))
+    observateur.observe(corps)
+    return () => observateur.disconnect()
+  }, [corps])
+  return (
+    <div className="overflow-hidden rounded-xl border border-[var(--cs-line)]">
+      {/* Sans script (sandbox) ; les liens s'ouvrent dans un nouvel onglet */}
+      <iframe
+        title="Aperçu du mail" srcDoc={html.replace('<head>', '<head><base target="_blank"><style>html{overflow:hidden}</style>')}
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" className="block w-full" style={{ height: hauteur }}
+        onLoad={(e) => charger(e.currentTarget)}
+      />
+    </div>
   )
 }

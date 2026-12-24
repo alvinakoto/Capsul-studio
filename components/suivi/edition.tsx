@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Dialog as DialogPrimitive, Popover } from 'radix-ui'
@@ -216,9 +216,24 @@ export function ChampModifiable({
   )
 }
 
+/** Un appui ne retire pas le clavier au champ : le quitter afficherait « Enregistrement… », le bouton bougerait et le clic tomberait à côté. */
+const garderLeClavier = (e: MouseEvent) => e.preventDefault()
+
 /** Ferme une feuille où tout s'enregistre au fil de la saisie. */
 function BoutonOk({ onClick }: { onClick: () => void }) {
-  return <button type="button" className="cs-btn cs-btn-primary cs-btn-lg min-w-[120px] px-5" onClick={onClick}>OK</button>
+  return <button type="button" className="cs-btn cs-btn-primary cs-btn-lg min-w-[120px] px-5" onMouseDown={garderLeClavier} onClick={onClick}>OK</button>
+}
+
+/** Champ date d'un éditeur : dans une fenêtre ancrée, un OK à côté (une feuille ou un panneau a déjà le sien). */
+export function OkDate({ children }: { children: ReactNode }) {
+  const { mode, fermer } = useEdition()
+  if (mode !== 'fenetre') return children
+  return (
+    <div className="flex items-center gap-2">
+      <div className="min-w-0 flex-1">{children}</div>
+      <button type="button" className="cs-btn cs-btn-primary shrink-0 px-4" onMouseDown={garderLeClavier} onClick={() => void fermer()}>OK</button>
+    </div>
+  )
 }
 
 /** En-tête d'un éditeur : son nom (déjà donné par une feuille), une aide, et l'état de son enregistrement. */
@@ -358,7 +373,7 @@ export function PanneauModification({ ouvert, onOuvert, titre, description, lien
                 {libelleFiche}
                 <ArrowUpRightIcon size={16} strokeWidth={2} aria-hidden="true" />
               </button>
-              <button type="button" className="cs-btn cs-btn-primary cs-btn-lg px-5" onClick={() => void fermer()}>Retour à la liste</button>
+              <button type="button" className="cs-btn cs-btn-primary cs-btn-lg px-5" onMouseDown={garderLeClavier} onClick={() => void fermer()}>Retour à la liste</button>
             </>
           )}
         >

@@ -29,13 +29,15 @@ export function useInscriptions(): { inscrire: Inscrire; toutEnregistrer: () => 
 /**
  * useEnregistrementAuto pour un bloc : garde le message d'erreur traduit de la
  * dernière écriture, et inscrit le bloc pour qu'il soit vidé avant une action
- * explicite. `payload` null : saisie à corriger, rien ne part.
+ * explicite. `payload` null : saisie à corriger, rien ne part. `attendre` : saisie en cours (SaisieDate), rien ne
+ * part avant la sortie du champ ou la fermeture.
  */
 export function useBloc<T>(
   payload: T | null,
   enregistrer: (p: T) => Promise<void>,
   inscrire: Inscrire,
   traduire: (err: unknown) => string,
+  attendre = false,
 ) {
   const [erreur, setErreur] = useState<string | null>(null)
   const enregistrerEtTraduire = useCallback(async (p: T) => {
@@ -47,7 +49,7 @@ export function useBloc<T>(
       throw err
     }
   }, [enregistrer, traduire])
-  const { statut, enregistrerMaintenant } = useEnregistrementAuto(payload, enregistrerEtTraduire)
+  const { statut, enregistrerMaintenant } = useEnregistrementAuto(payload, enregistrerEtTraduire, attendre)
   useEffect(() => inscrire(enregistrerMaintenant), [inscrire, enregistrerMaintenant])
   return { statut, enregistrerMaintenant, erreur }
 }

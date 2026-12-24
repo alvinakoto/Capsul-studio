@@ -15,8 +15,10 @@ const DELAI_ENREGISTREMENT_MS = 800
  * correspond à la base : rien n'est réécrit tant que rien ne change. Deux
  * enregistrements ne partent jamais en parallèle (file d'attente), et ce qui reste
  * en attente part à la fermeture du composant. `payload` null : rien à enregistrer.
+ * `attendre` : saisie en cours (une date, champ par champ), le délai ne court pas ; fermer ou enregistrer tout de
+ * suite l'envoie quand même.
  */
-export function useEnregistrementAuto<T>(payload: T | null, enregistrer: (p: T) => Promise<void>) {
+export function useEnregistrementAuto<T>(payload: T | null, enregistrer: (p: T) => Promise<void>, attendre = false) {
   const payloadKey = payload ? JSON.stringify(payload) : null
   const lastSavedKey = useRef<string | null>(payloadKey)
   const payloadRef = useRef<T | null>(payload)
@@ -70,9 +72,10 @@ export function useEnregistrementAuto<T>(payload: T | null, enregistrer: (p: T) 
       return
     }
     setStatut('pending')
+    if (attendre) return
     const t = setTimeout(enregistrerMaintenant, DELAI_ENREGISTREMENT_MS)
     return () => clearTimeout(t)
-  }, [payloadKey, relance, enregistrerMaintenant])
+  }, [payloadKey, relance, attendre, enregistrerMaintenant])
 
   // Fermeture d'onglet pendant le délai : le navigateur demande confirmation.
   useEffect(() => {

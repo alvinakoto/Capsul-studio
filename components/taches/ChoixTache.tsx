@@ -3,6 +3,7 @@
 import { useId, useRef, useState, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import { Champ, GroupePuces, Puce, Selecteur, decritPar, styleErreur } from '@/components/clients/champs'
+import { SaisieDate } from '@/components/ui/saisie-date'
 import { Textarea } from '@/components/ui/textarea'
 import { LIMITES_TACHE, choixDeDates, jourCourt } from '@/lib/data/taches'
 import type { Compte } from '@/lib/supabase/charge'
@@ -61,9 +62,11 @@ export function ChoixPersonne({ valeur, onChange, comptes, moi, aide }: {
 }
 
 /** Date en un appui (aujourd'hui, demain, lundi) ou choisie dans le calendrier. */
-export function ChoixQuand({ valeur, onChange, jour, aide }: {
+export function ChoixQuand({ valeur, onChange, onEnCours, jour, aide }: {
   valeur: string | null
   onChange: (date: string | null) => void
+  /** Date en train d'être saisie dans le calendrier : rien à enregistrer encore. */
+  onEnCours?: (enCours: boolean) => void
   jour: string
   aide?: string | null
 }) {
@@ -81,16 +84,17 @@ export function ChoixQuand({ valeur, onChange, jour, aide }: {
     <div>
       <GroupePuces id={id} legende="Pour quand" aide={aide}>
         {rapides.map((c) => (
-          <Puce key={c.date} actif={valeur === c.date} onClick={() => { setCalendrier(false); onChange(c.date) }}>{c.libelle}</Puce>
+          <Puce key={c.date} actif={valeur === c.date} onClick={() => { setCalendrier(false); onEnCours?.(false); onChange(c.date) }}>{c.libelle}</Puce>
         ))}
-        <Puce actif={autre} onClick={ouvrirCalendrier}>{autre ? jourCourt(valeur, jour) : 'Une date'}</Puce>
+        {autre && <Puce actif onClick={ouvrirCalendrier}>{jourCourt(valeur, jour)}</Puce>}
+        <Puce actif={false} onClick={ouvrirCalendrier}>Autre date</Puce>
       </GroupePuces>
       {calendrier && (
         <div className="mt-2.5">
           <label htmlFor={`${id}-date`} className="sr-only">Date</label>
-          <input
-            ref={champ} id={`${id}-date`} type="date" value={valeur ?? ''} onChange={(e) => onChange(e.target.value || null)}
-            className="cs-input max-w-[220px] text-left [&::-webkit-date-and-time-value]:text-left"
+          <SaisieDate
+            ref={champ} id={`${id}-date`} valeur={valeur ?? ''} onChange={(v) => onChange(v || null)} onEnCours={onEnCours}
+            className="max-w-[220px]"
           />
         </div>
       )}

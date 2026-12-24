@@ -679,6 +679,13 @@ export async function listerOperationsClient(clientId: string): Promise<LigneTab
   return avecComplements(data as LigneVueTableau[], (complements.data ?? []) as LigneComplement[])
 }
 
+/** Clients qui ont déjà une opération, abandonnées exceptées : « Projet supp. » coché d'office pour la suivante. */
+export async function clientsAvecOperation(): Promise<Set<string>> {
+  const { data, error } = await createClient().from('operations').select('client_id').neq('statut', 'abandonnee')
+  if (error) throw error
+  return new Set((data as { client_id: string }[]).map((l) => l.client_id))
+}
+
 /**
  * Chargé compté pour les opérations reprises de Notion (onglet Terminées) : le
  * premier nom de « Personne assignées », ancien collaborateur compris.

@@ -54,7 +54,8 @@ interface SaisieOperation {
   dates: Partial<Record<DateOperation, string>>
   comptant: boolean
   montants: Record<MontantOperation, number | ''>
-  projetSupp: boolean
+  /** null : coché d'office si le client a déjà une opération. */
+  suppChoisi: boolean | null
   chargeChoisi: string | null
 }
 
@@ -73,7 +74,7 @@ function saisieDepuisBrouillon(b: Partial<SaisieOperation>, depart: SaisieOperat
     dates: b.dates && typeof b.dates === 'object' ? b.dates : depart.dates,
     comptant: typeof b.comptant === 'boolean' ? b.comptant : depart.comptant,
     montants: b.montants && typeof b.montants === 'object' ? { ...depart.montants, ...b.montants } : depart.montants,
-    projetSupp: typeof b.projetSupp === 'boolean' ? b.projetSupp : depart.projetSupp,
+    suppChoisi: typeof b.suppChoisi === 'boolean' ? b.suppChoisi : null,
     chargeChoisi: b.chargeChoisi && ids.referents.includes(b.chargeChoisi) ? b.chargeChoisi : null,
   }
 }
@@ -88,14 +89,14 @@ function datesJusqua(etape: Etape, nature: NatureOperation): DateOperation[] {
   return dates
 }
 
-export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche, prerempli, operationsDuClient, moi, comptes, villes }: {
+export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche, prerempli, dejaUneOperation, moi, comptes, villes }: {
   /** Clients proposés quand l'opération ne part ni d'un client ni d'une fiche rattachée. */
   clients: { id: string; nom: string; chargeId: string | null }[]
   clientFixe: Client | null
   fiche: FicheResume | null
   prerempli: Prerempli | null
-  /** Nombre d'opérations du client fixé (non abandonnées) : « Projet supp. » coché d'office s'il en a déjà une. */
-  operationsDuClient: number
+  /** Clients qui ont déjà une opération (non abandonnée) : « Projet supp. » coché d'office pour eux. */
+  dejaUneOperation: ReadonlySet<string>
   moi: Compte | null
   comptes: Compte[]
   villes: Ville[]
@@ -123,11 +124,11 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
       prix_affiche: prerempli?.prixAffiche ?? '', prix_achat: '', budget_travaux: prerempli?.budgetTravaux ?? '',
       budget_decoration: prerempli?.budgetDecoration ?? '',
     } as Record<MontantOperation, number | ''>,
-    projetSupp: operationsDuClient > 0,
+    suppChoisi: null,
     chargeChoisi: null,
   }))
   const cleBrouillon = `operation.nouvelle${fiche ? `.fiche.${fiche.id}` : clientFixe ? `.client.${clientFixe.id}` : ''}`
-  // Base du brouillon : le préremplissage du moment (fiche modifiée, client qui a eu une opération) l'écarte
+  // Base du brouillon : le préremplissage du moment (fiche modifiée) l'écarte
   const baseBrouillon = JSON.stringify(depart)
   const [brouillon, setBrouillon] = useState(() => lireBrouillon<Partial<SaisieOperation>>(cleBrouillon, baseBrouillon))
   const [initiale] = useState<SaisieOperation>(() => (brouillon
@@ -146,7 +147,9 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
   const [dates, setDates] = useState<Partial<Record<DateOperation, string>>>(initiale.dates)
   const [comptant, setComptant] = useState(initiale.comptant)
   const [montants, setMontants] = useState<Record<MontantOperation, number | ''>>(initiale.montants)
-  const [projetSupp, setProjetSupp] = useState(initiale.projetSupp)
+  const [suppChoisi, setSuppChoisi] = useState(initiale.suppChoisi)
+  const aDejaUneOperation = dejaUneOperation.has(clientId)
+  const projetSupp = suppChoisi ?? aDejaUneOperation
   const [envoi, setEnvoi] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
   const [tentee, setTentee] = useState(false)
@@ -161,8 +164,8 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
 
   // ─── Brouillon ─────────────────────────────────────────────────────────────
   const saisie = useMemo<SaisieOperation>(() => ({
-    clientId, adresse, villeChoix, villeAutre, typeBien, nature, exploitations, etape, dates, comptant, montants, projetSupp, chargeChoisi,
-  }), [clientId, adresse, villeChoix, villeAutre, typeBien, nature, exploitations, etape, dates, comptant, montants, projetSupp, chargeChoisi])
+    clientId, adresse, villeChoix, villeAutre, typeBien, nature, exploitations, etape, dates, comptant, montants, suppChoisi, chargeChoisi,
+  }), [clientId, adresse, villeChoix, villeAutre, typeBien, nature, exploitations, etape, dates, comptant, montants, suppChoisi, chargeChoisi])
   const modifie = JSON.stringify(saisie) !== baseBrouillon
   const { garde, effacer } = useBrouillon(cleBrouillon, saisie, { modifie, base: baseBrouillon, reprise: brouillon })
   // Fermeture de l'onglet si le navigateur n'a pas pu garder la saisie
@@ -181,7 +184,7 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
     effacerBrouillon(cleBrouillon)
     setClientId(depart.clientId); setAdresse(depart.adresse); setVilleChoix(depart.villeChoix); setVilleAutre(depart.villeAutre)
     setTypeBien(depart.typeBien); setNature(depart.nature); setExploitations(depart.exploitations); setEtape(depart.etape)
-    setDates(depart.dates); setComptant(depart.comptant); setMontants(depart.montants); setProjetSupp(depart.projetSupp)
+    setDates(depart.dates); setComptant(depart.comptant); setMontants(depart.montants); setSuppChoisi(depart.suppChoisi)
     setChargeChoisi(depart.chargeChoisi); setTentee(false)
     setBrouillon(null)
   }
@@ -265,7 +268,7 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
                 aide={fiche ? 'La fiche sera rattachée à ce client.' : null}>
                 <ChoixClient
                   id="nouvelle-client" valeur={clientId} clients={clientsProposes} erreur={montrer('client')}
-                  aide={fiche ? 'La fiche sera rattachée à ce client.' : null} onChange={(v) => { setClientId(v); setChargeChoisi(null) }}
+                  aide={fiche ? 'La fiche sera rattachée à ce client.' : null} onChange={(v) => { setClientId(v); setChargeChoisi(null); setSuppChoisi(null) }}
                 />
               </Champ>
             )}
@@ -307,8 +310,8 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
               </div>
             )}
             <div className="md:col-span-2">
-              <Puce actif={projetSupp} onClick={() => setProjetSupp(!projetSupp)}>Projet supp.</Puce>
-              {operationsDuClient > 0 && <p className="cs-hint mt-1.5">Coché d’office : ce client a déjà une opération.</p>}
+              <Puce actif={projetSupp} onClick={() => setSuppChoisi(!projetSupp)}>Projet supp.</Puce>
+              {aDejaUneOperation && <p className="cs-hint mt-1.5">{suppChoisi === null ? 'Coché d’office : ce client a déjà une opération.' : 'Ce client a déjà une opération.'}</p>}
             </div>
           </div>
         </Section>
