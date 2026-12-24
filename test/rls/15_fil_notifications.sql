@@ -257,8 +257,10 @@ select is(tests.executer($$insert into public.operations (id, client_id, adresse
 select tests.revenir();
 select is(tests.valeur($$select (select string_agg(role, ',' order by role) from public.operation_membres
                                   where operation_id = '1b000000-0000-4000-8000-0000000000aa')
-                                || ' ' || (select count(*) from public.notifications where operation_id = '1b000000-0000-4000-8000-0000000000aa')::text$$),
-  'charge,deco 0', 'La déco ajoutée d''office à la création ne produit aucune notification');
+                                || ' ' || (select count(*) from public.notifications where operation_id = '1b000000-0000-4000-8000-0000000000aa'
+                                                                                       and type <> 'taches_etape')::text$$),
+  'charge,deco 0', 'La déco ajoutée d''office à la création ne produit aucune notification (celle de ses tâches : 18_taches.sql)');
+delete from public.notifications where type = 'taches_etape';   -- tâches créées par les opérations de ce fichier
 select tests.se_connecter('lucas');
 select is(tests.executer($$insert into public.operation_membres (operation_id, user_id, role) values ('1b000000-0000-4000-8000-0000000000aa', tests.uid('alvin'), 'suivi')$$), '1',
   'Lucas ajoute Alvin à cette opération');

@@ -1225,10 +1225,11 @@ async function attribuerAuteurs(tx: postgres.TransactionSql, bilan: BilanImport,
 
 /**
  * Ce qui a été fait dans Studio sur les lignes reprises : colonnes corrigées (valeur différente de celle importée),
- * personnes retirées, lignes créées dans Studio et reliées à une page, personnes ajoutées à un client repris, et
- * fil (commentaires et événements écrits dans Studio). Le retrait complet de l'import les perdrait.
+ * personnes retirées, lignes créées dans Studio et reliées à une page, personnes ajoutées à un client repris, tâches
+ * (l'import n'en crée aucune) et fil (commentaires et événements écrits dans Studio). Le retrait complet de l'import
+ * les perdrait.
  */
-export async function etatDesCorrections(tx: postgres.TransactionSql): Promise<{ corrigees: number; retirees: number; creeesDansStudio: number; ajoutees: number; fil: number }> {
+export async function etatDesCorrections(tx: postgres.TransactionSql): Promise<{ corrigees: number; retirees: number; creeesDansStudio: number; ajoutees: number; taches: number; fil: number }> {
   const corr = await tx<{ table_cible: string; cible_id: string; empreinte: string; valeurs: Valeurs | null }[]>`
     select table_cible, cible_id, empreinte, valeurs from reprise.correspondances where table_cible in ('clients', 'contacts', 'operations')`
   const ids = (t: string) => [...new Set(corr.filter((c) => c.table_cible === t).map((c) => c.cible_id))]
@@ -1256,20 +1257,23 @@ export async function etatDesCorrections(tx: postgres.TransactionSql): Promise<{
     }
     if (studio && empreinteDe(studio) !== ref) corrigees.add(`${c.table_cible}:${c.cible_id}`)
   }
-  const autres = (await tx<{ ajoutees: number; fil: number }[]>`
-    with importes as (select distinct cible_id::uuid as id from reprise.correspondances where table_cible = 'clients')
+  const autres = (await tx<{ ajoutees: number; taches: number; fil: number }[]>`
+    with importes as (select distinct cible_id::uuid as id from reprise.correspondances where table_cible = 'clients'),
+         dossiers as (select distinct cible_id::uuid as id from reprise.correspondances where table_cible = 'operations')
     select (select count(*) from public.contacts k join importes i on i.id = k.client_id
              where not exists (select 1 from reprise.correspondances r where r.table_cible = 'contacts' and r.cible_id = k.id::text))::int as ajoutees,
+           (select count(*) from public.taches t
+             where t.client_id in (select id from importes) or t.operation_id in (select id from dossiers))::int as taches,
            (select count(*) from public.activites a join importes i on i.id = a.client_id
              where a.evenement is distinct from 'import_notion')::int as fil`)[0]
-  return { corrigees: corrigees.size, retirees: retirees.size, creeesDansStudio: creees.size, ajoutees: autres.ajoutees, fil: autres.fil }
+  return { corrigees: corrigees.size, retirees: retirees.size, creeesDansStudio: creees.size, ajoutees: autres.ajoutees, taches: autres.taches, fil: autres.fil }
 }
 
 /**
  * Retire l'import des clients : les clients pointés par reprise.correspondances (personnes et villes recherchées
  * partent avec eux), ces correspondances et les anomalies de l'import. Refusé dès que Studio a fait quelque chose sur
- * les lignes reprises (correction, personne retirée ou ajoutée, ligne créée dans Studio et reliée, fil) : la recette
- * fait foi, le retrait le perdrait. Rien d'autre : un client créé dans Studio n'a pas de correspondance.
+ * les lignes reprises (correction, personne retirée ou ajoutée, ligne créée dans Studio et reliée, tâche, fil) : la
+ * recette fait foi, le retrait le perdrait. Rien d'autre : un client créé dans Studio n'a pas de correspondance.
  */
 export async function retirerImport(url: string, { appliquer }: { appliquer: boolean }): Promise<{ clients: number; contacts: number; villes: number; operations: number; evenements: number; correspondances: number; applique: boolean }> {
   const sql = postgres(url, { max: 1, onnotice: () => {}, connection: { application_name: 'reprise-notion-retrait' } })
@@ -1283,7 +1287,7 @@ export async function retirerImport(url: string, { appliquer }: { appliquer: boo
       const faits = [
         etat.corrigees && `${etat.corrigees} ligne(s) corrigée(s)`, etat.retirees && `${etat.retirees} personne(s) retirée(s)`,
         etat.ajoutees && `${etat.ajoutees} personne(s) ajoutée(s)`, etat.creeesDansStudio && `${etat.creeesDansStudio} ligne(s) créée(s) dans Studio et reliée(s)`,
-        etat.fil && `${etat.fil} commentaire(s) ou événement(s) du fil`,
+        etat.taches && `${etat.taches} tâche(s)`, etat.fil && `${etat.fil} commentaire(s) ou événement(s) du fil`,
       ].filter(Boolean)
       if (faits.length) {
         const e = new Error(`Retrait refusé : Studio a fait foi sur les lignes reprises (${faits.join(', ')}), le retrait les perdrait. Rien n'est retiré.`) as Error & { code: string }

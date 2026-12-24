@@ -3,9 +3,11 @@
 // lecture de Notion est importée dans la recette (importer.ts), Lucas et Alvin relisent import.md et corrections.md,
 // la recette est figée, puis ce script copie, en une seule transaction :
 //   partenaires, clients, personnes, villes recherchées, opérations, intervenants, partenaires d'opération, fil
-//   (commentaires et événements), et le schéma reprise (pages lues, correspondances, anomalies).
-// Pas les notifications (décision du 22 décembre 2026). Tâches, documents et mails n'existent pas encore dans le
-// suivi : la copie refuse s'il y en a sur la recette, plutôt que de les perdre.
+//   (commentaires et événements), tâches (sprint 4 : ce que l'équipe a préparé et coché), et le schéma reprise (pages
+//   lues, correspondances, anomalies). Les 46 modèles de tâches ont les mêmes identifiants des deux côtés (migration
+//   v2_taches) : ceux de la recette, modifiés ou ajoutés par un admin, remplacent ceux de la production.
+// Pas les notifications (décision du 22 décembre 2026). Documents et mails n'existent pas encore dans le suivi : la copie
+// refuse s'il y en a sur la recette, plutôt que de les perdre.
 //
 //   npx tsx scripts/reprise-notion/copier-vers-production.ts               simulation : tout est écrit puis annulé
 //   npx tsx scripts/reprise-notion/copier-vers-production.ts --appliquer   écrit pour de vrai
@@ -21,7 +23,7 @@
 // (la base les pose elle-même à chaque écriture).
 //
 // Refus avant d'écrire : production qui n'est pas vide, colonnes différentes d'une base à l'autre, compte ou ville
-// cités sans équivalent unique en production, tâches, documents ou mails sur la recette, fiche liée à une opération
+// cités sans équivalent unique en production, documents ou mails sur la recette, fiche liée à une opération
 // ou à un client de la recette, correspondance sans valeurs importées (l'import final doit être fait avec la fusion à
 // trois). Après l'écriture, contrôles chiffrés ; un écart annule tout.
 import postgres from 'postgres'
@@ -32,12 +34,15 @@ import { PROJETS, type ControleImport } from './importer'
 /** Tables copiées, dans l'ordre des clés étrangères. */
 export const TABLES_COPIEES = [
   'public.partenaires', 'public.clients', 'public.contacts', 'public.client_villes', 'public.operations', 'public.operation_membres',
-  'public.operation_partenaires', 'public.activites', 'reprise.notion_brut', 'reprise.correspondances', 'reprise.anomalies',
+  'public.operation_partenaires', 'public.activites', 'public.modeles_taches', 'public.taches', 'reprise.notion_brut', 'reprise.correspondances',
+  'reprise.anomalies',
 ] as const
 type TableCopiee = typeof TABLES_COPIEES[number]
 
 /** Tables du suivi qui citent un client ou une opération et que la copie ne sait pas reprendre : vides sur la recette. */
-const TABLES_NON_COPIEES = ['public.taches', 'public.documents', 'public.emails'] as const
+const TABLES_NON_COPIEES = ['public.documents', 'public.emails'] as const
+/** Déjà remplie en production par la migration, avec les mêmes identifiants : la copie la met à jour. */
+const MODELES: TableCopiee = 'public.modeles_taches'
 
 export interface BilanCopie {
   /** Écrit pour de vrai (false : simulation, ou copie arrêtée). */
@@ -138,7 +143,7 @@ export async function copierVersProduction(source: string, cible: string, { appl
         if (lu.colonnes[t] !== colonnesCible[t]) bilan.refus.push(`Colonnes de ${t} différentes entre la recette et la production (migrations à aligner)`)
         const n = Number((await tx.unsafe(`select count(*)::int as n from ${t}`))[0].n)
         bilan.lignes[nomDe(t)].production = n
-        if (n) bilan.refus.push(`${t} n'est pas vide en production (${n} ligne(s)) : la copie se fait sur une production vide`)
+        if (n && t !== MODELES) bilan.refus.push(`${t} n'est pas vide en production (${n} ligne(s)) : la copie se fait sur une production vide`)
       }
 
       // Comptes par nom complet et rôle, villes par slug
@@ -189,13 +194,17 @@ export async function copierVersProduction(source: string, cible: string, { appl
                (select count(*) from public.emails)::int as emails`)[0]
       const effetsAvant = await compterEffets()
       // Lignes passées en un objet jsonb (tx.json : encodé une seule fois), colonnes reprises par jsonb_populate_recordset
-      const inserer = async (t: TableCopiee, surConflit = false) => {
+      const inserer = async (t: TableCopiee) => {
         if (!copie[t].length) return
         const nom = tx(t)
         const identite = t === 'public.activites' || t === 'reprise.anomalies' ? tx`overriding system value` : tx``
-        const conflit = surConflit
+        const conflit = t === 'public.operation_membres'
           ? tx`on conflict (operation_id, user_id) do update set role = excluded.role, ajoute_par = excluded.ajoute_par, ajoute_le = excluded.ajoute_le`
-          : tx``
+          : t === MODELES
+            ? tx`on conflict (id) do update set code = excluded.code, etape = excluded.etape, ordre = excluded.ordre, titre = excluded.titre, aide = excluded.aide,
+                 role_cible = excluded.role_cible, echeance_ref = excluded.echeance_ref, echeance_jours = excluded.echeance_jours, natures = excluded.natures,
+                 sauf_comptant = excluded.sauf_comptant, sauf_interne = excluded.sauf_interne, role_partenaire = excluded.role_partenaire, actif = excluded.actif`
+            : tx``
         await tx`insert into ${nom} ${identite} select * from pg_catalog.jsonb_populate_recordset(null::${nom}, ${tx.json(copie[t] as postgres.JSONValue)}::jsonb) ${conflit}`
       }
       await inserer('public.partenaires')
@@ -203,9 +212,11 @@ export async function copierVersProduction(source: string, cible: string, { appl
       await inserer('public.contacts')
       await inserer('public.client_villes')
       await inserer('public.operations')   // c_operations_apres ajoute le référent en « charge » : repris tel quel ci-dessous
-      await inserer('public.operation_membres', true)
+      await inserer('public.operation_membres')
       await inserer('public.operation_partenaires')
       await inserer('public.activites')
+      await inserer(MODELES)
+      await inserer('public.taches')   // après le fil : une tâche peut venir d'un commentaire
       await inserer('reprise.notion_brut')
       await inserer('reprise.correspondances')
       await inserer('reprise.anomalies')
@@ -252,11 +263,14 @@ export async function copierVersProduction(source: string, cible: string, { appl
             or exists (select 1 from public.operations o where o.charge_id::text = e.id or o.created_by::text = e.id or o.ville_id::text = e.id)
             or exists (select 1 from public.operation_membres m where m.user_id::text = e.id or m.ajoute_par::text = e.id)
             or exists (select 1 from public.activites a where a.auteur_id::text = e.id or a.donnees::text like '%' || e.id || '%' or a.contenu like '%' || e.id || '%')
+            or exists (select 1 from public.taches t where t.assigne_id::text = e.id or t.traitee_par::text = e.id or t.created_by::text = e.id)
             or exists (select 1 from public.client_villes v where v.ville_id::text = e.id)
             or exists (select 1 from reprise.correspondances r where r.valeurs::text like '%' || e.id || '%')`)[0].n
       controle('Identifiants de comptes ou de villes de la recette restés en production', 0, restes)
       const effetsApres = await compterEffets()
-      controle('Tâches créées', 0, effetsApres.taches - effetsAvant.taches)
+      controle('Tâches ajoutées, celles de la recette et aucune autre', copie['public.taches'].length, effetsApres.taches - effetsAvant.taches)
+      const aFaire = (await tx<{ n: number }[]>`select count(*)::int as n from public.taches where statut = 'a_faire'`)[0].n
+      controle('Tâches à faire', copie['public.taches'].filter((t) => t.statut === 'a_faire').length, aFaire)
       controle('Notifications créées', 0, effetsApres.notifications - effetsAvant.notifications)
       controle('Mails créés', 0, effetsApres.emails - effetsAvant.emails)
       if (bilan.controles.some((c) => !c.ok)) throw new Annulation()

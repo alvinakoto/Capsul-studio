@@ -128,9 +128,9 @@ verifier('Chaque étape sauf la dernière a une suivante', ETAPES.slice(0, -1).e
 
 const AUJ = '2026-12-05'
 const base: Pick<LigneTableau, 'etape' | 'statut' | 'dateLimitePret' | 'dateAccordPret' | 'dateActePrevue' | 'dateActe'
-  | 'dateFinTravauxPrevue' | 'dateLivraisonPrevue' | 'prochaineEcheance'> = {
+  | 'dateFinTravauxPrevue' | 'dateLivraisonPrevue'> = {
   etape: 'compromis', statut: 'en_cours', dateLimitePret: null, dateAccordPret: null, dateActePrevue: null, dateActe: null,
-  dateFinTravauxPrevue: null, dateLivraisonPrevue: null, prochaineEcheance: null,
+  dateFinTravauxPrevue: null, dateLivraisonPrevue: null,
 }
 verifier('joursEntre', joursEntre('2026-12-05', '2026-12-14'), 9)
 verifier('Prêt dans 9 j', texteEcheance(prochaineEcheance({ ...base, dateLimitePret: '2026-12-14', dateActePrevue: '2027-02-01' }, AUJ)!),
@@ -150,8 +150,6 @@ verifier('Après l’acte, la limite de prêt ne compte plus',
   prochaineEcheance({ ...base, etape: 'travaux', dateLimitePret: '2026-12-10', dateFinTravauxPrevue: '2027-03-01' }, AUJ)?.libelle, 'Fin des travaux')
 verifier('Décoration : livraison prévue',
   prochaineEcheance({ ...base, etape: 'decoration', dateFinTravauxPrevue: '2026-12-08', dateLivraisonPrevue: '2027-01-10' }, AUJ)?.libelle, 'Livraison')
-verifier('Une tâche plus proche passe devant',
-  prochaineEcheance({ ...base, dateLimitePret: '2026-12-20', prochaineEcheance: '2026-12-07' }, AUJ)?.libelle, 'Tâche')
 verifier('Offre validée : compromis prévu', texteEcheance(prochaineEcheance({ ...base, etape: 'offre_validee', dateCompromisPrevue: '2026-12-11' }, AUJ)!),
   'Compromis dans 6 j')
 verifier('Compromis prévu dépassé : en rouge', prochaineEcheance({ ...base, etape: 'offre_validee', dateCompromisPrevue: '2026-12-01' }, AUJ)?.alerte, true)
@@ -166,8 +164,7 @@ verifier('Colonne de chaque échéance', [
   prochaineEcheance({ ...base, dateActePrevue: '2027-02-01' }, AUJ)?.cle,
   prochaineEcheance({ ...base, etape: 'travaux', dateFinTravauxPrevue: '2027-03-01' }, AUJ)?.cle,
   prochaineEcheance({ ...base, etape: 'decoration', dateLivraisonPrevue: '2027-01-10' }, AUJ)?.cle,
-  prochaineEcheance({ ...base, prochaineEcheance: '2026-12-07' }, AUJ)?.cle,
-], ['date_compromis_prevue', 'date_limite_pret', 'date_acte_prevue', 'date_fin_travaux_prevue', 'date_livraison_prevue', null])
+], ['date_compromis_prevue', 'date_limite_pret', 'date_acte_prevue', 'date_fin_travaux_prevue', 'date_livraison_prevue'])
 verifier('Dernière activité aujourd’hui', texteDerniereActivite('2026-12-05T08:00:00Z', AUJ), 'Dernière activité aujourd’hui')
 verifier('Dernière activité il y a 3 j', texteDerniereActivite('2026-12-02T08:00:00Z', AUJ), 'Dernière activité il y a 3 j')
 verifier('Dernière activité : heure de Paris (23 h 30 UTC le 4 = le 5 à Paris)', texteDerniereActivite('2026-12-04T23:30:00Z', AUJ),
@@ -214,6 +211,10 @@ verifier('Partenaire ajouté', texte('partenaire_ajoute', { partenaire_id: 'vane
   'Partenaire ajouté : VANETYS (Courtier)')
 verifier('Fiche liée', texte('fiche_liee', { fiche_id: 'fiche1', ancien_client: null }), { titre: 'Fiche liée : 12 rue de l’Essai', details: [] })
 verifier('Compte disparu', texte('charge', { charge: ['zz', null] }).titre, 'Référent : un ancien compte → personne')
+verifier('Tâche faite d’un commentaire : pour quelqu’un, pour soi, à attribuer', [
+  texte('tache_creee', { titre: 'Refaire les 3D', assigne: 'e' }).titre, texte('tache_creee', { titre: 'Refaire les 3D', assigne: 'q' }).titre,
+  texte('tache_creee', { titre: 'Refaire les 3D', assigne: null }).titre,
+], ['Tâche créée pour Eloïse TEST : Refaire les 3D', 'Tâche créée : Refaire les 3D', 'Tâche créée, à attribuer : Refaire les 3D'])
 verifier('Opération reprise de Notion : sans détail', texte('import_notion', { notion_ref: 'suivi_projets:x', base: 'suivi_projets' }, null),
   { titre: 'Repris de Notion', details: [] })
 verifier('Interaction client reprise : type, texte et auteur dans Notion',
@@ -280,7 +281,7 @@ verifier('Ville hors catalogue : trop courte, correcte', [erreurVilleAutre(' A '
     nature: 'locatif', exploitations: ['lld'], projetSupp: false, etape: 'compromis', statut: 'en_cours', motifAbandon: null,
     chargeId: 'q', dateOffreValidee: '2026-10-01', dateCompromis: '2026-11-02', dateCompromisPrevue: null, dateLimitePret: '2026-12-20',
     dateAccordPret: null, dateActePrevue: '2027-01-15', dateActe: null, dateFinTravauxPrevue: null, dateLivraisonPrevue: null,
-    dateCloture: null, repriseNotion: false, prochaineEcheance: null, tachesOuvertes: 0, tachesEnRetard: 0, derniereActivite: null,
+    dateCloture: null, repriseNotion: false, tachesOuvertes: 0, tachesAPreparer: false, derniereActivite: null,
     creeLe: '2026-10-01T10:00:00Z', modifieLe: '2026-11-02T10:00:00Z',
   }
   const villes = [{ id: 'reims', nom: 'Reims' }, { id: 'troyes', nom: 'Troyes' }]
@@ -307,7 +308,7 @@ verifier('Ville hors catalogue : trop courte, correcte', [erreurVilleAutre(' A '
     typeBien: null, nature: 'locatif', exploitations: [], projetSupp: false, etape: 'compromis', statut: 'en_cours', motifAbandon: null,
     chargeId: null, dateOffreValidee: null, dateCompromis: null, dateCompromisPrevue: null, dateLimitePret: null, dateAccordPret: null,
     dateActePrevue: null, dateActe: null, dateFinTravauxPrevue: null, dateLivraisonPrevue: null, dateCloture: null, dateDebutTravaux: null,
-    comptant: false, repriseNotion: false, prochaineEcheance: null, tachesOuvertes: 0, tachesEnRetard: 0, derniereActivite: null,
+    comptant: false, repriseNotion: false, tachesOuvertes: 0, tachesAPreparer: false, derniereActivite: null,
     creeLe: '2026-10-01T10:00:00Z', modifieLe: '2026-11-02T10:00:00Z', ...m,
   })
   const cherche = (q: string) => correspondOperation(op({ adresse: '76 boulevard Pasteur' }), q)
@@ -320,17 +321,17 @@ verifier('Ville hors catalogue : trop courte, correcte', [erreurVilleAutre(' A '
   const bientot = op({ adresse: 'C', dateLimitePret: '2026-12-14' })
   const loin = op({ adresse: 'D', dateActePrevue: '2027-03-01' })
   const sans = op({ adresse: 'E', etape: 'sous_offre' })
-  const tache = op({ adresse: 'F', dateActePrevue: '2027-03-01', tachesEnRetard: 1 })
+  const taches = op({ adresse: 'F', dateActePrevue: '2027-03-01', tachesOuvertes: 8, tachesAPreparer: true })
   const adresses = (l: LigneTableau[]) => l.map((o) => o.adresse).join('')
   verifier('Tri : la plus dépassée d’abord, sans échéance en dernier', adresses(trierParUrgence([sans, loin, bientot, retard, plusEnRetard], AUJ)), 'BACDE')
   verifier('Tri : à échéance égale, par adresse, 2 avant 10',
     trierParUrgence([op({ adresse: '10 rue X' }), op({ adresse: '2 rue X' })], AUJ).map((o) => o.adresse), ['2 rue X', '10 rue X'])
-  verifier('En retard : échéance dépassée (standby compris) ou tâche en retard',
-    [retard, plusEnRetard, bientot, loin, sans, tache].map((o) => estEnRetard(o, AUJ)), [true, true, false, false, false, true])
+  verifier('En retard : échéance dépassée, standby compris ; les tâches n’y comptent pas',
+    [retard, plusEnRetard, bientot, loin, sans, taches].map((o) => estEnRetard(o, AUJ)), [true, true, false, false, false, false])
   verifier('En retard : pas le jour même', estEnRetard(op({ dateActePrevue: AUJ }), AUJ), false)
   verifier('En retard : jamais une opération terminée', estEnRetard(op({ statut: 'terminee', etape: 'terminee', dateLivraisonPrevue: '2026-01-01' }), AUJ), false)
-  verifier('Sections par urgence', sectionsUrgence([sans, loin, bientot, retard, plusEnRetard, tache], AUJ).map((s) => [s.titre, adresses(s.lignes)]),
-    [['En retard', 'BAF'], ['Dans les 30 jours', 'C'], ['Plus tard', 'D'], ['Sans échéance', 'E']])
+  verifier('Sections par urgence', sectionsUrgence([sans, loin, bientot, retard, plusEnRetard, taches], AUJ).map((s) => [s.titre, adresses(s.lignes)]),
+    [['En retard', 'BA'], ['Dans les 30 jours', 'C'], ['Plus tard', 'DF'], ['Sans échéance', 'E']])
   verifier('Sections : 30 jours compris, 31 non, section vide absente',
     sectionsUrgence([op({ adresse: 'T', dateActePrevue: '2027-01-04' }), op({ adresse: 'U', dateActePrevue: '2027-01-05' })], AUJ).map((s) => [s.cle, adresses(s.lignes)]),
     [['trente_jours', 'T'], ['plus_tard', 'U']])
@@ -455,7 +456,7 @@ verifier('Ville hors catalogue : trop courte, correcte', [erreurVilleAutre(' A '
     { exploitations: 'LLD, LCD', villes: 'Reims, Troyes, Niort', ou: 'à Reims, Troyes, Niort' }, { exploitations: null, villes: 'Peu importe', ou: 'partout' }, { exploitations: null, villes: null, ou: null },
   ])
 
-  const o = (p: object) => ({ adresse: 'A', etape: 'compromis', statut: 'en_cours', creeLe: '2026-01-01T00:00:00Z', tachesEnRetard: 0, ...p }) as LigneTableau
+  const o = (p: object) => ({ adresse: 'A', etape: 'compromis', statut: 'en_cours', creeLe: '2026-01-01T00:00:00Z', ...p }) as LigneTableau
   const liste = [
     o({ adresse: 'vieille', statut: 'terminee', dateCloture: '2024-01-01' }), o({ adresse: 'tard', dateActePrevue: '2027-05-01' }), o({ adresse: 'recente', statut: 'terminee', dateCloture: '2026-01-01' }),
     o({ adresse: 'arretee', statut: 'abandonnee' }), o({ adresse: 'bientot', dateActePrevue: '2027-01-01' }),

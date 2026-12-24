@@ -4,7 +4,7 @@
 
 - **Lot 1, gestes et finitions** : ce document, à partir d'ici.
 - **Lot 2, les deux fiches** : opération et client (frise des étapes, bandeau de chiffres, fil au centre, infos en lecture, un seul bouton principal). Écrit et vérifié : `lot-2-fiches.md`.
-- **Lot 3, début du sprint 4** : « Aujourd'hui », recherche unique, derniers dossiers. Écrit et vérifié : `lot-3-aujourdhui.md`. Les tâches ensuite, plan validé : `docs/v2/sprint-4/README.md`.
+- **Lot 3, début du sprint 4** : « Aujourd'hui », recherche unique, derniers dossiers. Écrit et vérifié : `lot-3-aujourdhui.md`. Puis les tâches : `docs/v2/sprint-4/README.md`.
 
 ## 1. Ce qui change
 
@@ -24,7 +24,7 @@
 
 ## 2. Règles (importer, ne jamais recopier)
 
-- **Liste des opérations** : `lib/data/listeOperations.ts`. « En retard » : une échéance dépassée ou une tâche en retard, standby compris. « Dates à compléter » : les dates prévues que la feuille de l'étape demande (`jalon()`) et que personne n'a saisies ; la limite de prêt n'est plus demandée une fois le prêt accordé, ni pour un achat comptant.
+- **Liste des opérations** : `lib/data/listeOperations.ts`. « En retard » : une de ses dates est dépassée, standby compris ; une tâche en retard reste chez son responsable (choix d'Alvin, sprint 4). « Dates à compléter » : les dates prévues que la feuille de l'étape demande (`jalon()`) et que personne n'a saisies ; la limite de prêt n'est plus demandée une fois le prêt accordé, ni pour un achat comptant.
 - **Début des travaux** : à l'étape Acte authentique, il devient la prochaine échéance. La vue `operations_tableau` ne le donne pas : `listerTableau()` le lit à part, avec le mode de financement, pour les opérations ouvertes.
 - **Nombre d'un filtre** : ce qu'il laisserait, les autres filtres gardés. Une recherche sans résultat dans l'onglet ou avec les filtres montre ce qu'elle trouve ailleurs (« Rien ici, mais une opération correspond »).
 - **En-tête et filtres des listes** : `components/ui/filtres.tsx` (`EnteteListe`, `ChampRecherche`, `OngletsListe`, `Segments`, `RangeeFiltres`, `PuceListe`, `PuceDepliante`, `Resultats`, `AfficherPlus`). Entre 1 024 et 1 400 px, « Nouvelle opération » laisse sa place à la bascule de vue : le bouton « Nouveau » du menu suffit.

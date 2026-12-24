@@ -4,18 +4,20 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { DropdownMenu } from 'radix-ui'
 import { ChevronDownIcon, LogOutIcon, PlusIcon } from 'lucide-react'
-import { AUJOURDHUI, NOUVEAU, NOUVEAU_PROJET, accueil, entreesNav, estActif } from './navigation'
+import { AUJOURDHUI, NOUVEAU, NOUVEAU_PROJET, NOUVELLE_TACHE, accueil, entreesNav, estActif } from './navigation'
 import { useAttente } from './attente'
 import { Pastille } from './notifications'
 import { BoutonRechercher } from './recherche'
 import { useRecents } from './recents'
 import { useUtilisateur } from './utilisateur'
+import { useNouvelleTache } from '@/components/taches/NouvelleTache'
 import { texteAttente } from '@/lib/data/aujourdhui'
 import { lienTrouvable } from '@/lib/data/rechercheGlobale'
+import { useApresFermeture } from '@/lib/hooks/apresFermeture'
 
 // Barre latérale, à partir de 1 024 px. En dessous : BarreNavigationMobile.
 // Largeur : --cs-sidebar, dans globals.css.
-// Suivi allumé : « Rechercher » en tête, « Aujourd'hui » avec sa pastille (mentions et retards), et les derniers
+// Suivi allumé : « Rechercher » en tête, « Aujourd'hui » avec sa pastille (mentions, tâches et retards), et les derniers
 // dossiers ouverts sous « Nouveau » quand la hauteur de l'écran le permet. Éteint, l'application d'aujourd'hui.
 
 const CTA =
@@ -27,8 +29,8 @@ const CTA_NOUVEAU = CTA + 'font-bold text-[var(--cs-navy)] hover:bg-[#D4A24B]'
 export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
   const pathname = usePathname()
   const { nom, role, deconnecter } = useUtilisateur()
-  const { mentions, retards } = useAttente()
-  const attente = texteAttente(mentions, retards)
+  const { mentions, aFaire, retards } = useAttente()
+  const attente = texteAttente(mentions, aFaire, retards)
 
   return (
     <aside
@@ -73,7 +75,7 @@ export default function Sidebar({ suiviActif }: { suiviActif: boolean }) {
             >
               <Icone size={16} strokeWidth={1.8} className={actif ? '' : 'opacity-60'} aria-hidden="true" />
               {label}
-              {href === AUJOURDHUI && <Pastille nombre={mentions + retards} className="ml-auto" />}
+              {href === AUJOURDHUI && <Pastille nombre={mentions + aFaire + retards} className="ml-auto" />}
             </Link>
           )
         })}
@@ -152,10 +154,19 @@ function DerniersDossiers({ pathname }: { pathname: string }) {
   )
 }
 
-/** Bouton « Nouveau » : menu « Nouveau client » / « Nouvelle opération » / « Nouvelle fiche » (liens, aucune fenêtre ouverte depuis le menu). */
+const ELEMENT_NOUVEAU =
+  'flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 text-[13px] font-semibold text-[var(--cs-navy)] outline-none transition-colors ' +
+  'data-highlighted:bg-[var(--cs-ivory)]'
+
+/**
+ * Bouton « Nouveau » : une tâche (feuille ouverte sur place), un client, une opération, une fiche (leur page).
+ * `modal={false}` : un menu modal laisserait la page bloquée derrière la feuille.
+ */
 function MenuNouveau({ pathname }: { pathname: string }) {
+  const ouvrirTache = useNouvelleTache()
+  const { choisir, onCloseAutoFocus } = useApresFermeture()
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger
         className={`${CTA_NOUVEAU} group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cs-gold)]`}
       >
@@ -171,15 +182,18 @@ function MenuNouveau({ pathname }: { pathname: string }) {
           side="bottom"
           align="start"
           sideOffset={6}
+          onCloseAutoFocus={onCloseAutoFocus}
           className="z-50 w-[196px] rounded-xl border border-[var(--cs-line)] bg-white p-1.5 shadow-[0_2px_6px_rgba(14,34,64,.06),0_18px_40px_-18px_rgba(14,34,64,.45)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none"
         >
+          {ouvrirTache && (
+            <DropdownMenu.Item className={ELEMENT_NOUVEAU} onSelect={() => choisir(() => ouvrirTache())}>
+              <NOUVELLE_TACHE.Icone size={16} strokeWidth={1.9} className="text-[var(--cs-gold-ink)]" aria-hidden="true" />
+              {NOUVELLE_TACHE.label}
+            </DropdownMenu.Item>
+          )}
           {NOUVEAU.map(({ href, label, Icone }) => (
             <DropdownMenu.Item key={href} asChild>
-              <Link
-                href={href}
-                aria-current={estActif(pathname, href) ? 'page' : undefined}
-                className="flex h-10 items-center gap-2.5 rounded-lg px-3 text-[13px] font-semibold text-[var(--cs-navy)] outline-none transition-colors data-highlighted:bg-[var(--cs-ivory)]"
-              >
+              <Link href={href} aria-current={estActif(pathname, href) ? 'page' : undefined} className={ELEMENT_NOUVEAU}>
                 <Icone size={16} strokeWidth={1.9} className="text-[var(--cs-gold-ink)]" aria-hidden="true" />
                 {label}
               </Link>

@@ -117,12 +117,18 @@ export function CelluleBandeau({ libelle, valeur, detail, alerte = false, ajout 
 
 // ─── Onglets sur petit écran ──────────────────────────────────────────────────
 
-export type OngletFiche = 'fil' | 'infos'
+export type OngletFiche = 'taches' | 'fil' | 'infos'
 
-export function OngletsFiche({ actif, onChange, libelle, aCompleter = 0 }: {
+const LIBELLES_ONGLET: Record<OngletFiche, string> = { taches: 'À faire', fil: 'Fil', infos: 'Infos' }
+
+export function OngletsFiche({ onglets = ['fil', 'infos'], actif, onChange, libelle, aFaire = 0, aCompleter = 0 }: {
+  /** Dans l'ordre affiché : la fiche d'une opération commence par « À faire ». */
+  onglets?: OngletFiche[]
   actif: OngletFiche
   onChange: (o: OngletFiche) => void
   libelle: string
+  /** Tâches à faire, sur leur onglet. */
+  aFaire?: number
   /** Nombre d'infos qui manquent, rappelé sur l'onglet Infos (téléphone). */
   aCompleter?: number
 }) {
@@ -131,19 +137,20 @@ export function OngletsFiche({ actif, onChange, libelle, aCompleter = 0 }: {
       className="flex border-b border-[var(--cs-line)] max-md:-mx-4 fiche:hidden" role="tablist" aria-label={libelle}
       onKeyDown={(e) => {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-        const autre = actif === 'fil' ? 'infos' : 'fil'
+        const autre = onglets[(onglets.indexOf(actif) + (e.key === 'ArrowRight' ? 1 : -1) + onglets.length) % onglets.length]
         onChange(autre)
         document.getElementById(`onglet-${autre}`)?.focus()
       }}
     >
-      {([['fil', 'Fil'], ['infos', 'Infos']] as const).map(([id, texte]) => (
+      {onglets.map((id) => (
         <button
           key={id} type="button" role="tab" id={`onglet-${id}`} aria-controls={`panneau-${id}`} aria-selected={actif === id} tabIndex={actif === id ? 0 : -1} onClick={() => onChange(id)}
           className={`-mb-px h-11 flex-1 border-b-[3px] text-[14.5px] font-bold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--cs-navy)] ${
             actif === id ? 'border-[var(--cs-gold)] text-[var(--cs-navy)]' : 'border-transparent text-[var(--cs-mist)] hover:text-[var(--cs-navy)]'
           }`}
         >
-          {texte}
+          {LIBELLES_ONGLET[id]}
+          {id === 'taches' && aFaire > 0 && <> <span className="cs-compte">{aFaire}</span></>}
           {id === 'infos' && aCompleter > 0 && (
             <span className="ml-1.5 inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-full px-1 text-[12px] font-bold tabular-nums sm:hidden" style={{ backgroundColor: 'var(--cs-gold)', color: 'var(--cs-navy)' }}>
               {aCompleter}<span className="sr-only"> à compléter</span>
@@ -155,11 +162,14 @@ export function OngletsFiche({ actif, onChange, libelle, aCompleter = 0 }: {
   )
 }
 
-/** Le fil à gauche, les infos à droite ; un seul des deux à la fois sur petit écran. */
-export function CorpsFiche({ onglet, fil, infos }: { onglet: OngletFiche; fil: ReactNode; infos: ReactNode }) {
+/** Les tâches puis le fil à gauche, les infos à droite ; un seul des trois à la fois sur petit écran. */
+export function CorpsFiche({ onglet, taches, fil, infos }: { onglet: OngletFiche; taches?: ReactNode; fil: ReactNode; infos: ReactNode }) {
   return (
     <div className="mt-4 grid gap-5 fiche:mt-5 fiche:grid-cols-[minmax(0,1fr)_330px] fiche:items-start xl:grid-cols-[minmax(0,1fr)_368px]">
-      <div id="panneau-fil" className={`min-w-0 space-y-5 ${onglet === 'fil' ? '' : 'max-fiche:hidden'}`}>{fil}</div>
+      <div className={`min-w-0 space-y-5 ${onglet === 'infos' ? 'max-fiche:hidden' : ''}`}>
+        {taches && <div id="panneau-taches" className={onglet === 'taches' ? '' : 'max-fiche:hidden'}>{taches}</div>}
+        <div id="panneau-fil" className={`min-w-0 space-y-5 ${onglet === 'fil' ? '' : 'max-fiche:hidden'}`}>{fil}</div>
+      </div>
       <div id="panneau-infos" className={`min-w-0 ${onglet === 'infos' ? '' : 'max-fiche:hidden'}`}>{infos}</div>
     </div>
   )

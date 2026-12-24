@@ -1,14 +1,17 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { ChevronRightIcon, PlusIcon, UserRoundIcon, XIcon, type LucideIcon } from 'lucide-react'
-import { AUJOURDHUI, NOUVEAU, NOUVEAU_PROJET, entreesNav, estActif } from './navigation'
+import { AUJOURDHUI, NOUVEAU, NOUVEAU_PROJET, NOUVELLE_TACHE, entreesNav, estActif } from './navigation'
 import { useAttente } from './attente'
 import { Pastille } from './notifications'
 import { FERMER, FEUILLE, FOND_FEUILLE, PanneauCompte } from './PanneauCompte'
+import { useNouvelleTache } from '@/components/taches/NouvelleTache'
 import { texteAttente } from '@/lib/data/aujourdhui'
+import { useApresFermeture } from '@/lib/hooks/apresFermeture'
 
 // Barre d'onglets du bas, à la place de la barre latérale sous 1 024 px :
 // à portée du pouce, icône + libellé, au-dessus de la barre d'accueil de l'iPhone.
@@ -32,7 +35,7 @@ function Onglet({ href, label, Icone, actif, attente, annonce }: {
   label: string
   Icone: LucideIcon
   actif: boolean
-  /** Nombre de la pastille, et ce qu'il compte (« 2 mentions, 1 dossier en retard »). */
+  /** Nombre de la pastille, et ce qu'il compte (« 2 mentions, 3 tâches à faire »). */
   attente?: number
   annonce?: string | null
 }) {
@@ -67,9 +70,28 @@ function PastilleNouveau() {
   )
 }
 
+const CHOIX_NOUVEAU =
+  'flex min-h-[56px] w-full items-center gap-3 rounded-xl border border-[var(--cs-line)] px-4 text-left text-[15px] font-semibold text-[var(--cs-navy)] ' +
+  'transition-colors active:bg-[var(--cs-ivory)] hover:bg-[var(--cs-ivory)]'
+
+function ContenuChoix({ Icone, label }: { Icone: LucideIcon; label: string }) {
+  return (
+    <>
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--cs-gold-wash)', color: 'var(--cs-gold-deep)' }} aria-hidden="true">
+        <Icone size={19} strokeWidth={2} />
+      </span>
+      {label}
+      <ChevronRightIcon size={18} strokeWidth={2} className="ml-auto text-[var(--cs-mist)]" aria-hidden="true" />
+    </>
+  )
+}
+
 export default function BarreNavigationMobile({ suiviActif }: { suiviActif: boolean }) {
   const pathname = usePathname()
-  const { mentions, retards } = useAttente()
+  const ouvrirTache = useNouvelleTache()
+  const [feuilleNouveau, setFeuilleNouveau] = useState(false)
+  const { choisir, onCloseAutoFocus } = useApresFermeture()
+  const { mentions, aFaire, retards } = useAttente()
   const entrees = entreesNav(suiviActif).filter((e) => !e.horsBarreMobile)
   // « Nouveau » au milieu : après Projets (drapeau éteint, comme aujourd'hui), entre Opérations et Clients (allumé)
   const avant = entrees.slice(0, Math.ceil(entrees.length / 2))
@@ -94,43 +116,45 @@ export default function BarreNavigationMobile({ suiviActif }: { suiviActif: bool
         {avant.map((item) => (
           <Onglet
             key={item.href} {...item} actif={estActif(pathname, item.href)}
-            {...(item.href === AUJOURDHUI ? { attente: mentions + retards, annonce: texteAttente(mentions, retards) } : {})}
+            {...(item.href === AUJOURDHUI ? { attente: mentions + aFaire + retards, annonce: texteAttente(mentions, aFaire, retards) } : {})}
           />
         ))}
 
         {/* Action principale de l'app, mise en avant en or comme dans la barre latérale */}
         {suiviActif ? (
-          <DialogPrimitive.Root>
+          <DialogPrimitive.Root open={feuilleNouveau} onOpenChange={setFeuilleNouveau}>
             <DialogPrimitive.Trigger className={`${ONGLET} ${couleurNouveau}`}>
               <PastilleNouveau />
               Nouveau
             </DialogPrimitive.Trigger>
             <DialogPrimitive.Portal>
               <DialogPrimitive.Overlay className={FOND_FEUILLE} />
-              <DialogPrimitive.Content className={FEUILLE} style={{ paddingBottom: 'calc(20px + env(safe-area-inset-bottom))' }}>
+              <DialogPrimitive.Content
+                className={FEUILLE} style={{ paddingBottom: 'calc(20px + env(safe-area-inset-bottom))' }}
+                onCloseAutoFocus={onCloseAutoFocus}
+              >
                 <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--cs-line)]" aria-hidden="true" />
                 <div className="flex items-center justify-between gap-3">
                   <DialogPrimitive.Title className="cs-h2">Nouveau</DialogPrimitive.Title>
-                  <DialogPrimitive.Description className="sr-only">Créer un client, une opération ou une fiche</DialogPrimitive.Description>
+                  <DialogPrimitive.Description className="sr-only">Créer une tâche, un client, une opération ou une fiche</DialogPrimitive.Description>
                   <DialogPrimitive.Close className={FERMER} aria-label="Fermer">
                     <XIcon size={20} strokeWidth={2} aria-hidden="true" />
                   </DialogPrimitive.Close>
                 </div>
                 <ul className="mt-2 space-y-2">
+                  {ouvrirTache && (
+                    <li>
+                      <button type="button" className={CHOIX_NOUVEAU} onClick={() => { choisir(() => ouvrirTache()); setFeuilleNouveau(false) }}>
+                        <ContenuChoix {...NOUVELLE_TACHE} />
+                      </button>
+                    </li>
+                  )}
                   {NOUVEAU.map(({ href, label, Icone }) => (
                     <li key={href}>
                       {/* Le lien ferme la feuille : la barre reste affichée après la navigation */}
                       <DialogPrimitive.Close asChild>
-                        <Link
-                          href={href}
-                          aria-current={estActif(pathname, href) ? 'page' : undefined}
-                          className="flex min-h-[56px] items-center gap-3 rounded-xl border border-[var(--cs-line)] px-4 text-[15px] font-semibold text-[var(--cs-navy)] transition-colors active:bg-[var(--cs-ivory)] hover:bg-[var(--cs-ivory)]"
-                        >
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--cs-gold-wash)', color: 'var(--cs-gold-deep)' }} aria-hidden="true">
-                            <Icone size={19} strokeWidth={2} />
-                          </span>
-                          {label}
-                          <ChevronRightIcon size={18} strokeWidth={2} className="ml-auto text-[var(--cs-mist)]" aria-hidden="true" />
+                        <Link href={href} aria-current={estActif(pathname, href) ? 'page' : undefined} className={CHOIX_NOUVEAU}>
+                          <ContenuChoix Icone={Icone} label={label} />
                         </Link>
                       </DialogPrimitive.Close>
                     </li>

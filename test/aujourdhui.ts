@@ -28,7 +28,7 @@ const ligne = (id: string, d: Partial<LigneTableau>): LigneTableau => ({
   exploitations: [], projetSupp: false, etape: 'travaux', statut: 'en_cours', motifAbandon: null, chargeId: 'q',
   dateOffreValidee: null, dateCompromis: null, dateCompromisPrevue: null, dateLimitePret: null, dateAccordPret: null,
   dateActePrevue: null, dateActe: null, dateFinTravauxPrevue: null, dateLivraisonPrevue: null, dateCloture: null,
-  dateDebutTravaux: null, comptant: false, repriseNotion: false, prochaineEcheance: null, tachesOuvertes: 0, tachesEnRetard: 0,
+  dateDebutTravaux: null, comptant: false, repriseNotion: false, tachesOuvertes: 0, tachesAPreparer: false,
   derniereActivite: null, creeLe: '2026-06-01T10:00:00Z', modifieLe: '2026-12-01T10:00:00Z', ...d,
 } as LigneTableau)
 
@@ -56,13 +56,16 @@ verifier('Équipe : en retard, le plus ancien d’abord, standby compris', ids(e
 verifier('Équipe : dans les 15 jours, aujourd’hui et le 15e jour compris, le 16e non', ids(equipe.venir), ['8', '3', '14', '5'])
 verifier('… 15 jours', JOURS_A_VENIR, 15)
 verifier('Équipe : dates à compléter, les dossiers les plus avancés d’abord', ids(equipe.dates), ['7', '10'])
+const sansListe = OPS.map((o) => ({ ...o, tachesAPreparer: ['2', '6', '8', '11'].includes(o.id) }))
+verifier('Listes à préparer : dossiers ouverts, les plus pressés d’abord', ids(dossiersDuJour(sansListe, null, AUJ).aPreparer), ['2', '8', '6'])
+verifier('… chacun, ceux dont il est le référent', ids(dossiersDuJour(sansListe, new Map([['2', 'suivi'], ['6', 'charge'], ['8', 'deco']]), AUJ).aPreparer), ['6'])
 verifier('Terminée et abandonnée : jamais', [...equipe.retard, ...equipe.venir, ...equipe.dates].some((o) => o.id === '11' || o.id === '12'), false)
 
 const charge = pour('charge')
 verifier('Référent de tout : comme l’équipe', [ids(charge.retard), ids(charge.venir), ids(charge.dates)], [ids(equipe.retard), ids(equipe.venir), ids(equipe.dates)])
 verifier('Qui suit un dossier voit la même chose que le référent', ids(pour('suivi').retard), ids(equipe.retard))
 verifier('Seulement les dossiers où j’interviens', ids(pour('charge', [OPS[1], OPS[2]]).retard), ['2'])
-verifier('Aucun dossier : rien', pour('charge', []), { retard: [], venir: [], dates: [] })
+verifier('Aucun dossier : rien', pour('charge', []), { aPreparer: [], retard: [], venir: [], dates: [] })
 
 const deco = pour('deco')
 verifier('Déco : en retard, ses dossiers en déco seulement', ids(deco.retard), ['4'])
@@ -76,9 +79,10 @@ verifier('Travaux : pas les dates des autres étapes', ids(travaux.dates), [])
 
 // ─── 2. Pastille et date ──────────────────────────────────────────────────────
 
-verifier('Pastille : mentions et retards', texteAttente(2, 1), '2 mentions, 1 dossier en retard')
-verifier('Pastille : une mention seule', texteAttente(1, 0), '1 mention')
-verifier('Pastille : rien n’attend', texteAttente(0, 0), null)
+verifier('Pastille : mentions et retards', texteAttente(2, 0, 1), '2 mentions, 1 dossier en retard')
+verifier('Pastille : tâches comprises', [texteAttente(1, 3, 2), texteAttente(0, 1, 0)], ['1 mention, 3 tâches à faire, 2 dossiers en retard', '1 tâche à faire'])
+verifier('Pastille : une mention seule', texteAttente(1, 0, 0), '1 mention')
+verifier('Pastille : rien n’attend', texteAttente(0, 0, 0), null)
 verifier('Date du jour', jourDeLaSemaine(AUJ), 'Mercredi 23 décembre')
 verifier('Date du jour, le 1er', jourDeLaSemaine('2027-01-01'), 'Vendredi 1er janvier')
 

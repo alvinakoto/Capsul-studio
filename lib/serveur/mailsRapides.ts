@@ -1,14 +1,15 @@
-import { createHash, timingSafeEqual } from 'crypto'
+import { createHash } from 'crypto'
 import { mailNotifications } from '@/lib/data/notifications'
+import type { MailAEnvoyer } from './envoi'
 
-// Mails rapides (v2, sprint 3, spécification section 6) : une notification « rapide » (mention, plus tard tâche
-// attribuée) non lue depuis 5 minutes part par mail, de 7 h à 20 h à Paris, un seul mail par personne regroupant
+// Mails rapides (v2, sprint 3, spécification section 6) : une notification « rapide » (mention, tâche confiée, prêt à
+// 2 jours) non lue depuis 5 minutes part par mail, de 7 h à 20 h à Paris, un seul mail par personne regroupant
 // tout ce qui attend. La base réserve (reserver_notifications_email, verrou de 10 minutes, jamais deux fois la même
 // ligne) ; chaque mail porte une clé d'idempotence (même lot, même clé : un nouvel essai ne double pas l'envoi) ;
 // puis la base note l'envoi, ou l'échec (verrou levé, nouvel essai au passage suivant, 5 essais au plus).
 // Hors de la production, rien ne part vraiment : l'envoi est simulé (journal du serveur, réponse de la route) et
 // noté comme un envoi, pour que la recette voie « Mail simulé » sur la notification.
-// Les dépendances (base, envoi) sont passées en paramètre : test/fil-notifications.ts les remplace.
+// Les dépendances (base, envoi) sont passées en paramètre : test/notifications.ts les remplace.
 
 /** Ligne rendue par public.reserver_notifications_email. */
 export interface LigneReservee {
@@ -26,15 +27,6 @@ export interface LigneReservee {
   created_at: string
 }
 
-export interface MailAEnvoyer {
-  a: string
-  objet: string
-  texte: string
-  html: string
-  /** Clé d'idempotence du lot (en-tête Idempotency-Key de Resend). */
-  cle: string
-}
-
 export interface DependancesMails {
   reserver: (limite: number) => Promise<LigneReservee[]>
   marquer: (ids: number[], envoye: boolean) => Promise<void>
@@ -50,14 +42,6 @@ export interface BilanMails {
   echecs: { destinataire: string; erreur: string }[]
   simule: boolean
   objets: string[]
-}
-
-/** Comparaison du secret à temps constant (empreintes de même longueur). */
-export function secretValide(entete: string | null, attendu: string): boolean {
-  const recu = entete?.startsWith('Bearer ') ? entete.slice(7) : ''
-  const a = createHash('sha256').update(recu).digest()
-  const b = createHash('sha256').update(attendu).digest()
-  return recu.length > 0 && timingSafeEqual(a, b)
 }
 
 /** De 7 h à 20 h, heure de Paris. */
@@ -105,23 +89,4 @@ export async function traiterMailsRapides(
     }
   }
   return bilan
-}
-
-/** Envoi par l'API de Resend (production seulement). */
-export async function envoyerParResend(cle: string, mail: MailAEnvoyer): Promise<void> {
-  const reponse = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${cle}`, 'Content-Type': 'application/json', 'Idempotency-Key': mail.cle },
-    body: JSON.stringify({
-      from: 'Capsul Studio <studio@capsul-france.com>',
-      to: [mail.a],
-      subject: mail.objet,
-      text: mail.texte,
-      html: mail.html,
-    }),
-  })
-  if (!reponse.ok) {
-    const corps = await reponse.text().catch(() => '')
-    throw new Error(`Resend ${reponse.status} ${corps.slice(0, 200)}`)
-  }
 }

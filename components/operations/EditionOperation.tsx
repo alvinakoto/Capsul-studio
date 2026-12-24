@@ -251,7 +251,7 @@ function Echeances({ o, lectureSeule, epingler, carte = false, sansIcone = false
     <>
       {echeance && (
         <ChampModifiable
-          carte={carte} libelle="Prochaine échéance" lectureSeule={lectureSeule || !echeance.cle} largeur={300} onOuvert={epingler}
+          carte={carte} libelle="Prochaine échéance" lectureSeule={lectureSeule} largeur={300} onOuvert={epingler}
           valeur={(
             <span className={`inline-flex items-start gap-1 align-top ${carte ? '' : 'whitespace-nowrap'}`} style={{ color: echeance.alerte ? 'var(--cs-neg)' : 'var(--cs-ink)' }}>
               {!sansIcone && <ClockIcon size={14} strokeWidth={2.2} className="mt-[2.5px] shrink-0" aria-hidden="true" />}
@@ -268,10 +268,9 @@ function Echeances({ o, lectureSeule, epingler, carte = false, sansIcone = false
         />
       ))}
       {o.tachesOuvertes > 0 && (
-        <span className="inline-flex items-center gap-1" style={{ color: o.tachesEnRetard > 0 ? 'var(--cs-neg)' : 'var(--cs-ink)' }}>
+        <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium" style={{ color: 'var(--cs-mist)' }}>
           <ListChecksIcon size={14} strokeWidth={2.2} aria-hidden="true" />
           {o.tachesOuvertes} tâche{o.tachesOuvertes > 1 ? 's' : ''}
-          {o.tachesEnRetard > 0 && `, ${o.tachesEnRetard} en retard`}
         </span>
       )}
     </>

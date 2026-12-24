@@ -343,6 +343,27 @@
   .cs-ajout:focus-visible { outline: 2px solid var(--cs-navy); outline-offset: 1px; }
   @media (pointer: coarse) { .cs-ajout { min-height: 44px; } }
 
+  /* Case d'une tâche (components/taches/LigneTache.tsx) */
+  .cs-case {
+    display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 7px; cursor: pointer;
+    border: 1.8px solid #8F8778; background: #fff; color: #fff; transition: background-color .12s, border-color .12s;
+  }
+  .cs-case:hover:not(:disabled) { border-color: var(--cs-navy); box-shadow: 0 0 0 3px rgba(14,34,64,.07); }
+  .cs-case[aria-checked="true"] { background: var(--cs-navy); border-color: var(--cs-navy); }
+  .cs-case[data-sans-objet] { background: var(--cs-stone); color: var(--cs-mist); }
+  .cs-case:disabled { cursor: not-allowed; border-color: var(--cs-line); background: var(--cs-ivory); }
+  .cs-case:disabled[aria-checked="true"] { background: #8B877E; border-color: #8B877E; }
+  .cs-case:focus-visible { outline: 2px solid var(--cs-navy); outline-offset: 2px; }
+  @media (pointer: coarse) { .cs-case { width: 24px; height: 24px; } }
+
+  /* Ligne d'une tâche : cochée, elle se replie avant de quitter la liste (REPLI, components/taches/coches.ts) */
+  .cs-tache { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .2s ease-out, opacity .15s; }
+  .cs-tache > * { min-height: 0; }
+  .cs-tache + .cs-tache { border-top: 1px solid var(--cs-line-soft); }
+  .cs-tache[data-sortie] { grid-template-rows: 0fr; opacity: 0; }
+  .cs-tache[data-sortie] > * { overflow: hidden; }
+  @media (prefers-reduced-motion: reduce) { .cs-tache { transition: none; } }
+
   /* Frise des étapes d'une opération (fiche, lot 2 de la reprise de l'interface) : franchies en bleu, en cours en or */
   .cs-frise { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 16px 20px 13px; }
   .cs-frise > li { position: relative; min-width: 0; padding: 22px 10px 0 0; font-size: 13px; line-height: 1.4; font-weight: 600; color: var(--cs-mist); }

@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { ecritureVerifiee, EcritureRefusee } from '@/lib/supabase/ecriture'
 import type { Compte } from '@/lib/supabase/charge'
@@ -478,8 +479,7 @@ export async function statutAfficheDe(id: string): Promise<string | null> {
  * Clients actifs sans chargé (absent, ou compte désactivé) et clients actifs à compléter : les mêmes que les filtres
  * « Sans chargé » et « À compléter » de l'écran Clients.
  */
-export async function compterClientsATraiter(): Promise<{ sansCharge: number; aCompleter: number }> {
-  const supabase = createClient()
+export async function compterClientsATraiter(supabase: SupabaseClient = createClient()): Promise<{ sansCharge: number; aCompleter: number }> {
   const actifs = Object.keys(LIBELLES_STATUT_CLIENT).filter(estClientActif)
   const compter = (colonne: 'a_attribuer' | 'a_completer') =>
     supabase.from('clients_liste').select('id', { count: 'exact', head: true }).eq('stade', 'client').in('statut_affiche', actifs).eq(colonne, true)

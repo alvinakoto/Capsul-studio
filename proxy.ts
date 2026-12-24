@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { ROUTES_SUIVI, suiviActif } from '@/lib/drapeauSuivi'
+import { cheminInterne } from '@/lib/utils/suite'
 
 export async function proxy(request: NextRequest) {
   // Drapeau SUIVI_ACTIF éteint : les routes du suivi n'existent pas (spécification v2, section 9).
@@ -49,6 +50,10 @@ export async function proxy(request: NextRequest) {
   if (!user && !isPublic) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
+    // Suivi allumé : la connexion mène ensuite à la page demandée (lien d'un mail)
+    const page = suiviActif() && request.method === 'GET' && !request.nextUrl.pathname.startsWith('/api/')
+    const suite = page ? cheminInterne(request.nextUrl.pathname + request.nextUrl.search) : null
+    if (suite) url.search = suite === '/' ? '' : `?suite=${encodeURIComponent(suite)}`
     return NextResponse.redirect(url)
   }
 

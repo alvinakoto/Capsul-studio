@@ -5,12 +5,20 @@
 // « où en est-on, qu'est-ce qui vient ». Les échéances et les dates à compléter gardent les règles des listes
 // (prochaineEcheance, datesACompleter). Importer, ne jamais recopier.
 
-import { DATES_OPERATION, ETAPES, jalon, rangEtape, type DateOperation, type Etape } from './suivi'
+import { DATES_OPERATION, ETAPES, LIBELLES_ETAPE, jalon, rangEtape, type DateOperation, type Etape } from './suivi'
 import type { Operation } from '@/lib/supabase/operations'
+import { jourEtMois } from '@/lib/utils/dates'
 
 type DonneesFiche = Pick<Operation, 'etape' | 'statut' | 'nature' | 'dates' | 'dateCloture' | 'financementMode'>
 
 const ouverte = (o: Pick<Operation, 'statut'>) => o.statut === 'en_cours' || o.statut === 'standby'
+
+/** « Compromis depuis le 16 novembre », ou l'étape seule quand sa date n'est pas saisie. */
+export function situationEtape(o: Pick<Operation, 'etape' | 'nature'>, dateDe: (cle: DateOperation) => string | null): string {
+  const cle = jalon(o.etape, o.nature).evenement
+  const date = cle && dateDe(cle)
+  return `${LIBELLES_ETAPE[o.etape]}${date ? ` depuis le ${jourEtMois(date)}` : ''}`
+}
 
 // ─── Frise ────────────────────────────────────────────────────────────────────
 
@@ -87,7 +95,7 @@ export function datesASuivre(o: DonneesFiche): DateOperation[] {
 
 /**
  * Les deux dates du bandeau : la prochaine échéance (ou, sans échéance, la première date qui manque), puis la
- * suivante, saisie ou à ajouter. `echeance` : la date qui porte la prochaine échéance, null pour une tâche ou aucune.
+ * suivante, saisie ou à ajouter. `echeance` : la date qui porte la prochaine échéance, null sans échéance.
  */
 export function datesDuBandeau(o: DonneesFiche, echeance: DateOperation | null, aEcheance: boolean): { premiere: DateOperation | null; seconde: DateOperation | null } {
   const suivies = datesASuivre(o)

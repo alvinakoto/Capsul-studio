@@ -767,7 +767,7 @@ Script d'essai hors du dépôt, mêmes conditions que la section 10 (`psql -1`, 
 
 | Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
 |---|---|---|---|
-| `*_v2_planification.sql` | `annulation_planification` | les tâches `capsul-notifications`, `capsul-controle` et `capsul-menage`, l'appel des routes `/api/cron/*`, `etat_planification` (sprint 3) | la première de toutes, avant `annulation_fil_notifications` |
+| `*_v2_planification.sql` | `annulation_planification` | les tâches `capsul-notifications`, `capsul-controle` et `capsul-menage`, l'appel des routes `/api/cron/*`, `etat_planification` (sprint 3) | avant `annulation_fil_notifications` ; après `annulation_rappels` si `v2_rappels` est appliquée, sinon la première de toutes |
 
 Mêmes étapes que les autres (sections 2 à 5 : accord d'Alvin, sauvegarde, application d'abord, `apply_migration` puis copie dans `supabase/migrations/` sous la version donnée par la production), et même renommage par `git mv` quand la migration prend sa version de production.
 
@@ -796,3 +796,56 @@ Script d'essai hors du dépôt : sur le banc (bases copiées, sans pg_cron), pui
 
 Constaté pendant ces essais et corrigé dans la migration : sur Supabase, `create extension if not exists` relance le script d'installation de la plateforme même quand l'extension existe ; si la migration accordait en plus ses propres droits sur le schéma `cron` (ligne de la documentation de Supabase), ce script échouait au second passage (« dependent privileges exist »). La migration ne crée donc une extension que si elle manque, et n'accorde rien sur `cron`.
 
+
+## 16. Annulation des tâches (23 décembre 2026)
+
+| Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
+|---|---|---|---|
+| `*_v2_taches.sql` | `annulation_taches` | les 46 modèles, la création des tâches à chaque étape, leurs échéances, leurs droits et la préparation des dossiers déjà ouverts (sprint 4) | après `annulation_rappels` (si `v2_rappels` est appliquée), avant `annulation_fil_notifications` ; avant ou après `annulation_planification` |
+
+Mêmes étapes que les autres (sections 2 à 5 : accord d'Alvin, sauvegarde, application d'abord, `apply_migration` puis copie dans `supabase/migrations/` sous la version donnée par la production), et même renommage par `git mv` quand la migration prend sa version de production.
+
+- **Ce qui est perdu** : aucune donnée. Les tâches déjà créées restent dans leur table, dans l'état où elles sont ; elles ne se lisent plus et ne se modifient plus par l'API (RLS sans policy, comme avant la migration). Restent aussi les modèles dont une tâche se sert, ou qu'un admin a créés ou modifiés ; les autres sont retirés, puisque la migration les recrée à l'identique (sinon `annulation_squelette` les compterait comme des données et refuserait). Un avis compte ce qui reste. Disparaissent : 7 policies, 5 triggers, les fonctions des tâches, `modeles_etape`, `preparer_taches_etape`, la colonne `taches_a_preparer` de `operations_tableau` et la publication en temps réel de `taches`. Reviennent à leur état d'avant : `private.operations_apres` et `private.membres_apres` (versions de `v2_fil_notifications`), `private.clients_apres` (version de `v2_operations`), la vue `operations_tableau` (version de `v2_compromis_prevu`, mêmes droits) et les droits de table de `taches` pour `authenticated`. Aucun réglage de forçage.
+- **Application d'abord** : `SUIVI_ACTIF` éteint et redéployé (sinon la liste des opérations échoue, colonne `taches_a_preparer` disparue, et cocher une tâche échoue en 42501).
+- **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois ; si `annulation_fil_notifications` ou `annulation_operations` est déjà passée ; si `v2_rappels` est encore appliquée ou si une tâche planifiée `capsul-rappels` ou `capsul-resume` existe encore ; si une fonction de `public` ou de `private`, autre que celles qu'elle remplace ou supprime, cite dans son corps une fonction qu'elle supprime ; si un autre trigger appelle `private.taches_avant` ou `private.taches_apres` ; si un objet dépend de la vue `operations_tableau`. Ce qu'elle ne voit pas : une fonction d'un autre schéma qui citerait ces fonctions, un appel extérieur.
+- **Verrous** : ses `drop policy` déclenchent le verrouillage de supautils 3.4.0 (section 3, étape 2) ; `drop trigger`, `drop view` et `alter publication` verrouillent un instant `taches`, `modeles_taches` et la vue. Heure creuse.
+
+### Essais sur le banc local, 24 décembre 2026
+
+Script d'essai hors du dépôt, mêmes conditions que la section 10 (`psql -1`, rôle `postgres`, bases dédiées supprimées ensuite). 29 vérifications, 0 échec.
+
+| Essai | Résultat |
+|---|---|
+| `annulation_fil_notifications` jouée avant celle-ci | refus qui nomme les fonctions des tâches |
+| Objets inattendus créés juste avant l'annulation : fonction de `private` qui appelle `private.generer_taches`, fonction de `public` qui lit `taches_a_preparer`, trigger sur `modeles_taches`, vue qui lit `operations_tableau`, `private.generer_rappels()`, tâche planifiée `capsul-rappels` | 6 refus qui nomment l'objet ou l'annulation à faire d'abord ; schéma inchangé |
+| Avec des données (3 tâches, un modèle changé et un ajouté par un admin) | passe ; avis qui compte ce qui reste ; empreintes, publication comprise, identiques à la même base sans la migration (524) ; les tâches et les 4 modèles gardés sont toujours là |
+| L'application d'avant, juste après | une opération se crée, avance et change de référent, un client se crée, sans tâche |
+| Jouée une seconde fois | refus « jamais appliquée, ou déjà annulée » |
+| Migration réappliquée ensuite | passe ; empreintes identiques à la première application ; les 46 modèles reviennent, celui que l'admin avait changé garde sa valeur |
+| Toutes les annulations de la v2, dans l'ordre, sur une base sans données (rappels, tâches, planification, fil, compromis prévu, opérations, RPC, droits, squelette, socle) | les dix passent sans réglage |
+
+## 17. Annulation des rappels et du mail du matin (24 décembre 2026)
+
+| Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
+|---|---|---|---|
+| `*_v2_rappels.sql` | `annulation_rappels` | les rappels de chaque heure (tâches du jour, prêt, acte, travaux, livraison), le mail du matin, les tâches planifiées `capsul-rappels` et `capsul-resume` (sprint 4) | la première de toutes, avant `annulation_planification` et `annulation_taches` |
+
+Mêmes étapes que les autres (sections 2 à 5 : accord d'Alvin, sauvegarde, application d'abord, `apply_migration` puis copie dans `supabase/migrations/` sous la version donnée par la production), et même renommage par `git mv` quand la migration prend sa version de production.
+
+- **Pour un simple arrêt**, inutile d'annuler : désactiver les deux tâches suffit (`select cron.alter_job(jobid, active := false) from cron.job where jobname in ('capsul-rappels', 'capsul-resume');`), et les réactiver de la même façon (`active := true`). Le bandeau rouge des admins le signale tant qu'elles sont arrêtées.
+- **Ce qui est perdu** : les deux tâches et leur historique dans `cron.job_run_details`, et les jours où quelqu'un n'avait rien à lire. Restent les rappels déjà créés (`notifications`) et les jours où un mail est parti (`private.resumes_envoyes`). `etat_planification` reprend sa version de `v2_planification`, qui surveille les trois premières tâches. Aucun réglage de forçage.
+- **Application d'abord** : rien d'obligatoire ; la page Notifications tolère l'absence de `mon_resume` et de `pannes_du_matin`, et la route `/api/cron/resume` n'est plus appelée.
+- **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois ; si `annulation_planification` est déjà passée ; si une fonction de `public` ou de `private`, autre que celles de la migration, cite dans son corps une fonction qu'elle supprime ; si une autre tâche planifiée appelle ces fonctions ; si un objet dépend de la colonne `resumes_envoyes.vide`, ou si une colonne stocke une ligne entière de cette table. Ce qu'elle ne voit pas : une fonction d'un autre schéma qui les citerait, un appel extérieur.
+- **Verrous** : aucune policy ; `alter table` verrouille un instant `private.resumes_envoyes`, et seulement elle.
+
+### Essais, 24 décembre 2026
+
+Script d'essai hors du dépôt : sur le banc (bases copiées, sans pg_cron), puis dans un conteneur jetable de la même image, dans sa base `postgres`, avec pg_cron réel. 21 vérifications, 0 échec.
+
+| Essai | Résultat |
+|---|---|
+| `annulation_planification`, puis `annulation_taches`, jouées avant celle-ci | deux refus, qui nomment `private.cron_resume` et `annulation_rappels` |
+| Objets inattendus : fonction de `private` qui appelle `private.rappeler`, fonction de `public` qui lit `mon_resume`, vue sur `resumes_envoyes.vide`, colonne du type de ligne de la table, autre tâche planifiée qui appelle `generer_rappels` | 5 refus ; schéma inchangé |
+| Annulation, avec un mail parti et un jour sans rien à lire | passe ; le premier reste, le second est retiré ; empreintes identiques à la même base sans la migration ; seconde fois : refus ; migration réappliquée ensuite : passe, empreintes identiques à la première application |
+| Base `postgres` : toutes les migrations | passent ; cinq tâches actives aux horaires prévus ; `capsul-rappels` et `capsul-resume`, passées à 3 secondes pour l'essai, s'exécutent sans erreur |
+| Annulation, puis `annulation_planification`, puis `annulation_taches` | passent ; seules les tâches de la migration annulée disparaissent à chaque fois |

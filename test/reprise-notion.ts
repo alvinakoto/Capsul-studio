@@ -681,6 +681,7 @@ async function viderSuivi(sql: postgres.Sql) {
   await sql.begin(async (tx) => {
     await tx`set local capsul.reprise = 'on'`
     await tx`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
+    await tx`delete from public.taches`
     await tx`delete from public.activites`
     await tx`delete from public.operation_partenaires`
     await tx`delete from public.operation_membres`
@@ -1006,6 +1007,11 @@ async function testsImportOperationsBase(url: string) {
       await tx`update public.operations set etape = 'compromis' where notion_id = ${PAGE(21)}`
       await tx`delete from public.activites where evenement is distinct from 'import_notion'`
     })
+    // Le passage en Travaux avait créé les tâches de l'acte et des travaux : elles seules restent de Studio
+    const nbTaches = (await sql`select count(*)::int as n from public.taches`)[0].n as number
+    try { refus = ''; await retirerImport(url, { appliquer: true }) } catch (e) { refus = (e as { message?: string }).message ?? 'erreur' }
+    verifier('Retrait refusé tant qu\'une opération reprise a des tâches (rien n\'est retiré)', [nbTaches > 0, refus.includes(`(${nbTaches} tâche(s))`), (await compter()).operations], [true, true, 4])
+    await sql`delete from public.taches`
     const retrait = await retirerImport(url, { appliquer: true })
     verifier('Retrait de l\'import : opérations, intervenants et événements repris compris', [retrait.operations, retrait.evenements, retrait.clients, await compter()],
       [4, 5, 5, { operations: 0, membres: 0, reprises: 0, autres: 0, corresp: 0 }])
@@ -1091,8 +1097,8 @@ async function testsCopieBase(source: string, cible: string) {
   const src = postgres(source, { max: 1, onnotice: () => {} })
   const dst = postgres(cible, { max: 1, onnotice: () => {} })
   try {
-    // Recette : l'état laissé par les tests des opérations, plus un partenaire sur une opération et un commentaire qui
-    // mentionne Florian
+    // Recette : l'état laissé par les tests des opérations, plus un partenaire sur une opération et un commentaire de
+    // Florian qui mentionne Jules (la base relève les mentions, sans l'auteur)
     await src.begin(async (tx) => {
       await tx`set local capsul.reprise = 'on'`
       await tx`delete from public.operation_partenaires`
@@ -1103,13 +1109,21 @@ async function testsCopieBase(source: string, cible: string) {
       await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: COMPTES.florian, role: 'authenticated' })}, true)`
       const [p] = await tx`insert into public.partenaires (nom, categories) values ('Courtier du banc', '{courtier}') returning id::text`
       await tx`insert into public.operation_partenaires (operation_id, partenaire_id, role) values (${op21.id}::uuid, ${p.id}::uuid, 'courtier')`
-      await tx`insert into public.activites (client_id, operation_id, type, auteur_id, contenu, mentions)
-               values (${op21.client_id}::uuid, ${op21.id}::uuid, 'commentaire', ${COMPTES.florian}::uuid, ${`Voir avec <@${COMPTES.florian}> demain`}, ${[COMPTES.florian]}::uuid[])`
+      await tx`insert into public.activites (client_id, operation_id, type, auteur_id, contenu)
+               values (${op21.client_id}::uuid, ${op21.id}::uuid, 'commentaire', ${COMPTES.florian}::uuid, ${`Voir avec <@${COMPTES.jules}> demain`})`
+      // Tâches : une de la liste, faite, une libre née du commentaire, une à attribuer ; un modèle changé par un admin
+      await tx`delete from public.taches`
+      await tx`insert into public.taches (client_id, operation_id, modele_id, etape, titre, assigne_id, echeance, statut)
+               select ${op21.client_id}::uuid, ${op21.id}::uuid, m.id, m.etape, m.titre, ${COMPTES.florian}::uuid, '2026-12-20', 'faite' from public.modeles_taches m where m.ordre = 24`
+      await tx`insert into public.taches (client_id, operation_id, titre, assigne_id, echeance, activite_source_id)
+               select client_id, operation_id, 'Voir demain', ${COMPTES.jules}::uuid, '2026-12-30', id from public.activites where type = 'commentaire' and contenu like 'Voir avec%'`
+      await tx`insert into public.taches (client_id, titre) values (${op21.client_id}::uuid, 'À attribuer')`
+      await tx`update public.modeles_taches set echeance_jours = 5 where ordre = 24`
     })
     // Production : vide, mêmes comptes (nom complet et rôle) et mêmes villes (slug), sous d'autres identifiants
     await dst.begin(async (tx) => {
       await tx`set local capsul.reprise = 'on'`
-      for (const t of ['public.activites', 'public.operation_partenaires', 'public.operation_membres', 'public.operations', 'public.client_villes', 'public.contacts', 'public.clients', 'public.partenaires']) await tx.unsafe(`delete from ${t}`)
+      for (const t of ['public.taches', 'public.activites', 'public.operation_partenaires', 'public.operation_membres', 'public.operations', 'public.client_villes', 'public.contacts', 'public.clients', 'public.partenaires']) await tx.unsafe(`delete from ${t}`)
       await tx`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
     })
     const comptes = await src<{ id: string; email: string; nom: string; role: string; actif: boolean; fonctions: string[] }[]>`
@@ -1147,7 +1161,7 @@ async function testsCopieBase(source: string, cible: string) {
     const copie = await copierVersProduction(source, cible, { appliquer: true })
     const n = async (sql: postgres.Sql, t: string) => Number((await sql.unsafe(`select count(*)::int as n from ${t}`))[0].n)
     const lignes: [number, number][] = []
-    for (const t of ['public.partenaires', 'public.clients', 'public.contacts', 'public.client_villes', 'public.operations', 'public.operation_membres', 'public.operation_partenaires', 'public.activites', 'reprise.notion_brut', 'reprise.correspondances', 'reprise.anomalies']) lignes.push([await n(src, t), await n(dst, t)])
+    for (const t of ['public.partenaires', 'public.clients', 'public.contacts', 'public.client_villes', 'public.operations', 'public.operation_membres', 'public.operation_partenaires', 'public.activites', 'reprise.notion_brut', 'reprise.correspondances', 'reprise.anomalies', 'public.modeles_taches', 'public.taches']) lignes.push([await n(src, t), await n(dst, t)])
     const o21 = (await dst`select charge_id::text, ville_id::text, (select string_agg(m.user_id::text || ':' || m.role, ',' order by m.role) from public.operation_membres m where m.operation_id = o.id) as membres from public.operations o where o.id = ${op21.id}::uuid`)[0]
     const commentaire = (await dst`select contenu, mentions::text[] as mentions, auteur_id::text from public.activites where type = 'commentaire' and contenu like 'Voir avec%'`)[0]
     const etape = (await dst`select auteur_id::text, id::text from public.activites where evenement = 'etape' order by id limit 1`)[0]
@@ -1164,8 +1178,16 @@ async function testsCopieBase(source: string, cible: string) {
       villes === lignes[3][1], Number(nouvelle.id) > maxSource, copie.comptes.length > 0, copie.avertissements,
     ], [true, false, [], true,
       [idCible(COMPTES.florian), villeCible.get('reims'), `${idCible(COMPTES.florian)}:charge,${idCible(COMPTE_ENZO)}:deco,${idCible(COMPTES.jules)}:suivi`],
-      [`Voir avec <@${idCible(COMPTES.florian)}> demain`, [idCible(COMPTES.florian)], idCible(COMPTES.florian)], [idCible(COMPTES.florian), true],
+      [`Voir avec <@${idCible(COMPTES.jules)}> demain`, [idCible(COMPTES.jules)], idCible(COMPTES.florian)], [idCible(COMPTES.florian), true],
       [idCible(COMPTES.florian), villeCible.get('reims'), true, true], true, true, true, []])
+
+    const taches = await dst<{ t: string }[]>`
+      select concat_ws(' | ', t.titre, t.statut, u.full_name, f.full_name, a.contenu is not null, m.echeance_jours) as t
+        from public.taches t left join public.users u on u.id = t.assigne_id left join public.users f on f.id = t.traitee_par
+        left join public.activites a on a.id = t.activite_source_id left join public.modeles_taches m on m.id = t.modele_id order by t.titre`
+    const titre24 = (await src`select titre from public.modeles_taches where ordre = 24`)[0].titre
+    verifier('Copie : tâches avec leur responsable, leur état et leur commentaire ; le modèle changé sur la recette est repris', taches.map((l) => l.t),
+      ['À attribuer | a_faire | f', `${titre24} | faite | florian TEST | florian TEST | f | 5`, 'Voir demain | a_faire | jules TEST | t'])
 
     const encore = await copierVersProduction(source, cible, { appliquer: true })
     verifier('Copie refusée sur une production qui n\'est plus vide (rien n\'est écrit deux fois)', [encore.applique, encore.refus.some((r) => r.startsWith('public.clients n\'est pas vide')), lignes[1][1] === await n(dst, 'public.clients')],

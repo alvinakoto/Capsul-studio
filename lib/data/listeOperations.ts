@@ -22,9 +22,12 @@ export function correspondOperation(o: Pick<LigneTableau, 'adresse' | 'villeNom'
 
 // ─── Urgences ─────────────────────────────────────────────────────────────────
 
-/** En retard : la prochaine échéance est dépassée, ou une tâche l'est (standby compris, l'échéance court toujours). */
+/**
+ * En retard : la prochaine échéance est dépassée (standby compris, l'échéance court toujours). Une tâche en retard ne
+ * suffit pas : elle se voit chez son responsable (choix d'Alvin, décembre 2026).
+ */
 export function estEnRetard(o: LigneTableau, aujourdhui: string = aujourdhuiParis()): boolean {
-  return o.tachesEnRetard > 0 || (prochaineEcheance(o, aujourdhui)?.jours ?? 0) < 0
+  return (prochaineEcheance(o, aujourdhui)?.jours ?? 0) < 0
 }
 
 /** Du plus urgent au moins urgent : échéance la plus proche (ou la plus dépassée) d'abord, sans échéance en dernier. */

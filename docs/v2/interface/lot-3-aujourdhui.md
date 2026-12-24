@@ -20,7 +20,7 @@ Le lot 3 ouvre le sprint 4. Il tient en deux temps : cette version légère d'«
 ## 2. La page « Aujourd'hui »
 
 1. **On vous attend** : les mentions pas encore lues. « Répondre » ouvre la saisie sous le message, avec le nom de la personne déjà écrit ; la réponse part dans le fil du dossier. « Vu » retire la mention sans répondre. Ouvrir le message la retire aussi.
-2. **En retard** : les échéances dépassées, la plus ancienne d'abord.
+2. **En retard** : les échéances dépassées, la plus ancienne d'abord. Depuis le sprint 4, « À faire » (les tâches) passe avant, et les points 2 et 3 tiennent en un seul bloc, « Échéances ».
 3. **Dans les 15 jours** : ce qui vient, aujourd'hui compris.
 4. **Dates à compléter** : les dates que l'étape demande et que personne n'a saisies, à remplir sur place. Les cinq premières, puis « Afficher les autres ».
 5. **Clients** (admins, vue de l'équipe) : sans chargé, à compléter ; chaque ligne ouvre l'écran Clients avec le bon filtre.
@@ -29,7 +29,7 @@ Le lot 3 ouvre le sprint 4. Il tient en deux temps : cette version légère d'«
 
 **Admins** : « Mes dossiers » ou « Toute l'équipe ». Un admin qui ne suit pas de dossier arrive sur l'équipe ; le choix est gardé.
 
-**Pastille du menu** : mentions non lues, plus mes dossiers en retard. Elle se met à jour après chaque modification d'une opération, à chaque notification, au retour au premier plan et toutes les 5 minutes.
+**Pastille du menu** : mentions non lues, plus mes dossiers en retard et, depuis le sprint 4, mes tâches en retard ou du jour. Elle se met à jour après chaque modification d'une opération, à chaque notification, au retour au premier plan et toutes les 5 minutes.
 
 ## 3. La recherche et les récents
 

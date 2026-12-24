@@ -8,9 +8,8 @@
 import {
   dossierNotification, mailNotifications, texteNotification, type NotificationATexte,
 } from '../lib/data/notifications'
-import {
-  cleLot, dansLaPlage, secretValide, traiterMailsRapides, type DependancesMails, type LigneReservee, type MailAEnvoyer,
-} from '../lib/serveur/mailsRapides'
+import { secretValide, type MailAEnvoyer } from '../lib/serveur/envoi'
+import { cleLot, dansLaPlage, traiterMailsRapides, type DependancesMails, type LigneReservee } from '../lib/serveur/mailsRapides'
 import { incidentsRecents, mailsReels } from '../lib/supabase/notifications'
 
 let echecs = 0
@@ -51,6 +50,15 @@ verifier('Ajouté par un autre', texteNotification(n('rejoint', { user_id: QUENT
   'Lucas ULMANN a ajouté Quentin LEROY à l’opération (Travaux)')
 verifier('Auteur disparu', texteNotification(n('mention', { auteur: '0a000000-0000-4000-8000-0000000000ff' }), nomCompte),
   'Un ancien compte vous a mentionné')
+verifier('Tâche confiée, avec son titre', texteNotification(n('tache_attribuee', { auteur: ELOISE, titre: 'Rappeler le syndic' }), nomCompte),
+  'Eloïse MARTIN vous a confié une tâche : Rappeler le syndic')
+verifier('Tâche confiée sans titre', texteNotification(n('tache_attribuee', { auteur: ELOISE }), nomCompte), 'Eloïse MARTIN vous a confié une tâche')
+verifier('Tâches d’une étape', [texteNotification(n('taches_etape', { auteur: LUCAS, nb: 4 }), nomCompte), texteNotification(n('taches_etape', { nb: 1 }), nomCompte)],
+  ['4 tâches vous attendent', 'Une tâche vous attend'])
+verifier('Tâches du jour', [[1, 0], [1, 1], [3, 0], [3, 1], [2, 2]].map(([nb, retard]) => texteNotification(n('taches_du_jour', { nb, retard, jour: '2026-12-23' }), nomCompte)),
+  ['Une tâche à faire aujourd’hui', 'Une tâche en retard', '3 tâches à faire aujourd’hui', '3 tâches à faire aujourd’hui, dont 1 en retard', '2 tâches en retard'])
+verifier('Rappels d’un jalon : la date, vraie quand on la lit plus tard', ['limite_pret', 'acte', 'debut_travaux', 'livraison', 'inconnu'].map((jalon) => texteNotification(n('echeance', { jalon, date: '2031-01-12' }), nomCompte)),
+  ['Limite de prêt le 12 janvier 2031, accord pas encore saisi', 'Acte prévu le 12 janvier 2031', 'Début des travaux le 12 janvier 2031', 'Livraison prévue le 12 janvier 2031', 'Une échéance de dossier approche'])
 verifier('Dossier : opération et client', dossierNotification(n('mention', {})), '5 rue de la Recette, Martin Exemple')
 verifier('Dossier : client seul', dossierNotification(n('mention', {}, false)), 'Martin Exemple')
 

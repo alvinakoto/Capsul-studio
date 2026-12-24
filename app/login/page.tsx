@@ -6,6 +6,7 @@ import { translateAuthError } from '@/lib/supabase/authErrors'
 import { PasswordInput } from '@/components/ui/password-input'
 import AuthLayout, { AUTH_INPUT } from '@/components/layout/AuthLayout'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { cheminInterne } from '@/lib/utils/suite'
 
 export default function LoginPage() {
   return (
@@ -49,7 +50,7 @@ function LoginForm() {
       return
     }
 
-    router.push('/')
+    router.push(cheminInterne(searchParams.get('suite')) ?? '/')
     router.refresh()
   }
 

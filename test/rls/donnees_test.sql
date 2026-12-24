@@ -18,7 +18,9 @@
 --             client_ancien (chargé ancien, inactif), client_quentin (chargé quentin, apporté par VANETYS),
 --             avec leurs personnes et leurs villes recherchées ;
 --   opération operation_eloise sur client_eloise : référente eloise (membre « charge »), enzo membre « deco »,
---             donc enzo est intervenant de client_eloise.
+--             donc enzo est intervenant de client_eloise ;
+--   tâches    aucune, ni notification : celles que ces créations produisent depuis v2_taches sont retirées, chaque
+--             fichier part d'un dossier sans tâche (la création est testée dans 18_taches.sql).
 
 begin;
 
@@ -137,7 +139,10 @@ insert into public.operation_membres (operation_id, user_id, role) values
   (tests.id('operation_eloise'), tests.uid('enzo'),   'deco')
 on conflict (operation_id, user_id) do nothing;
 
--- 9. Ancien quitte l'équipe : son compte est désactivé, ses données restent
+-- 9. Ni tâche ni notification au départ (voir l'en-tête). Ancien quitte l'équipe : son compte est désactivé, ses
+--    données restent
+delete from public.notifications;
+delete from public.taches;
 update public.users set actif = false where id = tests.uid('ancien');
 
 -- 10. Contrôle du jeu de données : un écart ici fausserait tous les tests, on s'arrête tout de suite
@@ -152,6 +157,7 @@ begin
      or (select count(*) from public.client_villes) <> 4
      or (select count(*) from public.operation_membres where operation_id = tests.id('operation_eloise')) <> 2
      or (select charge_id from public.clients where id = tests.id('client_ancien')) is distinct from tests.uid('ancien')
+     or exists (select 1 from public.taches) or exists (select 1 from public.notifications)
   then
     raise exception 'donnees_test.sql : jeu de données incomplet (comptes, fiches, clients ou intervenants)';
   end if;

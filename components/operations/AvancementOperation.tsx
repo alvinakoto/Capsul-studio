@@ -169,15 +169,15 @@ function CellulePrincipale({ operation: o, enregistrer, echeance: e, premiere, l
   if (e) {
     return (
       <CelluleBandeau
-        libelle="Prochaine échéance" valeur={texteEcheance(e)} alerte={e.alerte} lectureSeule={lectureSeule || !e.cle} largeur={300}
-        nom={e.cle ? LIBELLES_DATE[e.cle] : undefined}
+        libelle="Prochaine échéance" valeur={texteEcheance(e)} alerte={e.alerte} lectureSeule={lectureSeule} largeur={300}
+        nom={LIBELLES_DATE[e.cle]}
         detail={(
           <>
-            {(e.cle && PHRASES_ECHEANCE[e.cle]) ?? 'Le'} {jourEtMois(e.date)}
-            {!lectureSeule && e.cle && <> · <span className="font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>changer la date</span></>}
+            {PHRASES_ECHEANCE[e.cle] ?? 'Le'} {jourEtMois(e.date)}
+            {!lectureSeule && <> · <span className="font-semibold" style={{ color: 'var(--cs-gold-ink)' }}>changer la date</span></>}
           </>
         )}
-        contenu={e.cle ? editeurDate(e.cle) : undefined} onOuvert={onOuvert}
+        contenu={editeurDate(e.cle)} onOuvert={onOuvert}
         complement={e.cle === 'date_limite_pret' && onFinancement && !lectureSeule ? <LienFinancement onClick={onFinancement} /> : undefined}
       />
     )
@@ -229,10 +229,10 @@ function SurTelephone({ operation: o, pas, vive, echeance: e, premiere, lectureS
           <ClockIcon size={18} strokeWidth={2.1} className="shrink-0" style={{ color: e.alerte ? 'var(--cs-neg)' : 'var(--cs-navy)' }} aria-hidden="true" />
           <p className="min-w-0 flex-1 text-[14px] font-bold leading-snug" style={{ color: e.alerte ? 'var(--cs-neg)' : 'var(--cs-navy)' }}>
             {texteEcheance(e)}
-            <span className="block text-[13px] font-medium" style={{ color: 'var(--cs-ink)' }}>{(e.cle && PHRASES_ECHEANCE[e.cle]) ?? 'Le'} {jourEtMois(e.date)}</span>
+            <span className="block text-[13px] font-medium" style={{ color: 'var(--cs-ink)' }}>{PHRASES_ECHEANCE[e.cle] ?? 'Le'} {jourEtMois(e.date)}</span>
           </p>
           {!lectureSeule && pret && onFinancement && <button type="button" className="cs-btn shrink-0" onClick={onFinancement}>Prêt obtenu</button>}
-          {!lectureSeule && e.cle && !pret && (
+          {!lectureSeule && !pret && (
             <ChampModifiable
               fiche libelleVisible apparence="cs-btn shrink-0" libelle={LIBELLES_DATE[e.cle]} contenu={editeurDate(e.cle)} onOuvert={onOuvert}
               valeur={<>Changer<span className="sr-only"> la date : {LIBELLES_DATE[e.cle]}</span></>}

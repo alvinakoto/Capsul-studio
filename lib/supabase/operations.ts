@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { ecritureVerifiee, EcritureRefusee } from '@/lib/supabase/ecriture'
 import type { Compte } from '@/lib/supabase/charge'
@@ -112,10 +113,10 @@ export interface LigneTableau {
   /** Hors de la vue : lu à part pour la fiche d'un client (listerOperationsClient) ; absent : inconnu. */
   prixAchat?: number | null
   repriseNotion: boolean
-  /** Prochaine échéance des tâches ouvertes (sprint 4). */
-  prochaineEcheance: string | null
+  /** Tâches à faire, toutes étapes. */
   tachesOuvertes: number
-  tachesEnRetard: number
+  /** L'étape en cours a une liste de tâches que personne n'a encore préparée (dossier ouvert avant les tâches). */
+  tachesAPreparer: boolean
   derniereActivite: string | null
   creeLe: string
   modifieLe: string
@@ -313,9 +314,8 @@ interface LigneVueTableau {
   date_livraison_prevue: string | null
   date_cloture: string | null
   reprise_notion: boolean
-  prochaine_echeance: string | null
   taches_ouvertes: number | string | null
-  taches_en_retard: number | string | null
+  taches_a_preparer?: boolean | null
   derniere_activite: string | null
   created_at: string
   updated_at: string
@@ -348,9 +348,8 @@ export function ligneVersTableau(l: LigneVueTableau): LigneTableau {
     dateLivraisonPrevue: l.date_livraison_prevue,
     dateCloture: l.date_cloture,
     repriseNotion: l.reprise_notion,
-    prochaineEcheance: l.prochaine_echeance,
     tachesOuvertes: nombre(l.taches_ouvertes) ?? 0,
-    tachesEnRetard: nombre(l.taches_en_retard) ?? 0,
+    tachesAPreparer: l.taches_a_preparer === true,
     derniereActivite: l.derniere_activite,
     creeLe: l.created_at,
     modifieLe: l.updated_at,
@@ -445,11 +444,11 @@ export function joursEntre(a: string, b: string): number {
 }
 
 export interface Echeance {
-  /** « Compromis », « Prêt », « Acte », « Début des travaux », « Fin des travaux », « Livraison », « Tâche ». */
+  /** « Compromis », « Prêt », « Acte », « Début des travaux », « Fin des travaux », « Livraison ». */
   libelle: string
   date: string
-  /** Colonne de l'opération qui porte cette date (modification rapide) ; null pour une tâche. */
-  cle: DateOperation | null
+  /** Colonne de l'opération qui porte cette date (modification rapide). */
+  cle: DateOperation
   /** Jours restants depuis aujourd'hui (négatif : dépassée). */
   jours: number
   /** En rouge : dépassée, ou limite de prêt à moins de 7 jours (spécification, section 9). */
@@ -459,20 +458,21 @@ export interface Echeance {
 type DatesEcheance = Pick<
   LigneTableau,
   'etape' | 'statut' | 'dateLimitePret' | 'dateAccordPret' | 'dateActePrevue' | 'dateActe' | 'dateFinTravauxPrevue'
-  | 'dateLivraisonPrevue' | 'prochaineEcheance'
+  | 'dateLivraisonPrevue'
 > & Partial<Pick<LigneTableau, 'dateCompromisPrevue' | 'dateDebutTravaux'>>
 
 /**
  * Prochaine échéance du dossier : la plus proche des dates prévues encore
  * utiles à l'étape en cours (compromis prévu en Offre validée, limite de prêt tant que le prêt n'est pas accordé,
  * acte prévu jusqu'à l'acte, début des travaux une fois l'acte signé, fin des travaux prévue pendant l'acte et
- * les travaux, livraison prévue pendant les travaux et la décoration), ou de la
- * prochaine tâche. Rien pour une opération terminée ou abandonnée.
+ * les travaux, livraison prévue pendant les travaux et la décoration). Rien pour une opération terminée ou
+ * abandonnée. Les tâches n'y comptent pas (choix d'Alvin, décembre 2026) : en retard, elles se voient chez leur
+ * responsable, pas sur le dossier.
  */
 export function prochaineEcheance(o: DatesEcheance, aujourdhui: string = aujourdhuiParis()): Echeance | null {
   if (o.statut === 'terminee' || o.statut === 'abandonnee') return null
   const rang = rangEtape(o.etape)
-  type Candidate = { libelle: string; date: string | null; cle: DateOperation | null; pret?: boolean }
+  type Candidate = { libelle: string; date: string | null; cle: DateOperation; pret?: boolean }
   const candidates: Candidate[] = [
     { libelle: 'Compromis', cle: 'date_compromis_prevue', date: rang === rangEtape('offre_validee') ? o.dateCompromisPrevue ?? null : null },
     { libelle: 'Prêt', cle: 'date_limite_pret', date: rang <= rangEtape('compromis') && !o.dateAccordPret ? o.dateLimitePret : null, pret: true },
@@ -487,7 +487,6 @@ export function prochaineEcheance(o: DatesEcheance, aujourdhui: string = aujourd
       libelle: 'Livraison', cle: 'date_livraison_prevue',
       date: rang >= rangEtape('travaux') && rang <= rangEtape('decoration') ? o.dateLivraisonPrevue : null,
     },
-    { libelle: 'Tâche', cle: null, date: o.prochaineEcheance },
   ]
   const retenue = candidates
     .filter((c): c is Candidate & { date: string } => !!c.date)
@@ -502,7 +501,7 @@ export function texteEcheance(e: Echeance): string {
   if (e.jours === 0) return `${e.libelle} aujourd’hui`
   if (e.jours === 1) return `${e.libelle} demain`
   if (e.jours > 0) return `${e.libelle} dans ${e.jours} j`
-  return `${e.libelle} dépassé${e.libelle === 'Fin des travaux' || e.libelle === 'Livraison' || e.libelle === 'Tâche' ? 'e' : ''} de ${-e.jours} j`
+  return `${e.libelle} dépassé${e.libelle === 'Fin des travaux' || e.libelle === 'Livraison' ? 'e' : ''} de ${-e.jours} j`
 }
 
 /** « Dernière activité aujourd'hui », « il y a 3 j ». */
@@ -615,8 +614,8 @@ export function ligneDeLOperation(o: Operation, noms: { client: string; ville: s
     dateFinTravauxPrevue: o.dates.date_fin_travaux_prevue, dateLivraisonPrevue: o.dates.date_livraison_prevue,
     dateCloture: o.dateCloture, dateDebutTravaux: o.dates.date_debut_travaux, comptant: o.financementMode === 'comptant',
     prixAchat: o.montants.prix_achat, repriseNotion: o.repriseNotion,
-    // Les tâches arrivent au sprint 4 : la fiche ne les lit pas encore
-    prochaineEcheance: null, tachesOuvertes: 0, tachesEnRetard: 0, derniereActivite: null,
+    // La fiche lit ses tâches à part (lib/supabase/taches.ts)
+    tachesOuvertes: 0, tachesAPreparer: false, derniereActivite: null,
     creeLe: o.creeLe, modifieLe: o.modifieLe,
   }
 }
@@ -654,10 +653,9 @@ const OUVERTES = ['en_cours', 'standby']
 export const listerTableau = (): Promise<LigneTableau[]> => lireTableau(false)
 
 /** Les opérations en cours et en standby seulement (« Aujourd'hui », pastille du menu). */
-export const listerOperationsOuvertes = (): Promise<LigneTableau[]> => lireTableau(true)
+export const listerOperationsOuvertes = (supabase?: SupabaseClient): Promise<LigneTableau[]> => lireTableau(true, supabase)
 
-async function lireTableau(ouvertes: boolean): Promise<LigneTableau[]> {
-  const supabase = createClient()
+async function lireTableau(ouvertes: boolean, supabase: SupabaseClient = createClient()): Promise<LigneTableau[]> {
   const lignes = supabase.from('operations_tableau').select('*').order('updated_at', { ascending: false })
   const [{ data, error }, complements] = await Promise.all([
     ouvertes ? lignes.in('statut', OUVERTES) : lignes,
@@ -1014,6 +1012,14 @@ export async function ajouterPartenaireOperation(
     REFUS_OPERATION,
   )
   return ligneVersPartenaire(ligne as unknown as LignePartenaireOperation)
+}
+
+/** Vrai si l'opération a déjà un partenaire de ce rôle (une tâche cochée propose alors de le choisir, ou non). */
+export async function partenaireDuRole(operationId: string, role: RolePartenaireOperation): Promise<boolean> {
+  const { count, error } = await createClient().from('operation_partenaires').select('partenaire_id', { count: 'exact', head: true })
+    .eq('operation_id', operationId).eq('role', role)
+  if (error) throw error
+  return (count ?? 0) > 0
 }
 
 export async function retirerPartenaireOperation(operationId: string, partenaireId: string, role: RolePartenaireOperation): Promise<void> {

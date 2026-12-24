@@ -3,12 +3,14 @@
 // ============================================================
 // La base n'écrit que des codes et des données (notifications.type, donnees : {"auteur": "<uuid>"},
 // {"etape": ["compromis", "acte_authentique"]}...). Les textes se composent ici, au moment de l'affichage ou de
-// l'envoi : un libellé renommé se met à jour partout. Les mails ne contiennent que des noms de dossiers et des
-// liens : ni montant, ni document, ni texte de commentaire. Importer, ne jamais recopier.
+// l'envoi : un libellé renommé se met à jour partout. Les mails ne contiennent que des noms de dossiers, des titres de
+// tâches et des liens : ni montant, ni document, ni texte de commentaire. Importer, ne jamais recopier.
 
+import { bonjour, habillerMail, lienAbsolu, lignesMail, type Mail } from './mail'
 import {
   LIBELLES_ETAPE, LIBELLES_MOTIF_ABANDON, LIBELLES_ROLE_INTERVENANT, LIBELLES_STATUT_OPERATION,
 } from './suivi'
+import { jourEtMois } from '@/lib/utils/dates'
 
 /** Ce qu'il faut d'une notification pour la dire. */
 export interface NotificationATexte {
@@ -27,6 +29,14 @@ const libelle = <T extends string>(table: Record<T, string>, code: unknown): str
 const avantApres = (d: Record<string, unknown>, cle: string): [unknown, unknown] | null => {
   const v = d[cle]
   return Array.isArray(v) && v.length === 2 ? [v[0], v[1]] : null
+}
+
+/** Rappels d'un jalon (private.jalons_a_rappeler), à la date dite « 12 janvier ». */
+const JALONS: Record<string, (date: string) => string> = {
+  limite_pret: (date) => `Limite de prêt le ${date}, accord pas encore saisi`,
+  acte: (date) => `Acte prévu le ${date}`,
+  debut_travaux: (date) => `Début des travaux le ${date}`,
+  livraison: (date) => `Livraison prévue le ${date}`,
 }
 
 /** Dossier concerné : « 5 rue de la Recette, Martin Exemple », ou le client seul. */
@@ -68,16 +78,22 @@ export function texteNotification(n: NotificationATexte, nomCompte: NomCompte): 
       return `${membre} a rejoint l’opération (${role})`
     }
     case 'tache_attribuee':
-      return `${auteur} vous a attribué une tâche`
+      return `${auteur} vous a confié une tâche${typeof d.titre === 'string' && d.titre.trim() ? ` : ${d.titre.trim()}` : ''}`
     case 'taches_etape': {
       const nb = typeof d.nb === 'number' ? d.nb : 0
       return nb > 1 ? `${nb} tâches vous attendent` : 'Une tâche vous attend'
     }
-    case 'echeance':
-      return 'Une échéance de dossier approche'
+    case 'echeance': {
+      // La date, pas le nombre de jours : la phrase reste vraie quand on la lit plus tard
+      const jalon = typeof d.jalon === 'string' ? JALONS[d.jalon] : undefined
+      return jalon && typeof d.date === 'string' ? jalon(jourEtMois(d.date)) : 'Une échéance de dossier approche'
+    }
     case 'taches_du_jour': {
       const nb = typeof d.nb === 'number' ? d.nb : 0
-      return nb > 1 ? `${nb} tâches à faire aujourd’hui` : 'Une tâche à faire aujourd’hui'
+      const retard = typeof d.retard === 'number' ? d.retard : 0
+      const taches = nb > 1 ? `${nb} tâches` : 'Une tâche'
+      if (retard > 0 && retard >= nb) return `${taches} en retard`
+      return `${taches} à faire aujourd’hui${retard > 0 ? `, dont ${retard} en retard` : ''}`
     }
   }
   return 'Nouvelle notification'
@@ -86,15 +102,6 @@ export function texteNotification(n: NotificationATexte, nomCompte: NomCompte): 
 // ------------------------------------------------------------------
 // Mail rapide : un seul mail par personne, qui regroupe tout ce qui attend
 // ------------------------------------------------------------------
-
-export interface MailNotifications {
-  objet: string
-  texte: string
-  html: string
-}
-
-const echapper = (t: string) =>
-  t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 
 /**
  * Mail d'une personne : objet, texte brut et HTML. `origine` : adresse de Studio (https://…), à laquelle les
@@ -105,35 +112,19 @@ export function mailNotifications(
   notifications: (NotificationATexte & { lien: string })[],
   nomCompte: NomCompte,
   origine: string,
-): MailNotifications {
-  const base = origine.replace(/\/+$/, '')
-  const lignes = notifications.map((n) => ({
-    texte: texteNotification(n, nomCompte),
-    dossier: dossierNotification(n),
-    url: base + (n.lien.startsWith('/') ? n.lien : `/${n.lien}`),
-  }))
-  const prenom = destinataire.nom?.trim().split(/\s+/)[0] ?? null
+): Mail {
+  const lignes = notifications.map((n) => ({ titre: texteNotification(n, nomCompte), detail: dossierNotification(n), url: lienAbsolu(origine, n.lien) }))
   const premiere = lignes[0]
-  const objet = lignes.length === 1 && premiere
-    ? `${premiere.texte}${premiere.dossier ? ` · ${premiere.dossier}` : ''}`
-    : `${lignes.length} notifications dans Capsul Studio`
-  const toutes = `${base}/notifications`
-
-  const texte = [
-    prenom ? `Bonjour ${prenom},` : 'Bonjour,',
-    '',
-    ...lignes.flatMap((l) => [`${l.texte}${l.dossier ? ` · ${l.dossier}` : ''}`, l.url, '']),
-    `Toutes vos notifications : ${toutes}`,
-  ].join('\n')
-
-  const html = `<!doctype html><html lang="fr"><body style="margin:0;padding:24px;background:#F7F5F1;font-family:Montserrat,Arial,sans-serif;color:#1F2933">
-<div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #E5E0D6;border-radius:12px;overflow:hidden">
-<div style="background:#0E2240;padding:16px 24px;color:#ffffff;font-weight:700;letter-spacing:.04em">CAPSUL <span style="color:#C9943A">STUDIO</span></div>
-<div style="padding:20px 24px">
-<p style="margin:0 0 16px">${echapper(prenom ? `Bonjour ${prenom},` : 'Bonjour,')}</p>
-${lignes.map((l) => `<p style="margin:0 0 14px"><a href="${echapper(l.url)}" style="color:#0E2240;font-weight:600;text-decoration:none">${echapper(l.texte)}</a>${l.dossier ? `<br><span style="color:#5a5854;font-size:13px">${echapper(l.dossier)}</span>` : ''}</p>`).join('\n')}
-<p style="margin:20px 0 0"><a href="${echapper(toutes)}" style="display:inline-block;background:#0E2240;color:#ffffff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600">Voir dans Capsul Studio</a></p>
-</div></div></body></html>`
-
-  return { objet, texte, html }
+  const surUneLigne = (l: (typeof lignes)[number]) => `${l.titre}${l.detail ? ` · ${l.detail}` : ''}`
+  const toutes = lienAbsolu(origine, '/notifications')
+  return {
+    objet: lignes.length === 1 && premiere ? surUneLigne(premiere) : `${lignes.length} notifications dans Capsul Studio`,
+    texte: [
+      bonjour(destinataire.nom),
+      '',
+      ...lignes.flatMap((l) => [surUneLigne(l), l.url, '']),
+      `Toutes vos notifications : ${toutes}`,
+    ].join('\n'),
+    html: habillerMail({ nom: destinataire.nom, corps: lignesMail(lignes), bouton: { libelle: 'Voir dans Capsul Studio', url: toutes } }),
+  }
 }

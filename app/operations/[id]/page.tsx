@@ -17,8 +17,10 @@ import {
   chargerFichePourBareme, chargerOperation, intervientSurClient, listerFichesClient, listerFil, villeOperation,
   type Evenement, type FicheResume, type OperationComplete,
 } from '@/lib/supabase/operations'
+import { listerTachesOperation } from '@/lib/supabase/taches'
 import { listerVilles } from '@/lib/supabase/villes'
 import { idActivite } from '@/lib/data/mentions'
+import type { Tache } from '@/lib/data/taches'
 import type { Ville } from '@/lib/data/villes'
 import { useTitrePage } from '@/lib/hooks/titrePage'
 import { useNoterRecent } from '@/components/layout/recents'
@@ -35,6 +37,7 @@ interface Donnees {
   intervient: boolean
   fiches: FicheResume[]
   fil: Evenement[]
+  taches: Tache[]
   bareme: Bareme | null
 }
 
@@ -62,6 +65,8 @@ export default function OperationPage() {
   const [creee] = useState(() => parametres.has('creee'))
   // Arrivée depuis une notification (?activite=<id>) : le commentaire est montré dans le fil
   const [activiteCiblee] = useState(() => idActivite(parametres.get('activite')))
+  // … ou des tâches (?onglet=a-faire, ?tache=<id>) : l'onglet « À faire » sur téléphone, le panneau de la tâche
+  const [versTaches] = useState(() => parametres.get('onglet') === 'a-faire')
 
   useEffect(() => {
     if (creee) window.history.replaceState(null, '', `/operations/${id}`)
@@ -75,16 +80,17 @@ export default function OperationPage() {
       ])
       if (equipe.moi && !equipe.moi.actif) return 'inactif' as const
       if (!operation) return 'introuvable' as const
-      const [client, intervient, fiches, fil, fiche] = await Promise.all([
+      const [client, intervient, fiches, fil, taches, fiche] = await Promise.all([
         chargerClient(operation.operation.clientId),
         equipe.moi ? intervientSurClient(operation.operation.clientId, equipe.moi.id) : Promise.resolve(false),
         listerFichesClient(operation.operation.clientId),
         listerFil({ operationId: id }),
+        listerTachesOperation(id),
         operation.operation.ficheId ? chargerFichePourBareme(operation.operation.ficheId) : Promise.resolve(null),
       ])
       if (!client) return 'introuvable' as const
       return {
-        operation, client, ...equipe, villes, partenaires, intervient, fiches, fil,
+        operation, client, ...equipe, villes, partenaires, intervient, fiches, fil, taches,
         bareme: bareme(fiche, operation.operation, client),
       }
     }
@@ -142,9 +148,12 @@ export default function OperationPage() {
       intervientSurLeClient={donnees.intervient}
       fichesClient={donnees.fiches}
       filInitial={donnees.fil}
+      tachesInitiales={donnees.taches}
       bareme={donnees.bareme}
       creee={creee}
       activiteCiblee={activiteCiblee}
+      versTaches={versTaches}
+      tacheCiblee={parametres.get('tache')}
       onTitre={setTitre}
     />
   )

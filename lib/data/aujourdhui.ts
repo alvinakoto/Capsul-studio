@@ -2,7 +2,7 @@
 // « Aujourd'hui » : ce qui presse et ce qui manque dans ses dossiers
 // ============================================================
 // Règles pures de la page d'arrivée (lot 3 de la reprise de l'interface, décembre 2026), testées par
-// test/aujourdhui.ts. Les échéances et les dates à compléter gardent les règles de la liste des opérations
+// test/aujourdhui.ts. Les tâches ont les leurs (lib/data/taches.ts). Les échéances et les dates à compléter gardent les règles de la liste des opérations
 // (estEnRetard, prochaineEcheance, datesACompleter) : un dossier en retard ici l'est aussi là-bas.
 // Importer, ne jamais recopier.
 
@@ -27,6 +27,8 @@ const chezMoi = (o: LigneTableau, role: RoleIntervenant) => ETAPES_DU_ROLE[role]
 const bientotChezMoi = (o: LigneTableau, role: RoleIntervenant) => chezMoi(o, role) || !!ETAPES_DU_ROLE[role]?.arrive.includes(o.etape)
 
 export interface DossiersDuJour {
+  /** Ouverts avant les tâches : leur étape n'a pas encore de liste. Chacun prépare ceux dont il est le référent. */
+  aPreparer: LigneTableau[]
   /** Échéance dépassée, la plus ancienne d'abord. */
   retard: LigneTableau[]
   /** Échéance d'aujourd'hui aux 15 jours qui viennent, la plus proche d'abord. */
@@ -51,6 +53,7 @@ export function dossiersDuJour(
   const jours = (o: LigneTableau) => prochaineEcheance(o, aujourdhui)?.jours ?? null
   const proche = (o: LigneTableau) => { const j = jours(o); return j !== null && j >= 0 && j <= JOURS_A_VENIR }
   return {
+    aPreparer: trierParUrgence(ouvertes.filter((o) => o.tachesAPreparer && (roles === null || roles.get(o.id) === 'charge')), aujourdhui),
     retard: trierParUrgence(ouvertes.filter((o) => estEnRetard(o, aujourdhui) && pourMoi(o, chezMoi)), aujourdhui),
     venir: trierParUrgence(ouvertes.filter((o) => !estEnRetard(o, aujourdhui) && proche(o) && pourMoi(o, bientotChezMoi)), aujourdhui),
     dates: ouvertes.filter((o) => datesACompleter(o).length > 0 && pourMoi(o, chezMoi))
@@ -58,10 +61,11 @@ export function dossiersDuJour(
   }
 }
 
-/** Ce que compte la pastille du menu, en toutes lettres : « 2 mentions, 1 dossier en retard » ; null : rien n'attend. */
-export function texteAttente(mentions: number, retards: number): string | null {
+/** Ce que compte la pastille du menu, en toutes lettres : « 2 mentions, 3 tâches à faire, 1 dossier en retard » ; null : rien n'attend. */
+export function texteAttente(mentions: number, taches: number, retards: number): string | null {
   const parties = [
     mentions > 0 ? `${mentions} mention${mentions > 1 ? 's' : ''}` : null,
+    taches > 0 ? `${taches} tâche${taches > 1 ? 's' : ''} à faire` : null,
     retards > 0 ? `${retards} dossier${retards > 1 ? 's' : ''} en retard` : null,
   ].filter(Boolean)
   return parties.length ? parties.join(', ') : null

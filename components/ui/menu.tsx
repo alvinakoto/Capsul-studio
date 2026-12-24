@@ -1,13 +1,17 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import Link from 'next/link'
 import { DropdownMenu } from 'radix-ui'
 import { EllipsisIcon, type LucideIcon } from 'lucide-react'
+import { useApresFermeture } from '@/lib/hooks/apresFermeture'
 
-// Menu « … » d'une fiche : les actions rares, à côté du seul bouton principal. `modal={false}` : un élément du menu
-// ouvre souvent une feuille, et un menu modal laisserait la page bloquée derrière elle (pointer-events sur <body>,
-// même piège que les listes Radix). Importer, ne jamais recopier.
+// Menu « … » d'une fiche ou d'un message : les actions rares, à côté du seul bouton principal. `modal={false}` : un
+// élément du menu ouvre souvent une feuille, et un menu modal laisserait la page bloquée derrière elle (pointer-events
+// sur <body>, même piège que les listes Radix). L'action part une fois le menu fermé (lib/hooks/apresFermeture.ts).
+// Importer, ne jamais recopier.
+
+const Choix = createContext<(action: () => void) => void>((action) => action())
 
 const CLASSE_ELEMENT =
   'flex w-full cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13.5px] font-medium outline-none ' +
@@ -19,6 +23,7 @@ export function MenuActions({ libelle, children, className = '' }: {
   children: ReactNode
   className?: string
 }) {
+  const { choisir, onCloseAutoFocus } = useApresFermeture()
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger className={`cs-btn cs-btn-icon shrink-0 data-[state=open]:bg-[var(--cs-ivory)] max-sm:border-transparent max-sm:bg-transparent ${className}`} aria-label={libelle} title={libelle}>
@@ -29,9 +34,10 @@ export function MenuActions({ libelle, children, className = '' }: {
           align="end"
           sideOffset={6}
           collisionPadding={12}
+          onCloseAutoFocus={onCloseAutoFocus}
           className="z-50 min-w-[232px] max-w-[calc(100vw-24px)] rounded-[13px] border border-[var(--cs-line)] bg-white p-1.5 shadow-[0_2px_6px_rgba(14,34,64,.06),0_18px_44px_-18px_rgba(14,34,64,.38)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] motion-reduce:animate-none"
         >
-          {children}
+          <Choix.Provider value={choisir}>{children}</Choix.Provider>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -58,8 +64,9 @@ export function ElementMenu({ icone, detail, danger = false, onChoisir, children
   onChoisir: () => void
   children: ReactNode
 }) {
+  const choisir = useContext(Choix)
   return (
-    <DropdownMenu.Item className={CLASSE_ELEMENT} style={{ color: danger ? 'var(--cs-neg)' : 'var(--cs-navy)' }} onSelect={onChoisir}>
+    <DropdownMenu.Item className={CLASSE_ELEMENT} style={{ color: danger ? 'var(--cs-neg)' : 'var(--cs-navy)' }} onSelect={() => choisir(onChoisir)}>
       <Contenu icone={icone} detail={detail}>{children}</Contenu>
     </DropdownMenu.Item>
   )

@@ -170,7 +170,11 @@ export function texteEvenement(
       const details = typeof d.ancien_client === 'string' ? ['Retirée d’un autre client'] : []
       return { titre: nom ? `Fiche liée : ${nom}` : 'Fiche liée', details }
     }
-    case 'tache_creee': return { titre: 'Tâche créée depuis un commentaire', details: [] }
+    case 'tache_creee': {
+      // « Tâche créée pour Enzo MARCHAND : Refaire les 3D » ; pour soi-même, sans le dire
+      const pour = typeof d.assigne !== 'string' ? ', à attribuer' : d.assigne === ev.auteurId ? '' : ` pour ${nomOuVide(d.assigne, ctx)}`
+      return { titre: `Tâche créée${pour}${typeof d.titre === 'string' ? ` : ${d.titre}` : ''}`, details: [] }
+    }
     case 'document_ajoute': return { titre: 'Document ajouté', details: [] }
     case 'document_supprime': return { titre: 'Document supprimé', details: [] }
     case 'email_envoye': return { titre: 'Mail envoyé', details: [] }

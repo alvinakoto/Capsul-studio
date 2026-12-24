@@ -1,8 +1,8 @@
 'use client'
 
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { CheckIcon, FilePlusIcon, FolderPenIcon, HousePlusIcon, MailIcon, PhoneIcon } from 'lucide-react'
+import { CheckIcon, FilePlusIcon, FolderPenIcon, HousePlusIcon, ListTodoIcon, MailIcon, PhoneIcon } from 'lucide-react'
 import {
   EditeurCharge, EditeurCriteres, EditeurNom, EditeurNouvellePersonne, EditeurOrigine, EditeurPersonne, EditeurSignature, EditeurStatut,
   EditeurTypeClient,
@@ -15,29 +15,35 @@ import FilActivite from '@/components/operations/FilActivite'
 import { BoutonAppel, BoutonWhatsapp, personneAAppeler } from '@/components/suivi/contact'
 import { ChampModifiable } from '@/components/suivi/edition'
 import { Ajouter, Bandeau, CelluleBandeau, CorpsFiche, EnTeteFiche, LARGEUR_FICHE, OngletsFiche, useSaisieGardee, type OngletFiche } from '@/components/suivi/fiche'
+import { useNouvelleTache } from '@/components/taches/NouvelleTache'
+import TachesOperation from '@/components/taches/TachesOperation'
 import { ElementMenu, LienMenu, MenuActions, SeparateurMenu } from '@/components/ui/menu'
 import type { ContexteFil } from '@/lib/data/activites'
 import { LIBELLES_MANQUE, manquesClient, rechercheClient, resumeOperations, trierOperationsClient, type ManqueClient } from '@/lib/data/ficheClient'
 import { nomMention } from '@/lib/data/mentions'
 import { LIBELLES_ORIGINE, LIBELLES_TYPE_CLIENT } from '@/lib/data/suivi'
+import type { Tache } from '@/lib/data/taches'
 import type { Ville } from '@/lib/data/villes'
 import type { Compte } from '@/lib/supabase/charge'
 import {
   messageErreurClient, modifierClient, nomPersonne, peutModifierClient, peutReattribuerClient, sansChargeActif, statutAfficheDe, type Client,
 } from '@/lib/supabase/clients'
 import {
-  delierFiche, fichesRetenues, lierFiche, liensEcrire, listerFichesClient, listerMesFichesLibres, messageErreurOperation,
+  delierFiche, fichesRetenues, lierFiche, liensEcrire, listerFichesClient, listerMesFichesLibres, listerOperationsClient, messageErreurOperation,
   type Evenement, type FicheResume, type LigneTableau,
 } from '@/lib/supabase/operations'
 import type { Partenaire } from '@/lib/supabase/partenaires'
+import { surTachesModifiees } from '@/lib/supabase/taches'
 import { dateLongue } from '@/lib/utils/dates'
 import { euros } from '@/lib/utils/format'
 import { afficherTelephone, lienTel } from '@/lib/utils/telephone'
 import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
+import { useTachesDossier } from '@/lib/hooks/tachesDossier'
 
 // Fiche d'un client (spécification v2, section 9, écran 5 ; lot 2 de la reprise de l'interface, docs/v2/interface) :
-// même modèle que la fiche d'une opération. Son numéro et l'essentiel en tête, ses opérations et le fil au centre, les
-// infos à droite, en lecture. Une info se modifie d'un clic et s'enregistre seule ; ce qui manque est une action en or.
+// même modèle que la fiche d'une opération. Son numéro et l'essentiel en tête, ses opérations, ses tâches (sprint 4) et le
+// fil au centre, les infos à droite, en lecture. Une info se modifie d'un clic et s'enregistre seule ; ce qui manque est
+// une action en or.
 // Lier une fiche, changer de chargé ou de personne principale restent des actions explicites. Sans droit de
 // modification (option 2), tout est en lecture. Sous 1 120 px, le fil et les infos sont en onglets.
 
@@ -62,8 +68,10 @@ interface Props {
   /** Fiches retenues par une opération. */
   retenues: Set<string>
   filInitial: Evenement[]
-  /** Commentaire à montrer à l'arrivée (lien d'une notification). */
+  tachesInitiales: Tache[]
+  /** Commentaire à montrer, ou tâche à ouvrir, à l'arrivée (lien d'une notification). */
   activiteCiblee?: number | null
+  tacheCiblee?: string | null
   /** Nom modifié : l'onglet du navigateur suit. */
   onTitre?: (titre: string) => void
 }
@@ -73,7 +81,8 @@ const validerOnglet = parmi<OngletFiche>(['fil', 'infos'])
 
 export default function FicheClient({
   clientInitial, moi, comptes, villes, partenaires: partenairesInitiaux, parrains, cree, statutInitial, intervient, operations: operationsInitiales,
-  fiches: fichesInitiales, mesFiches: mesFichesInitiales, retenues: retenuesInitiales, filInitial, activiteCiblee = null, onTitre,
+  fiches: fichesInitiales, mesFiches: mesFichesInitiales, retenues: retenuesInitiales, filInitial, tachesInitiales, activiteCiblee = null, tacheCiblee = null,
+  onTitre,
 }: Props) {
   const [client, setClient] = useState(clientInitial)
   const [statutAffiche, setStatutAffiche] = useState(statutInitial)
@@ -86,8 +95,24 @@ export default function FicheClient({
   const [proposerSousProposition, setProposerSousProposition] = useState(false)
   const [ongletGarde, setOnglet] = useEtatGarde<OngletFiche>('capsul.client.onglet-mobile', 'fil', { portee: 'onglet', valider: validerOnglet })
   const [ongletChoisi, setOngletChoisi] = useState(false)
-  const onglet = activiteCiblee && !ongletChoisi ? 'fil' : ongletGarde
-  const operations = useMemo(() => trierOperationsClient(operationsInitiales), [operationsInitiales])
+  const onglet = (activiteCiblee || tacheCiblee) && !ongletChoisi ? 'fil' : ongletGarde
+  const choisirOnglet = (o: OngletFiche) => { setOnglet(o); setOngletChoisi(true) }
+  const { taches, relire: relireTaches, remplacer: remplacerTaches } = useTachesDossier({ clientId: clientInitial.id }, tachesInitiales)
+  const ouvrirNouvelleTache = useNouvelleTache()
+  const [tacheOuverte, setTacheOuverte] = useState<string | null>(tacheCiblee)
+  const [cibleVue, setCibleVue] = useState(tacheCiblee)
+  if (tacheCiblee !== cibleVue) {
+    setCibleVue(tacheCiblee)
+    if (tacheCiblee) setTacheOuverte(tacheCiblee)
+  }
+  // Commentaire montré dans le fil : celui d'une notification, ou celui d'où vient une tâche
+  const [commentaire, setCommentaire] = useState(activiteCiblee ? { id: activiteCiblee } : null)
+  // Relues quand une tâche change ici : « 3 à faire » sur chaque opération
+  const [operationsLues, setOperationsLues] = useState(operationsInitiales)
+  useEffect(() => surTachesModifiees(() => {
+    listerOperationsClient(clientInitial.id).then(setOperationsLues).catch(() => undefined)
+  }), [clientInitial.id])
+  const operations = useMemo(() => trierOperationsClient(operationsLues), [operationsLues])
 
   /** Ce qui vient d'être enregistré : reporté à l'écran, le fil relu, et le statut affiché s'il a pu changer. */
   const onEnregistre = useCallback((m: Partial<Client>) => {
@@ -154,6 +179,15 @@ export default function FicheClient({
     nomClient: (id) => (id === client.id ? client.nom : null),
   }), [comptes, partenaires, villes, fiches.liees, client.id, client.nom])
   const nomOperation = useCallback((id: string) => operations.find((o) => o.id === id)?.adresse ?? null, [operations])
+  const nomDossier = useCallback((id: string | null) => {
+    const adresse = id && nomOperation(id)
+    return adresse ? `${adresse} · ${client.nom}` : client.nom
+  }, [nomOperation, client.nom])
+  // Fermer la tâche d'un lien le retire de l'adresse : la page rechargée ne la rouvre pas
+  const ouvrirTache = (id: string | null) => {
+    setTacheOuverte(id)
+    if (!id && tacheCiblee) window.history.replaceState(null, '', `/clients/${client.id}`)
+  }
 
   // ─── Éditeurs ouverts par l'en-tête, le bandeau et la liste de ce qui manque ─
 
@@ -194,6 +228,7 @@ export default function FicheClient({
       ))}
       {mails && <LienMenu icone={MailIcon} href={mails.outlook} externe>Écrire depuis Outlook sur le web</LienMenu>}
       {(autresAppels.length > 0 || mails) && (peutModifier || moi?.actif) && <SeparateurMenu />}
+      {ouvrirNouvelleTache && <ElementMenu icone={ListTodoIcon} onChoisir={() => ouvrirNouvelleTache({ dossier: { clientId: client.id, operationId: null, nom: client.nom } })}>Nouvelle tâche</ElementMenu>}
       {peutModifier && <LienMenu icone={HousePlusIcon} href={`/operations/nouvelle?client=${client.id}`}>Nouvelle opération</LienMenu>}
       {moi?.actif && <LienMenu icone={FilePlusIcon} href={`/projets/nouveau?client=${client.id}`}>Nouvelle fiche d’analyse</LienMenu>}
       {peutModifier && <ElementMenu icone={FolderPenIcon} onChoisir={() => setPanneau('dossier')}>Modifier le dossier</ElementMenu>}
@@ -293,18 +328,25 @@ export default function FicheClient({
       <OperationsClient operations={operations} clientId={client.id} peutCreer={peutModifier} className="mt-4 sm:mt-5 fiche:hidden" />
 
       <div className="mt-3 sm:mt-5">
-        <OngletsFiche actif={onglet} onChange={(o) => { setOnglet(o); setOngletChoisi(true) }} libelle="Contenu de la fiche" aCompleter={lectureSeule ? 0 : manques.length} />
+        <OngletsFiche actif={onglet} onChange={choisirOnglet} libelle="Contenu de la fiche" aCompleter={lectureSeule ? 0 : manques.length} />
       </div>
       <CorpsFiche
         onglet={onglet}
         fil={(
           <>
             <OperationsClient operations={operations} clientId={client.id} peutCreer={peutModifier} className="max-fiche:hidden" />
+            {taches.length > 0 && (
+              <TachesOperation
+                taches={taches} etape={null} moi={moi} comptes={comptes} peutModifier={peutModifier} dossier={{ clientId: client.id, operationId: null, nom: client.nom }}
+                onEcrites={remplacerTaches} onRelire={() => void relireTaches()} ouverte={tacheOuverte} onOuverte={ouvrirTache}
+                onVoirCommentaire={(id) => setCommentaire({ id })}
+              />
+            )}
             <FilActivite
-              filtre={{ clientId: client.id }} clientId={client.id} initial={filInitial} version={versionFil} ctx={ctx}
+              filtre={{ clientId: client.id }} clientId={client.id} nomDossier={nomDossier} initial={filInitial} version={versionFil} ctx={ctx}
               // Une seule opération : son nom à chaque ligne n'apprendrait rien, elle est juste au-dessus
               nomOperation={operations.length > 1 ? nomOperation : undefined}
-              comptes={comptes} moi={moi} activiteCiblee={activiteCiblee} invite="Note d’appel ou commentaire"
+              comptes={comptes} moi={moi} cible={commentaire} invite="Note d’appel ou commentaire"
             />
           </>
         )}

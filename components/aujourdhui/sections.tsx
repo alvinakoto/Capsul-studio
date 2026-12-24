@@ -4,33 +4,35 @@ import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { CheckIcon, ChevronRightIcon, ClockIcon } from 'lucide-react'
+import { Deplier, TitreGroupe } from '@/components/taches/LigneTache'
 import { EditeurDate } from '@/components/operations/editeurs'
 import { Ajouter, useSaisieGardee } from '@/components/suivi/fiche'
 import { Nombre } from '@/components/ui/filtres'
 import { Initiales } from '@/components/ui/initiales'
+import { JOURS_A_VENIR } from '@/lib/data/aujourdhui'
 import { AJOUTER_DATE, datesACompleter } from '@/lib/data/listeOperations'
 import { LIBELLES_DATE, type DateOperation } from '@/lib/data/suivi'
 import { ecrireEtat, remettreListeAZero } from '@/lib/hooks/etatGarde'
 import type { Compte } from '@/lib/supabase/charge'
 import { modifierOperation, prochaineEcheance, texteEcheance, type LigneTableau } from '@/lib/supabase/operations'
 
-// Sections d'« Aujourd'hui » (lot 3 de la reprise de l'interface, décembre 2026) : les dossiers en retard, ceux des 15
-// jours qui viennent, et les dates à compléter, saisies sur place. Règles : lib/data/aujourdhui.ts.
+// Sections d'« Aujourd'hui » (lot 3 de la reprise de l'interface, décembre 2026) : les échéances des dossiers, dépassées
+// puis dans les 15 jours, et les dates à compléter, saisies sur place. Règles : lib/data/aujourdhui.ts. Les tâches ont leurs
+// composants (components/taches/TachesJour.tsx).
 
-/** Un titre avec son nombre, puis sa carte. `alerte` : en rouge quand il y a quelque chose. */
-export function SectionJour({ id, titre, nombre, alerte = false, action, children }: {
+/** Un titre avec son nombre, puis sa carte. */
+export function SectionJour({ id, titre, nombre, action, children }: {
   id: string
   titre: string
   nombre?: number
-  alerte?: boolean
   action?: ReactNode
   children: ReactNode
 }) {
   return (
     <section aria-labelledby={`jour-${id}`}>
       <div className="mb-2 flex min-h-7 items-baseline justify-between gap-3 px-1">
-        <h2 id={`jour-${id}`} tabIndex={-1} className="cs-h2 outline-none" style={alerte && nombre ? { color: 'var(--cs-neg)' } : undefined}>
-          {titre}{!!nombre && <> <span className={alerte ? '' : 'text-[var(--cs-mist)]'}><Nombre n={nombre} /></span></>}
+        <h2 id={`jour-${id}`} tabIndex={-1} className="cs-h2 outline-none">
+          {titre}{!!nombre && <> <span className="text-[var(--cs-mist)]"><Nombre n={nombre} /></span></>}
         </h2>
         {action}
       </div>
@@ -61,14 +63,32 @@ function Dossier({ o }: { o: LigneTableau }) {
   )
 }
 
+/** Échéances montrées par groupe, le reste se déplie (jamais pour une seule de plus). */
+const ECHEANCES_MONTREES = 3
+
+/** Échéances des dossiers en un seul bloc : les dépassées, puis celles des 15 jours. */
+export function Echeances({ retard, venir, comptes, moi }: { retard: LigneTableau[]; venir: LigneTableau[]; comptes: Compte[]; moi: string | null }) {
+  return (
+    <div className="cs-card overflow-hidden @container">
+      {retard.length > 0 && <GroupeEcheances titre="Dépassées" alerte operations={retard} comptes={comptes} moi={moi} />}
+      {venir.length > 0 && <GroupeEcheances titre={`Dans les ${JOURS_A_VENIR} jours`} operations={venir} comptes={comptes} moi={moi} />}
+    </div>
+  )
+}
+
 /**
  * Dossiers et leur échéance ; toute la ligne ouvre l'opération. Le référent se lit quand ce n'est pas moi. L'échéance est
  * à droite de toutes les lignes quand la carte est assez large (33 rem), sous l'adresse de toutes les lignes sinon.
  */
-export function ListeEcheances({ operations, comptes, moi }: { operations: LigneTableau[]; comptes: Compte[]; moi: string | null }) {
+function GroupeEcheances({ titre, alerte = false, operations, comptes, moi }: { titre: string; alerte?: boolean; operations: LigneTableau[]; comptes: Compte[]; moi: string | null }) {
+  const [deplie, setDeplie] = useState(false)
+  const autres = operations.length > ECHEANCES_MONTREES + 1 ? operations.length - ECHEANCES_MONTREES : 0
+  const montrees = deplie || autres === 0 ? operations : operations.slice(0, ECHEANCES_MONTREES)
   return (
-    <ul className={`@container ${CARTE}`}>
-      {operations.map((o) => {
+    <div className="border-t border-[var(--cs-line)] first:border-t-0">
+      <div className="pb-1.5"><TitreGroupe alerte={alerte}>{titre}</TitreGroupe></div>
+      <ul className="divide-y divide-[var(--cs-line-soft)] border-t border-[var(--cs-line-soft)]">
+      {montrees.map((o) => {
         const e = prochaineEcheance(o)
         const referent = comptes.find((c) => c.id === o.chargeId) ?? null
         return (
@@ -94,7 +114,13 @@ export function ListeEcheances({ operations, comptes, moi }: { operations: Ligne
           </li>
         )
       })}
-    </ul>
+      </ul>
+      {autres > 0 && (
+        <div className="border-t border-[var(--cs-line-soft)]">
+          <Deplier ouvert={deplie} onClick={() => setDeplie((d) => !d)}>{deplie ? 'Replier' : `Les ${autres} autres`}</Deplier>
+        </div>
+      )}
+    </div>
   )
 }
 

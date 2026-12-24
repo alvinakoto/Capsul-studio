@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { CheckCheckIcon, MailIcon } from 'lucide-react'
 import { Alerte } from '@/components/clients/champs'
 import { useNotifications } from '@/components/layout/notifications'
+import ApercuMatin from '@/components/notifications/ApercuMatin'
 import { useUtilisateur } from '@/components/layout/utilisateur'
 import { AUJOURDHUI } from '@/components/layout/navigation'
 import { LienRetour } from '@/components/layout/retour'
@@ -191,8 +192,8 @@ export default function NotificationsPage() {
               </p>
             ) : (
               <p className="cs-hint">
-                Aucune notification. Elles arrivent ici quand quelqu’un vous mentionne, commente une opération où vous
-                intervenez, change l’étape de l’une des vôtres ou la rejoint.
+                Aucune notification. Elles arrivent ici quand quelqu’un vous mentionne, vous confie une tâche, commente
+                une opération où vous intervenez, change l’étape de l’une des vôtres ou la rejoint.
               </p>
             ))}
           </>
@@ -204,10 +205,12 @@ export default function NotificationsPage() {
         )}
       </div>
 
+      {pret && <ApercuMatin mailsSimules={mailsSimules} />}
+
       {admin && (
         <section id="planification" className="mt-10 scroll-mt-6" aria-labelledby="titre-planification">
-          <h2 id="titre-planification" className="cs-h3">Tâches planifiées</h2>
-          <p className="cs-hint mt-1">Mails rapides, contrôle et ménage de la base : incidents des 7 derniers jours (admins).</p>
+          <h2 id="titre-planification" className="cs-h3">Automatismes</h2>
+          <p className="cs-hint mt-1">Rappels, mails, contrôle et ménage de la base : incidents des 7 derniers jours (admins).</p>
           {incidents === null ? (
             <p className="cs-hint mt-3">État indisponible.</p>
           ) : incidents.length === 0 ? (

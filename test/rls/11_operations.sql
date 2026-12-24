@@ -206,9 +206,11 @@ select tests.se_connecter('lucas');
 select is(tests.valeur($$select string_agg(nom || ':' || statut_affiche || ':' || a_attribuer::text, ',' order by nom) from public.clients_liste$$),
   'Bernard Ancien:libre:true,Kévin de Testeville:sous_offre:false,Martin Exemple:sous_projet:false,Mathilde et Paul:sous_offre:true',
   'clients_liste : statut affiché déduit des opérations, clients à attribuer (sans chargé ou chargé inactif)');
-select is(tests.valeur($$select client_nom || ' ' || ville_nom || ' ' || taches_ouvertes::text || ' ' || (derniere_activite is not null)::text
-                         from public.operations_tableau where id = tests.id('operation_eloise')$$),
-  'Martin Exemple Reims 0 true', 'operations_tableau : client, ville et dernière activité ; tâches comptées sous la RLS du lecteur (fermées jusqu''au sprint 4)');
+select is(tests.valeur($$select client_nom || ' ' || ville_nom || ' ' || (derniere_activite is not null)::text || ' '
+                                || (taches_ouvertes > 0 and taches_ouvertes = (select count(*) from public.taches t
+                                     where t.operation_id = o.id and t.statut = 'a_faire'))::text
+                         from public.operations_tableau o where id = tests.id('operation_eloise')$$),
+  'Martin Exemple Reims true true', 'operations_tableau : client, ville et dernière activité ; tâches ouvertes comptées sous la RLS du lecteur');
 select tests.anonyme();
 select matches(tests.compter($$select 1 from public.clients_liste$$), '^erreur 42501', 'anon ne lit pas clients_liste');
 select tests.se_connecter('attente');

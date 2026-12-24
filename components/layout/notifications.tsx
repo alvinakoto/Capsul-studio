@@ -14,7 +14,7 @@ import { useUtilisateur } from './utilisateur'
 // page Notifications. Abonnement Realtime aux notifications du compte (RLS : les siennes seulement) ; le compteur
 // est relu à l'abonnement, au retour au premier plan, au retour du réseau et toutes les 5 minutes tant que
 // l'onglet est visible (Safari coupe la connexion en arrière-plan). Un message bref s'affiche pour une mention
-// ou une tâche attribuée. Admins : état des tâches planifiées, bandeau rouge pour un incident de moins de 24 h.
+// ou des tâches confiées. Admins : état des tâches planifiées, bandeau rouge pour un incident de moins de 24 h.
 // Rien de tout cela tant que le suivi est éteint (SUIVI_ACTIF) ou le compte inactif.
 
 interface EtatNotifications {
@@ -59,7 +59,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
 
   const surNouvelle = useEffectEvent((ligne: LigneRecue) => {
     recompter()
-    if (ligne.type !== 'mention' && ligne.type !== 'tache_attribuee') return
+    if (ligne.type !== 'mention' && ligne.type !== 'tache_attribuee' && ligne.type !== 'taches_etape') return
     const donnees = ligne.donnees ?? {}
     const afficher = (nom: string | null) => setMessage({
       texte: texteNotification({ type: ligne.type ?? '', donnees, clientNom: null, operationAdresse: null }, () => nom),
@@ -176,7 +176,7 @@ export function BandeauIncidents() {
     <div role="alert" className="flex items-start gap-3 px-4 py-2.5 md:px-10" style={{ backgroundColor: '#FDECEC', color: '#8A1C1C', borderBottom: '1px solid #F5C2C2' }}>
       <TriangleAlertIcon size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
       <p className="min-w-0 flex-1 text-[13px] [overflow-wrap:anywhere]">
-        <strong>Tâches planifiées : {incidents.length} incident{incidents.length > 1 ? 's' : ''} depuis 24 h.</strong>{' '}
+        <strong>Automatismes : {incidents.length} incident{incidents.length > 1 ? 's' : ''} depuis 24 h.</strong>{' '}
         {dernier.detail}{' '}
         <Link href="/notifications#planification" className="cs-cible font-semibold underline">Voir le détail</Link>
       </p>

@@ -3,16 +3,19 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
-  CalendarIcon, FileTextIcon, FlagIcon, HandshakeIcon, HistoryIcon, InfoIcon, LinkIcon, MailIcon, MilestoneIcon, PencilIcon,
+  CalendarIcon, FileTextIcon, FlagIcon, HandshakeIcon, HistoryIcon, InfoIcon, LinkIcon, ListTodoIcon, MailIcon, MilestoneIcon, PencilIcon,
   PlusIcon, Trash2Icon, UserIcon, UserMinusIcon, UserPlusIcon, type LucideIcon,
 } from 'lucide-react'
 import { Alerte } from '@/components/clients/champs'
+import { useNouvelleTache } from '@/components/taches/NouvelleTache'
 import { Initiales } from '@/components/ui/initiales'
+import { ElementMenu, MenuActions } from '@/components/ui/menu'
 import { Quand } from '@/components/ui/quand'
 import CompositeurCommentaire from './CompositeurCommentaire'
 import { texteEvenement, type ContexteFil } from '@/lib/data/activites'
-import { fusionnerPage, integrer } from '@/lib/data/fil'
+import { fusionnerPage, integrer, ordreFil } from '@/lib/data/fil'
 import { contenuAvecJetons, morceauxCommentaire, texteDeSaisie, type CompteMention } from '@/lib/data/mentions'
+import { tacheDepuisCommentaire } from '@/lib/data/taches'
 import { useFilTempsReel } from '@/lib/hooks/filTempsReel'
 import { messageErreurCommentaire, modifierCommentaire, publierCommentaire, retirerCommentaire } from '@/lib/supabase/fil'
 import { PAGE_FIL, listerFil, messageErreurOperation, type Evenement } from '@/lib/supabase/operations'
@@ -20,10 +23,10 @@ import { PAGE_FIL, listerFil, messageErreurOperation, type Evenement } from '@/l
 // Fil d'activité d'une opération ou d'un client (spécification v2, section 4) : commentaires (sprint 3) et
 // événements écrits par la base seule, avec l'auteur, l'avant et l'après, du plus récent au plus ancien, par
 // pages de 30, filtrables (Tout, Commentaires, Événements). Chacun commente ce qu'il voit, mentionne avec « @ »,
-// modifie ou retire ses propres commentaires. Les ajouts des autres arrivent en temps réel ; le fil est relu à
-// l'abonnement, au retour au premier plan et au retour du réseau. Les commentaires ressortent (initiales, nom, texte
-// en noir) ; un événement tient sur une ligne grise, avec un pictogramme. Textes des événements :
-// lib/data/activites.ts ; mentions et liens : lib/data/mentions.ts.
+// modifie ou retire ses propres commentaires, et fait une tâche de n'importe lequel. Les ajouts des autres arrivent en
+// temps réel ; le fil est relu à l'abonnement, au retour au premier plan et au retour du réseau. Les commentaires
+// ressortent (initiales, nom, texte en noir) ; un événement tient sur une ligne grise, avec un pictogramme. Textes des
+// événements : lib/data/activites.ts ; mentions et liens : lib/data/mentions.ts.
 // Au centre des deux fiches, dans sa carte ; sous 1 120 px, dans l'onglet « Fil », à même la page.
 
 type Vue = 'tout' | 'commentaires' | 'evenements'
@@ -34,17 +37,44 @@ const VUES: { id: Vue; libelle: string }[] = [
 ]
 const seulementDe = (vue: Vue) => (vue === 'commentaires' ? 'commentaire' as const : vue === 'evenements' ? 'evenement' as const : undefined)
 
-/** Modifier, supprimer : dans le coin du message, sans déplacer le nom ni l'opération. */
-const ACTION =
-  'cs-cible inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--cs-ivory)] hover:text-[var(--cs-navy)] ' +
-  'focus-visible:outline-2 focus-visible:outline-[var(--cs-navy)]'
+/**
+ * En faire une tâche, modifier, supprimer : dans le coin du message, sans déplacer le nom ni l'opération. Des
+ * pictogrammes à la souris, nommés au survol ; au doigt, un menu « … » qui les nomme.
+ */
+function ActionsMessage({ onTache, onModifier, onSupprimer }: { onTache?: () => void; onModifier?: () => void; onSupprimer?: () => void }) {
+  const actions = [
+    { libelle: 'En faire une tâche', icone: ListTodoIcon, onChoisir: onTache },
+    { libelle: 'Modifier', icone: PencilIcon, onChoisir: onModifier },
+    { libelle: 'Supprimer', icone: Trash2Icon, onChoisir: onSupprimer, danger: true },
+  ].flatMap(({ onChoisir, ...a }) => (onChoisir ? [{ ...a, onChoisir }] : []))
+  if (actions.length === 0) return null
+  return (
+    <>
+      <span className="absolute right-2 top-2 flex gap-0.5 pointer-coarse:hidden" role="group" aria-label="Actions sur ce message">
+        {actions.map(({ libelle, icone: Icone, onChoisir }) => (
+          <button
+            key={libelle} type="button" onClick={onChoisir} aria-label={libelle} title={libelle}
+            className="cs-cible inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--cs-ivory)] hover:text-[var(--cs-navy)] focus-visible:outline-2 focus-visible:outline-[var(--cs-navy)]"
+          >
+            <Icone size={14} strokeWidth={2} aria-hidden="true" />
+          </button>
+        ))}
+      </span>
+      <span className="absolute right-0 top-0 hidden pointer-coarse:block">
+        <MenuActions libelle="Actions sur ce message" className="!border-transparent !bg-transparent !text-[var(--cs-mist)]">
+          {actions.map(({ libelle, icone, danger, onChoisir }) => <ElementMenu key={libelle} icone={icone} danger={danger} onChoisir={onChoisir}>{libelle}</ElementMenu>)}
+        </MenuActions>
+      </span>
+    </>
+  )
+}
 
 /** Pictogramme d'un événement : la nature du changement se voit avant de lire la ligne. */
 const ICONES: Record<string, LucideIcon> = {
   operation_creee: PlusIcon, client_cree: PlusIcon, etape: MilestoneIcon, statut: FlagIcon, statut_client: FlagIcon,
   charge: UserIcon, client_charge: UserIcon, membre_ajoute: UserPlusIcon, membre_retire: UserMinusIcon,
   partenaire_ajoute: HandshakeIcon, fiche_liee: LinkIcon, document_ajoute: FileTextIcon, document_supprime: FileTextIcon,
-  email_envoye: MailIcon, import_notion: HistoryIcon,
+  tache_creee: ListTodoIcon, email_envoye: MailIcon, import_notion: HistoryIcon,
 }
 function iconeEvenement(ev: Evenement): LucideIcon {
   if (ev.evenement !== 'modification') return ICONES[ev.evenement ?? ''] ?? InfoIcon
@@ -53,12 +83,17 @@ function iconeEvenement(ev: Evenement): LucideIcon {
 
 const convient = (e: Evenement, vue: Vue) => vue === 'tout' || (vue === 'commentaires') === (e.type === 'commentaire')
 
+/** Pages lues pour retrouver un commentaire ancien, au plus (30 lignes chacune). */
+const PAGES_CHERCHEES = 20
+
 export default function FilActivite({
-  filtre, clientId, initial, version, ctx, nomOperation, comptes, moi, activiteCiblee = null, pointChantier = false, invite,
+  filtre, clientId, nomDossier, initial, version, ctx, nomOperation, comptes, moi, cible = null, pointChantier = false, invite,
 }: {
   filtre: { operationId: string } | { clientId: string }
   /** Client des commentaires publiés ici (celui de l'opération, ou le client lui-même). */
   clientId: string
+  /** Dossier d'un commentaire, tel que la tâche qu'on en fait le rappelle : « 51 rue de Venise · Maxime Jolivet ». */
+  nomDossier: (operationId: string | null) => string
   initial: Evenement[]
   /** Incrémenté par la page après une écriture : le fil relit sa première page. */
   version: number
@@ -68,8 +103,8 @@ export default function FilActivite({
   /** Comptes de l'équipe (anciens compris) : noms des mentions, liste « @ » (actifs seulement). */
   comptes: CompteMention[]
   moi: { id: string; actif: boolean } | null
-  /** Commentaire à montrer à l'arrivée (lien d'une notification). */
-  activiteCiblee?: number | null
+  /** Commentaire à montrer : lien d'une notification, ou « Voir le commentaire » d'une tâche (un objet neuf à chaque demande). */
+  cible?: { id: number } | null
   /** Bouton « Point chantier » dans la saisie (opération à partir des travaux). */
   pointChantier?: boolean
   /** Ce que propose la saisie vide (« Note d'appel ou commentaire » sur un client). */
@@ -84,7 +119,9 @@ export default function FilActivite({
   const [aRetirer, setARetirer] = useState<number | null>(null)
   const [retrait, setRetrait] = useState(false)
   const derniereLecture = useRef(0)
-  const cibleMontree = useRef(false)
+  const cibleMontree = useRef<{ id: number } | null>(null)
+  const cibleCherchee = useRef<{ id: number } | null>(null)
+  const ouvrirTache = useNouvelleTache()
   const operationId = 'operationId' in filtre ? filtre.operationId : null
   const cle = 'operationId' in filtre ? `o:${filtre.operationId}` : `c:${filtre.clientId}`
   const peutCommenter = !!moi?.actif
@@ -119,15 +156,30 @@ export default function FilActivite({
     relire: () => lirePremierePage(vue, false),
   })
 
-  // Arrivée depuis une notification : le commentaire est montré et brièvement mis en valeur
+  // Commentaire demandé : montré et brièvement mis en valeur. Plus ancien que les pages lues, il est cherché plus loin
+  const chercher = useEffectEvent(async (id: number) => {
+    let liste = vue === 'tout' ? elements : await listerFil(filtre)
+    let fini = vue === 'tout' ? complet : liste.length < PAGE_FIL
+    for (let n = 0; n < PAGES_CHERCHEES && !fini && !liste.some((e) => e.id === id); n++) {
+      const dernier = liste[liste.length - 1]
+      const page = await listerFil(filtre, { creeLe: dernier.creeLe, id: dernier.id })
+      liste = [...liste, ...page]
+      fini = page.length < PAGE_FIL
+    }
+    if (!liste.some((e) => e.id === id)) return
+    setVue('tout')
+    setElements((l) => [...l, ...liste.filter((x) => !l.some((y) => y.id === x.id))].sort(ordreFil))
+    setComplet(fini)
+  })
   useEffect(() => {
-    if (!activiteCiblee || cibleMontree.current) return
-    const el = document.getElementById(`activite-${activiteCiblee}`)
-    if (!el) return
-    cibleMontree.current = true
-    el.scrollIntoView({ block: 'center' })
-    el.animate([{ backgroundColor: 'rgba(201, 148, 58, 0.22)' }, { backgroundColor: 'rgba(201, 148, 58, 0)' }], { duration: 2600, easing: 'ease-out' })
-  }, [activiteCiblee, elements])
+    if (!cible || cibleMontree.current === cible) return
+    if (montrer(cible.id)) {
+      cibleMontree.current = cible
+    } else if (cibleCherchee.current !== cible) {
+      cibleCherchee.current = cible
+      chercher(cible.id).catch(() => undefined)
+    }
+  }, [cible, elements])
 
   const changerVue = (v: Vue) => {
     if (v === vue) return
@@ -193,6 +245,15 @@ export default function FilActivite({
     }
   }
 
+  const faireUneTache = (ev: Evenement) => {
+    const { titre, description, assigneId } = tacheDepuisCommentaire(ev.contenu ?? '', comptes)
+    ouvrirTache?.({
+      dossier: { clientId, operationId: ev.operationId, nom: nomDossier(ev.operationId) },
+      titre, description, assigneId: assigneId ?? undefined, activiteSourceId: ev.id,
+      onCreee: () => lirePremierePage(vue, false),
+    })
+  }
+
   const vide = vue === 'tout'
     ? 'Rien pour l’instant : les commentaires, et chaque changement d’étape, de date ou d’intervenant, s’inscrivent ici.'
     : vue === 'commentaires' ? 'Aucun commentaire.' : 'Aucun événement.'
@@ -238,24 +299,23 @@ export default function FilActivite({
             const nom = ev.auteurId ? ctx.nomCompte(ev.auteurId) ?? 'Un ancien compte' : null
             if (ev.type === 'commentaire') {
               const deMoi = !!moi && ev.auteurId === moi.id
-              const modifiable = deMoi && !ev.supprimeLe && edition !== ev.id && aRetirer !== ev.id
+              const libre = !ev.supprimeLe && edition !== ev.id && aRetirer !== ev.id
+              // Place des actions, à droite du nom
+              const marge = !libre ? '' : deMoi ? 'pr-[86px] pointer-coarse:pr-11' : ouvrirTache ? 'pr-7 pointer-coarse:pr-11' : ''
               return (
                 <li key={ev.id} id={`activite-${ev.id}`} className="relative -mx-2 flex gap-3 rounded-[10px] px-2 py-2.5">
                   <Initiales nom={nom ?? 'Un ancien compte'} grand />
                   <div className="min-w-0 flex-1">
-                    <div className={`flex flex-wrap items-baseline gap-x-2 text-[13px] ${modifiable ? 'pr-14 pointer-coarse:pr-[76px]' : ''}`} style={{ color: 'var(--cs-mist)' }}>
+                    <div className={`flex flex-wrap items-baseline gap-x-2 text-[13px] ${marge}`} style={{ color: 'var(--cs-mist)' }}>
                       <span className="text-[14px] font-bold" style={{ color: 'var(--cs-navy)' }}>{deMoi ? 'Vous' : nom ?? 'Un ancien compte'}</span>
                       <span><Quand iso={ev.creeLe} />{ev.modifieLe && !ev.supprimeLe && ' · modifié'}</span>
                       {lienOperation}
-                      {modifiable && (
-                        <span className="absolute right-2 top-2 flex gap-0.5 pointer-coarse:gap-4">
-                          <button type="button" onClick={() => { setEdition(ev.id); setARetirer(null) }} aria-label="Modifier ce message" title="Modifier" className={ACTION}>
-                            <PencilIcon size={14} strokeWidth={2} aria-hidden="true" />
-                          </button>
-                          <button type="button" onClick={() => { setARetirer(ev.id); setEdition(null) }} aria-label="Supprimer ce message" title="Supprimer" className={ACTION}>
-                            <Trash2Icon size={14} strokeWidth={2} aria-hidden="true" />
-                          </button>
-                        </span>
+                      {libre && (
+                        <ActionsMessage
+                          onTache={ouvrirTache ? () => faireUneTache(ev) : undefined}
+                          onModifier={deMoi ? () => { setEdition(ev.id); setARetirer(null) } : undefined}
+                          onSupprimer={deMoi ? () => { setARetirer(ev.id); setEdition(null) } : undefined}
+                        />
                       )}
                     </div>
                     {ev.supprimeLe ? (
@@ -317,6 +377,15 @@ export default function FilActivite({
       </div>
     </section>
   )
+}
+
+/** Amène un élément du fil au milieu de l'écran, un instant sur fond doré ; faux s'il n'est pas affiché. */
+function montrer(id: number): boolean {
+  const el = document.getElementById(`activite-${id}`)
+  if (!el) return false
+  el.scrollIntoView({ block: 'center' })
+  el.animate([{ backgroundColor: 'rgba(201, 148, 58, 0.22)' }, { backgroundColor: 'rgba(201, 148, 58, 0)' }], { duration: 2600, easing: 'ease-out' })
+  return true
 }
 
 /** Texte d'un commentaire : retours à la ligne gardés, mentions au nom actuel, liens cliquables. */

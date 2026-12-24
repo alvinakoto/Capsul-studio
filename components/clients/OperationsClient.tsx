@@ -10,7 +10,7 @@ import { dateLongue } from '@/lib/utils/dates'
 import { euros } from '@/lib/utils/format'
 
 // Opérations d'un client, en tête de sa fiche (lot 2 de la reprise de l'interface) : une ligne par opération, avec
-// son étape et ce qui presse. Toute la ligne ouvre l'opération.
+// son étape, ce qui presse et le nombre de tâches qui restent. Toute la ligne ouvre l'opération.
 
 export default function OperationsClient({ operations, clientId, peutCreer, className = '' }: {
   /** Déjà triées (trierOperationsClient). */
@@ -61,6 +61,7 @@ function LigneOperation({ o }: { o: LigneTableau }) {
           {echeance && <span style={{ color: echeance.alerte ? 'var(--cs-neg)' : 'var(--cs-ink)' }}>{texteEcheanceCourt(echeance)}</span>}
           {manquante && <span style={{ color: 'var(--cs-gold-ink)' }}>{AJOUTER_DATE[manquante]} à compléter</span>}
           {!echeance && o.dateCloture && <span className="font-medium" style={{ color: 'var(--cs-mist)' }}>{dateLongue(o.dateCloture)}</span>}
+          {o.tachesOuvertes > 0 && <span className="font-medium" style={{ color: 'var(--cs-mist)' }}>{o.tachesOuvertes} à faire</span>}
         </span>
       </span>
       <ChevronRightIcon size={18} strokeWidth={2.1} className="shrink-0" style={{ color: 'var(--cs-navy)' }} aria-hidden="true" />

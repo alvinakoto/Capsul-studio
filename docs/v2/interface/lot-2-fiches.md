@@ -78,4 +78,4 @@ L'application d'aujourd'hui ne change pas : 48 captures (8 écrans et les étape
 ## 7. Reste à faire
 
 - La recette d'Alvin sur la preview, avec les vraies données, sur ordinateur et sur un vrai téléphone.
-- Au sprint 4 : l'onglet Tâches, et les échéances des tâches dans le bandeau.
+- ~~Au sprint 4 : l'onglet Tâches~~ : fait, « À faire » au-dessus du fil, premier onglet en dessous de 1 120 px (`docs/v2/sprint-4/README.md`). Le bandeau ne montre pas les échéances des tâches : elles restent chez leur responsable.

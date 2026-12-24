@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import Mentions from '@/components/aujourdhui/Mentions'
-import { ATraiter, ListeDates, ListeEcheances, RienASignaler, SectionJour } from '@/components/aujourdhui/sections'
+import { ATraiter, Echeances, ListeDates, RienASignaler, SectionJour } from '@/components/aujourdhui/sections'
 import { Alerte } from '@/components/clients/champs'
 import { useAttente } from '@/components/layout/attente'
 import { NOTIFICATIONS } from '@/components/layout/navigation'
@@ -12,8 +12,12 @@ import { BoutonCompte } from '@/components/layout/PanneauCompte'
 import { LoupeRechercher } from '@/components/layout/recherche'
 import { useUtilisateur } from '@/components/layout/utilisateur'
 import { LARGEUR_FICHE } from '@/components/suivi/fiche'
+import { MesTaches, TachesEquipe } from '@/components/taches/TachesJour'
 import { MessageFlottant } from '@/components/ui/message'
 import { JOURS_A_VENIR, dossiersDuJour, jourDeLaSemaine } from '@/lib/data/aujourdhui'
+import { situationEtape } from '@/lib/data/ficheOperation'
+import { nomMention } from '@/lib/data/mentions'
+import type { TacheDossier } from '@/lib/data/taches'
 import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
 import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
 import { useJour } from '@/lib/hooks/jour'
@@ -22,12 +26,14 @@ import { chargerEquipe, peutEtreCharge, type Compte } from '@/lib/supabase/charg
 import { createClient } from '@/lib/supabase/client'
 import { compterClientsATraiter } from '@/lib/supabase/clients'
 import { listerMentionsNonLues, marquerLue, type Notification } from '@/lib/supabase/notifications'
+import { dateDeLaLigne } from '@/lib/supabase/operations'
+import { listerTachesAFaire, surTachesModifiees } from '@/lib/supabase/taches'
 
 // « Aujourd'hui » (spécification v2, section 9, écran 1), page d'arrivée de Studio, derrière le drapeau SUIVI_ACTIF.
-// Version légère, avant les tâches du sprint 4 (lot 3 de la reprise de l'interface, décembre 2026) : les mentions qui
-// attendent une réponse, les dossiers en retard, ceux des 15 jours qui viennent, et les dates que personne n'a saisies.
-// Chacun voit les dossiers où il intervient (la déco et le responsable travaux, ce qui les regarde). Admins : « Toute
-// l'équipe », avec les clients sans chargé et à compléter. Règles : lib/data/aujourdhui.ts. Dossiers et pastille du menu :
+// Les mentions qui attendent une réponse, mes tâches (sprint 4), les échéances des dossiers, dépassées puis dans les 15
+// jours, et les dates que personne n'a saisies. Chacun voit les dossiers où il intervient (la déco et le responsable
+// travaux, ce qui les regarde). Admins : « Toute l'équipe », avec les tâches par personne, les clients sans chargé et à
+// compléter. Règles : lib/data/aujourdhui.ts et lib/data/taches.ts. Dossiers, tâches et pastille du menu :
 // components/layout/attente.tsx.
 
 type Vue = 'moi' | 'equipe'
@@ -42,6 +48,7 @@ export default function AujourdhuiPage() {
   const [comptes, setComptes] = useState<Compte[] | null>(null)
   const [mentions, setMentions] = useState<Notification[] | null>(null)
   const [clients, setClients] = useState<{ sansCharge: number; aCompleter: number } | null>(null)
+  const [tachesEquipe, setTachesEquipe] = useState<TacheDossier[] | null>(null)
   const [erreur, setErreur] = useState(false)
   const [essai, setEssai] = useState(0)
   const [message, setMessage] = useState<{ texte: string; lien: string } | null>(null)
@@ -81,6 +88,20 @@ export default function AujourdhuiPage() {
     return () => { annule = true }
   }, [vue, essai])
 
+  // Tâches de toute l'équipe : relues après chaque écriture d'une tâche, et avec les dossiers (attente.tsx)
+  useEffect(() => {
+    if (vue !== 'equipe') return
+    let annule = false
+    const lire = () => {
+      listerTachesAFaire(null)
+        .then((l) => { if (!annule) setTachesEquipe(l) })
+        .catch((err) => { console.error('Lecture des tâches de l’équipe échouée :', err); if (!annule) setErreur(true) })
+    }
+    lire()
+    const desabonner = surTachesModifiees(lire)
+    return () => { annule = true; desabonner() }
+  }, [vue, essai, dossiers])
+
   useEffect(() => {
     if (!message) return
     const minuterie = setTimeout(() => setMessage(null), 7000)
@@ -96,11 +117,14 @@ export default function AujourdhuiPage() {
   }, [recompter])
 
   const liste = useMemo(
-    () => dossiers && jour && dossiersDuJour(dossiers.operations, vue === 'equipe' ? null : dossiers.roles, jour),
+    () => (dossiers && jour ? dossiersDuJour(dossiers.operations, vue === 'equipe' ? null : dossiers.roles, jour) : null),
     [dossiers, jour, vue],
   )
   const enCharge = !!dossiers && (vue === 'equipe' || dossiers.operations.some((o) => dossiers.roles.has(o.id)))
-  const pret = !!liste && !!comptes && !!mentions
+  const pret = !!liste && !!comptes && !!mentions && (vue === 'moi' || !!tachesEquipe)
+  const aPreparer = useMemo(() => (liste?.aPreparer ?? []).map((o) => ({
+    operationId: o.id, adresse: o.adresse, situation: situationEtape(o, (cle) => dateDeLaLigne(o, cle)), chargeId: o.chargeId,
+  })), [liste])
   // La section « Clients » arrive après les autres : la page a sa hauteur quand elle est là
   useDefilementGarde('aujourdhui', pret && (vue === 'moi' || !!clients))
   const autres = mentions && nonLues !== null ? Math.max(0, nonLues - mentions.length) : 0
@@ -151,21 +175,17 @@ export default function AujourdhuiPage() {
                 : <RienASignaler bien>Personne n’attend de réponse de vous.</RienASignaler>}
             </SectionJour>
 
-            <SectionJour id="retard" titre="En retard" nombre={liste.retard.length} alerte>
-              {!enCharge
-                ? <RienASignaler>Vous n’intervenez sur aucune opération en cours. <Link href="/operations" className="cs-link">Voir les opérations</Link></RienASignaler>
-                : liste.retard.length > 0
-                  ? <ListeEcheances operations={liste.retard} comptes={comptes} moi={id} />
-                  : <RienASignaler bien>Rien en retard.</RienASignaler>}
-            </SectionJour>
+            {vue === 'equipe'
+              ? <TachesEquipe taches={tachesEquipe!} aPreparer={parReferent(aPreparer, comptes)} jour={jour!} moi={moi} comptes={comptes} />
+              : <MesTaches taches={dossiers!.taches} aPreparer={aPreparer} onPrepare={relire} jour={jour!} moi={moi} comptes={comptes} />}
           </div>
 
-          {enCharge && (
+          {enCharge ? (
             <div className="min-w-0 space-y-7">
-              <SectionJour id="venir" titre={`Dans les ${JOURS_A_VENIR} jours`} nombre={liste.venir.length}>
-                {liste.venir.length > 0
-                  ? <ListeEcheances operations={liste.venir} comptes={comptes} moi={id} />
-                  : <RienASignaler>Aucune échéance d’ici là{liste.dates.length > 0 ? ', parmi les dates saisies' : ''}.</RienASignaler>}
+              <SectionJour id="echeances" titre="Échéances" nombre={liste.retard.length + liste.venir.length}>
+                {liste.retard.length + liste.venir.length > 0
+                  ? <Echeances retard={liste.retard} venir={liste.venir} comptes={comptes} moi={id} />
+                  : <RienASignaler bien>Rien en retard, et aucune échéance dans les {JOURS_A_VENIR} jours{liste.dates.length > 0 ? ', parmi les dates saisies' : ''}.</RienASignaler>}
               </SectionJour>
               {liste.dates.length > 0 && (
                 <SectionJour id="dates" titre="Dates à compléter" nombre={liste.dates.length}>
@@ -178,6 +198,10 @@ export default function AujourdhuiPage() {
                 </SectionJour>
               )}
             </div>
+          ) : (
+            <SectionJour id="echeances" titre="Échéances">
+              <RienASignaler>Vous n’intervenez sur aucune opération en cours. <Link href="/operations" className="cs-link">Voir les opérations</Link></RienASignaler>
+            </SectionJour>
           )}
         </div>
       )}
@@ -190,6 +214,17 @@ export default function AujourdhuiPage() {
       )}
     </div>
   )
+}
+
+/** Dossiers sans liste, par référent, du plus grand nombre au plus petit : « Lucas 7, Quentin 6 ». */
+function parReferent(dossiers: { chargeId: string | null }[], comptes: Compte[]): { nom: string; nombre: number }[] {
+  const nombres = new Map<string, number>()
+  for (const d of dossiers) {
+    const c = comptes.find((x) => x.id === d.chargeId)
+    const nom = c ? nomMention(c, comptes) : 'sans référent'
+    nombres.set(nom, (nombres.get(nom) ?? 0) + 1)
+  }
+  return [...nombres].map(([nom, nombre]) => ({ nom, nombre })).sort((a, b) => b.nombre - a.nombre || a.nom.localeCompare(b.nom, 'fr'))
 }
 
 function Squelette() {

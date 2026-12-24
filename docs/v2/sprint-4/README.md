@@ -1,92 +1,156 @@
 # Sprint 4 de la v2 : les tâches
 
-Pour Alvin. Écrit le 23 décembre 2026, sur la spécification (`docs/v2/phase-1.md`, sections 2.4, 2.6, 2.7, 3, 6, 7, 9 et 11) et les trois lots de la reprise de l'interface. **Plan validé par Alvin le 23 décembre 2026, avec les quatre réponses proposées** (section 2). Rien en base sur la recette ni en production sans son accord.
+Pour Alvin. Plan validé le 23 décembre 2026, avec ses quatre réponses (section 1) ; écrit et vérifié les 23 et 24 décembre, sur une copie locale aux données inventées. Spécification : `docs/v2/phase-1.md`, sections 2.4, 2.6, 2.7, 3, 6, 7, 9 et 11.
 
-La première moitié du sprint est faite : « Aujourd'hui » en version légère, la recherche et les derniers dossiers (`docs/v2/interface/lot-3-aujourdhui.md`). Reste le cœur : les tâches, leurs rappels et le mail du matin.
+La première moitié du sprint est à part : « Aujourd'hui », la recherche et les derniers dossiers (`docs/v2/interface/lot-3-aujourdhui.md`).
 
-## 1. Ce qui est déjà validé
+| Étape | État |
+|---|---|
+| Migration `v2_taches` (les 46 tâches types, création, échéances, droits) | éprouvée sur le banc ; **ni sur la recette, ni en production** |
+| Migration `v2_rappels` (rappels, mail du matin) | éprouvée sur le banc et avec un vrai pg_cron ; **ni sur la recette, ni en production** |
+| Écrans, derrière `SUIVI_ACTIF` | écrits ; vérifiés dans un navigateur, sur ordinateur et sur téléphone |
+| Copie vers la production | reprend les tâches (`copier-vers-production.ts`) |
+| Recette d'Alvin | à faire, une fois les deux migrations sur la recette (section 7) |
+| Écarts à la spécification | à valider (section 5) |
 
-- Les 46 tâches types, leurs responsables et leurs délais (Lucas), les « 5 points essentiels au compromis » (Alvin).
-- Le mail du matin à 7 h 30, du lundi au vendredi ; les mails rapides de 7 h à 20 h ; aucune préférence par personne en Phase 1.
-- Le responsable travaux est le référent, sauf intervenant « travaux » ; la gestion, c'est Alvin.
-- Les droits de l'option 2 : tout le monde lit ; une tâche se modifie par son responsable, son auteur, les intervenants du client et les admins.
+## 1. Les quatre choix (validés)
 
-## 2. Les quatre choix (réponses proposées, validées)
+| | Réponse | Pourquoi |
+|---|---|---|
+| **Dossiers déjà ouverts** | Rien ne se crée tout seul. Chaque référent ouvre ses dossiers à la suite et coche ce qui est déjà fait ; une échéance déjà passée devient « dans 7 jours » | Tout créer ferait environ 235 tâches, presque toutes en retard dès le premier jour |
+| **Dossier « en retard »** | Une de ses dates est dépassée, rien d'autre. Une tâche en retard se voit chez son responsable | Avec 8 tâches par étape, la plupart des dossiers finiraient en rouge |
+| **Pastille du menu** | Mentions non lues, mes tâches en retard ou du jour, mes dossiers en retard | Ce qui attend maintenant ; elle peut revenir à zéro en fin de journée |
+| **Place sur la fiche** | Les tâches de l'étape au-dessus du fil ; premier onglet sur téléphone | On ouvre un dossier pour avancer |
 
-| | Réponse proposée | Pourquoi | L'autre possibilité |
-|---|---|---|---|
-| **Dossiers déjà ouverts** | Rien ne se crée tout seul. Chaque référent ouvre ses dossiers à la suite et coche ce qui est déjà fait ; Studio suit le reste. Une échéance déjà passée devient « dans 7 jours » | 33 opérations ouvertes sur la recette : tout créer ferait environ 235 tâches, presque toutes en retard dès le premier jour | Tout créer le même jour |
-| **Dossier « en retard »** | Une de ses dates est dépassée, rien d'autre. Une tâche en retard se voit chez son responsable | Avec 8 tâches par étape, la plupart des dossiers finiraient en rouge, et le filtre « En retard » ne dirait plus rien | Une tâche en retard met aussi le dossier en retard (écrit ainsi au départ) |
-| **Pastille du menu** | Mentions non lues, mes tâches en retard ou du jour, mes dossiers en retard | Ce qui attend maintenant ; elle peut revenir à zéro en fin de journée | Mentions et dossiers seulement, comme aujourd'hui |
-| **Place sur la fiche** | Les tâches de l'étape au-dessus du fil ; premier onglet sur téléphone | On ouvre un dossier pour avancer. Seule l'étape en cours est dépliée : le fil reste dessous, visible | Le fil d'abord |
+Déjà validés avant : les 46 tâches et leurs délais (Lucas), les « 5 points essentiels au compromis » (Alvin), le mail du matin à 7 h 30 du lundi au vendredi. La liste complète, telle que la base la connaît : `taches-types.md`.
 
-Calcul des 235 : 3 dossiers en Sous offre (2 tâches chacun), 6 en Offre validée (11), 9 en Compromis (8), 2 en Acte (4), 8 en Travaux (6), 5 en Décoration (7), pour des opérations locatives financées.
+## 2. Ce que l'équipe voit
 
-## 3. Ce que l'équipe verra
+**Sur une opération, « À faire ».**
+- Les tâches de l'étape en cours et les tâches libres, les plus pressées d'abord. On coche ; « Annuler » reste à côté cinq secondes.
+- Les autres étapes et les tâches faites sont repliées, avec ce qui y reste. « Tout passer sans objet » vide une étape d'un coup.
+- Un appui sur le nom ouvre la tâche : son aide, pour qui, pour quand (Aujourd'hui, Demain, Lundi, une date), « Sans objet » et « Marquer comme faite ». Une tâche de la liste ne se supprime pas ; une tâche libre, si, par son auteur ou un admin.
+- Quatre tâches proposent un partenaire une fois cochées : courtier, assurance de prêt, gestion locative, expert-comptable. Facultatif.
 
-- **Fiche d'une opération** : « À faire », avec les tâches ouvertes de l'étape, les plus pressées d'abord. Une case à cocher (44 px au doigt), annulable cinq secondes. Les faites et les étapes passées sont repliées, avec ce qui y reste. « + Tâche » pour une tâche libre.
-- **Une tâche** : un appui sur son nom ouvre son aide, la personne, la date (Aujourd'hui, Demain, Lundi, une date), « Sans objet » et « Marquer comme faite ». Une tâche issue de la liste ne se supprime pas ; une tâche libre, si, par son auteur.
-- **Quatre tâches proposent un partenaire** une fois cochées (courtier, assurance, gestion locative, expert-comptable). Facultatif.
-- **« Aujourd'hui »** : « À faire » (en retard, aujourd'hui, cette semaine, le reste replié), puis un seul bloc « Échéances » (dépassées, dans les 15 jours), puis les dates à compléter.
-- **Vue de l'équipe** : une ligne par personne, avec ses tâches en retard, du jour et de la semaine, et « À attribuer ».
-- **Fil** : « En faire une tâche » sur un commentaire, pour la personne mentionnée. Le fil note « Tâche créée depuis un commentaire ».
-- **Fiche d'un client** : ses tâches propres (documents à récupérer, première sélection), et sur chaque opération le nombre qui reste.
-- **Notifications** : une seule par personne et par changement d'étape (« 4 tâches vous attendent »), une quand quelqu'un vous confie une tâche.
+**Un dossier déjà ouvert.** « 8 tâches prévues à cette étape. Cochez ce qui est déjà fait, Studio suit le reste. » Depuis « Aujourd'hui », les dossiers s'enchaînent. Même chose, plus tard, pour un dossier qu'un import a fait avancer.
 
-Clients déjà créés : aucune tâche ajoutée après coup.
+**« Aujourd'hui ».** « À faire » (en retard, aujourd'hui, dans les 7 jours, le reste replié), puis un seul bloc « Échéances » (dépassées, dans les 15 jours), puis les dates à compléter. Pour les admins, « Toute l'équipe » donne une ligne par personne, « À attribuer » d'abord, et dit qui a encore des dossiers à préparer.
 
-## 4. La base
+**Une tâche de plus.** « Nouvelle tâche » dans le menu « Nouveau », ou « + Tâche » sur un dossier. Dans le fil, « En faire une tâche » sur n'importe quel commentaire : le titre et la personne mentionnée sont déjà remplis, et le fil note « Tâche créée pour Enzo : … ».
 
-Deux migrations, chacune avec son annulation et ses tests. Les tables `modeles_taches` et `taches` existent déjà, vides et fermées.
+**Sur un client.** Ses deux tâches à la signature (documents, première sélection), au-dessus du fil, réduites à une ligne une fois faites ; et sur chaque opération, le nombre qui reste. Les clients déjà créés ne reçoivent rien.
+
+**Qui est prévenu.** Jamais pour ses propres actions.
+
+| Quoi | Qui | Par mail |
+|---|---|---|
+| Des tâches créées ou reçues ensemble | leur responsable, une seule fois, avec leur nombre | rapide |
+| Une tâche confiée par quelqu'un | la personne | rapide |
+| Ses tâches en retard ou du jour | chacun, une fois par jour | le matin |
+| Limite de prêt à 21, 7 et 2 jours, tant que l'accord n'est pas saisi | le référent et les admins | le matin, rapide à 2 jours |
+| Acte à 14 jours | le référent | le matin |
+| Début des travaux à 2 jours | le référent et le responsable travaux | le matin |
+| Livraison à 7 jours | le référent et la déco | le matin |
+
+Un dossier en standby ne rappelle rien : ni ses tâches, ni ses dates.
+
+**Le mail du matin**, du lundi au vendredi à 7 h 30 : ses tâches en retard et du jour, ses échéances dépassées ou dans les 15 jours. Les admins ont en plus le point de l'équipe, et le lundi ce qui dort (dossiers sans activité depuis 21 jours, clients sans chargé ou à compléter, mails en échec). Rien ne part quand il n'y a rien à dire. En bas de la page Notifications, « Voir celui d'aujourd'hui » le montre tel qu'il partirait.
+
+**Un lien reçu par mail** ramène à la bonne page après la connexion.
+
+## 3. La base
 
 ### `v2_taches`
-- **Les 46 modèles**, avec des identifiants fixes : les mêmes sur la recette et en production, ce qui rend la copie de bascule simple.
-- **Création** : `private.generer_taches()` à la création d'une opération et à chaque avancée, étapes sautées comprises ; rien en reculant, rien pendant la reprise, jamais de doublon (index uniques). Filtres par nature, achat comptant et client interne.
-- **Échéances** calculées d'après la date de l'étape ou une date de référence, puis recalculées quand cette date bouge, sauf si quelqu'un l'a changée.
-- **Dossiers déjà ouverts** : `public.modeles_etape(p_op)` montre la liste avant de la créer (même sélection que la création), `public.preparer_taches_etape(p_op, p_faites)` l'enregistre. Possible une fois par étape, tant que l'étape en cours n'a aucune tâche : un import de Notion peut avoir fait avancer le dossier.
-- **Droits** : policies de `taches` (section 7 de la spécification), lecture des modèles par l'équipe, modification par les admins.
-- **Triggers** : gardes de `taches`, notification d'attribution, événement `tache_creee`, étapes 5 à 7 de `c_operations_apres` (création, « sans objet » à l'abandon, recalcul), tâches de l'étape `client` dans `c_clients_apres`.
-- **Temps réel** sur `taches`.
+Fichier : `supabase/migrations/20261223230000_v2_taches.sql`. Annulation : `annulation_taches` (`supabase/retour_arriere/README.md`, section 16).
+
+- **Les 46 modèles**, avec des identifiants fixes : les mêmes sur la recette et en production, ce qui rend la copie simple. Lus par l'équipe, modifiés par les admins, jamais supprimés.
+- **Création** (`private.generer_taches`) à la création d'une opération et à chaque avancée, étapes sautées comprises. Rien en reculant, jamais de doublon (index uniques). Filtres : nature, achat comptant, client interne.
+- **Échéances** calculées d'après la date de l'étape ou une date de référence, recalculées quand cette date bouge, sauf si quelqu'un l'a changée.
+- **Les tâches suivent les personnes et le dossier** : nouveau référent, déco ou responsable travaux qui arrive ou part, abandon (« sans objet »), réouverture. Aussi pendant un import depuis Notion, sans prévenir personne ; un import ne crée aucune tâche.
+- **Dossiers déjà ouverts** : `public.modeles_etape(p_op)` montre la liste, `public.preparer_taches_etape(p_op, p_faites)` l'enregistre, une fois par étape.
+- **Droits** (option 2) : tout le monde lit ; une tâche se modifie par son responsable, son auteur, les intervenants du client et les admins.
 
 ### `v2_rappels`
-- `private.generer_rappels()` : tâches du jour (une notification par jour), condition de prêt à 21, 7 et 2 jours, acte à 14, début des travaux à 2, livraison à 7. Des seuils franchis, pas des dates exactes : un passage manqué se rattrape.
-- Mail du matin : `private.resumes_envoyes`, fonctions réservées à la clé de service, route `/api/cron/resume`.
-- Tâches planifiées `capsul-rappels` et `capsul-resume`, surveillées par `capsul-controle` comme les autres.
+Fichier : `supabase/migrations/20261224000000_v2_rappels.sql`. Annulation : `annulation_rappels` (section 17), **la première de toutes**.
 
-### Bascule
-- `copier-vers-production.ts` refuse aujourd'hui une recette qui contient des tâches. Il apprendra à les copier, après le fil : ce que l'équipe prépare sur la recette partira avec les dossiers.
-- L'import de Notion garde déjà un dossier qui a des tâches (`importer.ts`), et n'en crée aucune.
+- `private.generer_rappels()`, chaque heure de 6 h à 21 h. Des seuils franchis, pas des dates exactes : une date saisie tard prévient tout de suite, un passage manqué se rattrape. Un rappel encore non lu qui n'est plus vrai (accord obtenu, date déplacée) est retiré.
+- Mail du matin : `private.resumes_envoyes` dit qui l'a eu, ou qui n'avait rien à lire. Un échec se retente à l'heure suivante, jusqu'à midi.
+- Deux tâches planifiées de plus, `capsul-rappels` et `capsul-resume`, surveillées comme les autres.
 
-## 5. Les écrans, côté code
+### Bascule et import
+- `copier-vers-production.ts` copie les modèles et les tâches, après le fil : ce que l'équipe prépare sur la recette partira avec les dossiers.
+- Le retrait complet d'un import refuse maintenant dès qu'un dossier repris a des tâches, et dit combien.
 
-- Règles sans écran : `lib/data/taches.ts` (groupes, textes des dates, pastille), testées. Lectures et écritures : `lib/supabase/taches.ts`.
-- Composants : `components/taches/` (ligne, panneau, saisie, préparation d'un dossier, listes de l'opération, du jour et de l'équipe). Mêmes fenêtres et feuilles que la modification rapide.
-- `listeOperations.ts` et `prochaineEcheance()` : l'échéance d'une opération ne regarde plus les tâches (choix n°2).
-- « Nouvelle tâche » dans le menu « Nouveau » : le dossier se choisit par la recherche du lot 3.
+## 4. Côté code (importer, ne jamais recopier)
 
-## 6. Écarts à la spécification
+- **Règles sans écran** : `lib/data/taches.ts` (échéances dites, groupes, pastille, « En faire une tâche »), `lib/data/mailDuMatin.ts`, `lib/data/mail.ts` (habillage commun aux mails). Tests : `test/taches.ts`, `test/mailDuMatin.ts`.
+- **Lectures et écritures** : `lib/supabase/taches.ts`. Elles préviennent la pastille et les listes (`surTachesModifiees`).
+- **Composants** : `components/taches/`. `useCoches` tient la case cochée, l'annulation et la ligne qui s'en va ; aucune ligne ne bouge tant que la souris est sur la liste.
+- **Envoi** : `lib/serveur/envoi.ts` (secret, Resend) et `lib/serveur/routeCron.ts` servent aux deux routes `/api/cron/*`. Hors de la production, l'envoi est simulé.
+- **Action qui ouvre une fenêtre depuis un menu** : `useApresFermeture()` (`lib/hooks/apresFermeture.ts`), sinon le clavier perd sa place. `Feuille` rend le focus au bouton qui l'a ouverte.
+- **Retour après connexion** : `cheminInterne()` (`lib/utils/suite.ts`) n'accepte qu'un chemin de Studio.
 
-1. Le bouton « Générer les tâches de l'étape en cours » devient la feuille « Cochez ce qui est déjà fait » (`preparer_taches_etape` au lieu de `generer_taches_etape`), et se propose pour chaque étape sans tâche, pas une seule fois par opération.
-2. « En retard » d'une opération : ses dates seulement (choix n°2).
-3. Le menu et l'appui long d'une tâche deviennent un panneau, ouvert par un appui sur son nom : un geste caché de moins.
-4. Notifications non lues : elles restent derrière le lien d'« Aujourd'hui », la page ne montre que les mentions.
+## 5. Écarts à la spécification, à valider
 
-## 7. Dans l'ordre
+1. **Préparer un dossier** : la feuille « Cochez ce qui est déjà fait » remplace le bouton « Générer les tâches de l'étape en cours », et se propose à chaque étape sans tâche.
+2. **Une tâche s'ouvre par un appui sur son nom** : ni menu, ni appui long, un geste caché de moins.
+3. **Les deux tâches d'un nouveau client ne concernent pas un client interne.**
+4. **Trois titres raccourcis** (n° 6, 23 et 28) : la précision entre parenthèses est passée dans l'aide de la tâche.
+5. **Les tâches suivent aussi la déco et le responsable travaux** ; la spécification ne le disait que pour le référent.
+6. **Client passé OFF ou Terminé** : ses deux tâches n'ont plus d'objet ; elles se rouvrent s'il revient.
+7. **La déco rejoint un dossier repris de Notion avec ses premières tâches**, puisque l'import ne l'ajoute pas ; sauf si quelqu'un l'en a retirée.
+8. **« Dans les 7 jours »** remplace « cette semaine » : un vendredi, « cette semaine » ne dit plus rien.
+9. **Le mail du matin ne répète pas les mentions** (déjà parties en mail rapide) et compte seulement les tâches des 7 jours.
+10. **Clients sans chargé et à compléter : le lundi seulement**, au lieu de tous les jours. « Comptes en attente » n'y est pas : les inscriptions sont fermées.
+11. **Limite de prêt à 21 jours : dans Studio seulement.** Le mail du matin ne la montre qu'à partir de 15 jours, comme les autres échéances.
+12. **Aucun nombre de tâches en rouge sur les cartes des opérations**, suite logique du choix sur les dossiers en retard.
 
-1. **La base** : `v2_taches`, écrite et éprouvée sur le banc (tests, annulation, essai sur des données comme en production). Accord d'Alvin, puis recette.
-2. **Les écrans**, vérifiés sur la copie locale (droits réels, ordinateur et téléphone, accessibilité, drapeau éteint identique).
-3. **Les rappels** : `v2_rappels`, même chemin ; mail simulé sur la recette.
-4. **La recette d'Alvin**, ci-dessous.
+## 6. Les vérifications
 
-Rien en production avant sa décision.
+```bash
+bash test/rls/lancer.sh               # banc complet : 889 tests, 0 échec (18_taches : 140, 19_rappels : 45)
+bash test/rls/essai_sur_existant.sh   # 81 vérifications, 0 échec
+npx tsx test/taches.ts                # 35 : échéances, groupes, équipe, « En faire une tâche », modèles comme en base
+npx tsx test/mailDuMatin.ts           # 36 : contenu, équipe, lundi, heures, envoi une seule fois
+npx tsx test/reprise-notion.ts        # 133, enregistrement en base et copie des tâches compris (deux bases du banc)
+```
 
-## 8. Recette (spécification, section 11)
+- **Les autres tests**, tous au vert : opérations 158, suivi 143, Gantt 78, fil 61, « Aujourd'hui » 52, notifications 37, surfaces 37, partenaires 36, moteur de calcul.
+- **Annulations** (scripts d'essai hors du dépôt) : 29 vérifications pour les tâches, 21 pour les rappels, dont 7 avec un vrai pg_cron ; schéma identique à la même base sans la migration.
+- **Navigateur** (ordinateur et téléphone, base locale aux données inventées, vrais droits) : 36 contrôles sur les tâches, plus ceux des trois lots de l'interface, rejoués (74, 86, 60, 21 et 14). Ceux qui visaient l'ancienne page ont été mis à jour : bloc « Échéances », premier onglet « À faire ».
+- **Accessibilité** (axe-core, WCAG 2.2 AA) : 22 états, aucun défaut. **Tailles** : 96 combinaisons de 320 à 1 920 px, aucun débordement.
+- **Mail du matin**, de bout en bout à 9 h simulées : 401 sans le bon secret ; premier appel, 6 mails simulés et une personne sans rien à lire ; second appel, rien.
+- **Drapeau éteint** : 48 captures comparées au pixel près, aucune différence ; les écrans du suivi répondent 404.
+- **Nouveau code sur la recette d'avant les deux migrations** : tout s'ouvre et s'enregistre comme avant ; les listes de tâches sont vides, et en créer une répond par un refus. Pousser le code avant la migration ne casse donc rien.
+- **Pas vérifiable en local** : le temps réel et les vrais mails. À voir sur la recette, puis en production.
 
-1. Passer une opération locative financée en Compromis crée 8 tâches, 6 en achat comptant, bien attribuées, avec une notification par personne.
-2. Compromis vers Travaux crée aussi les tâches de l'Acte ; reculer ne crée rien ; revenir ensuite n'ajoute rien.
-3. Saisir l'accord de prêt fixe la date de « Collecter les 2 devis signés » ; la déplacer la décale, sauf si elle a été changée à la main.
-4. Un achat-revente n'a aucune tâche d'ameublement et reçoit « Mettre le bien en vente ».
-5. Une limite de prêt saisie à 5 jours prévient tout de suite, puis à 2 jours, et plus jamais après l'accord.
-6. Une tâche échue ne prévient qu'une fois par jour.
-7. Le mail du matin arrive vers 7 h 30 une seule fois, même si le premier passage a échoué, et pas à quelqu'un qui n'a rien.
-8. « En faire une tâche » sur un commentaire écrit « Tâche créée » dans le fil.
+## 7. Mise en place sur la recette, puis ta recette
+
+### 7.1 Les deux migrations (avec ton accord)
+`v2_taches`, puis `v2_rappels`, par `apply_migration`, en heure creuse. Chacune s'annule d'elle-même si elle attend un verrou plus de 5 secondes : on relance. Rien d'autre à poser : les secrets du sprint 3 servent aussi aux rappels et au mail du matin. Aucun vrai mail ne part de la recette.
+
+### 7.2 Ta recette, point par point
+Sur un client d'essai (« ESSAI Tâches »), retiré ensuite avec ton accord.
+
+| | Ce que tu fais | Ce que tu dois voir |
+|---|---|---|
+| 1 | Une opération locative avec un prêt, créée en Offre validée, puis passée en Compromis | 8 tâches du compromis, chacune à la bonne personne ; Enzo prévenu une seule fois. La même en achat comptant : 6 |
+| 2 | Compromis vers Travaux, puis retour en Compromis, puis Travaux | Les tâches de l'Acte et des Travaux la première fois, rien de plus ensuite |
+| 3 | Saisir l'accord de prêt, puis le déplacer | « Collecter les 2 devis signés » prend sa date, puis la suit ; plus si tu as changé la date toi-même |
+| 4 | Une opération d'achat-revente | Aucune tâche d'ameublement, et « Mettre le bien en vente » |
+| 5 | Une limite de prêt dans 5 jours | Un rappel dans l'heure, puis à 2 jours ; plus rien une fois l'accord saisi |
+| 6 | Laisser passer l'échéance d'une tâche | Une seule notification par jour |
+| 7 | Ouvrir la page Notifications un matin de semaine | « Simulé ce matin à 7 h 30 », une seule fois ; « Voir celui d'aujourd'hui » en montre le contenu |
+| 8 | « En faire une tâche » sur un commentaire | « Tâche créée pour … » dans le fil |
+
+Les points 5 à 7 se vérifient aussi en base ; je peux lancer le passage des rappels sans attendre l'heure.
+
+Ensuite, chaque référent prépare ses dossiers ouverts depuis « Aujourd'hui ».
+
+## 8. Production, quand tu le décides
+Après les deux migrations du sprint 3 (`docs/v2/sprint-3/README.md`, section 6) : `v2_taches`, puis `v2_rappels`. Mêmes secrets.
+
+## 9. Deux points à trancher (rien d'urgent)
+
+1. **Une échéance peut tomber un samedi ou un dimanche** : les délais de Lucas comptent en jours pleins. Une tâche due le samedi s'affiche en retard le lundi. Ma proposition : la passer au lundi.
+2. **Aucun rappel avant la date du compromis prévu** : la spécification n'en demande pas. Ma proposition : le référent, à 7 jours.

@@ -1,8 +1,8 @@
 'use client'
 
 import {
-  FilePlusIcon, FolderKanbanIcon, HandshakeIcon, HousePlusIcon, LayoutGridIcon, MapPinIcon, SunIcon, UserRoundPlusIcon, UsersRoundIcon,
-  type LucideIcon,
+  FilePlusIcon, FolderKanbanIcon, HandshakeIcon, HousePlusIcon, LayoutGridIcon, ListTodoIcon, MapPinIcon, SunIcon, UserRoundPlusIcon,
+  UsersRoundIcon, type LucideIcon,
 } from 'lucide-react'
 
 // Navigation principale, partagée par la barre latérale (grand écran) et la
@@ -64,6 +64,9 @@ export const NOUVEAU: EntreeNav[] = [
   { href: NOUVELLE_OPERATION, label: 'Nouvelle opération', Icone: HousePlusIcon },
   { href: NOUVEAU_PROJET, label: 'Nouvelle fiche', Icone: FilePlusIcon },
 ]
+
+/** En tête du même menu : la seule qui ouvre une feuille sur place (components/taches/NouvelleTache.tsx), et la plus fréquente. */
+export const NOUVELLE_TACHE = { label: 'Nouvelle tâche', Icone: ListTodoIcon }
 
 /**
  * Une page de création n'active pas l'onglet de sa liste (« Projets » ou
