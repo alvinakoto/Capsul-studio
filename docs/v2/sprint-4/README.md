@@ -6,11 +6,11 @@ La première moitié du sprint est à part : « Aujourd'hui », la recherche et 
 
 | Étape | État |
 |---|---|
-| Migration `v2_taches` (les 46 tâches types, création, échéances, droits) | éprouvée sur le banc ; **ni sur la recette, ni en production** |
-| Migration `v2_rappels` (rappels, mail du matin) | éprouvée sur le banc et avec un vrai pg_cron ; **ni sur la recette, ni en production** |
+| Migration `v2_taches` (les 46 tâches types, création, échéances, droits) | éprouvée sur le banc ; **sur la recette depuis le 24 décembre 2026** (version `20261224085836`) ; pas en production |
+| Migration `v2_rappels` (rappels, mail du matin) | éprouvée sur le banc et avec un vrai pg_cron ; **sur la recette depuis le 24 décembre 2026** (version `20261224085945`) ; pas en production |
 | Écrans, derrière `SUIVI_ACTIF` | écrits ; vérifiés dans un navigateur, sur ordinateur et sur téléphone |
 | Copie vers la production | reprend les tâches (`copier-vers-production.ts`) |
-| Recette d'Alvin | à faire, une fois les deux migrations sur la recette (section 7) |
+| Recette d'Alvin | à faire (section 7.2) |
 | Écarts à la spécification | à valider (section 5) |
 
 ## 1. Les quatre choix (validés)
@@ -126,8 +126,13 @@ npx tsx test/reprise-notion.ts        # 133, enregistrement en base et copie des
 
 ## 7. Mise en place sur la recette, puis ta recette
 
-### 7.1 Les deux migrations (avec ton accord)
-`v2_taches`, puis `v2_rappels`, par `apply_migration`, en heure creuse. Chacune s'annule d'elle-même si elle attend un verrou plus de 5 secondes : on relance. Rien d'autre à poser : les secrets du sprint 3 servent aussi aux rappels et au mail du matin. Aucun vrai mail ne part de la recette.
+### 7.1 Les deux migrations (faites le 24 décembre 2026, avec l'accord d'Alvin)
+Appliquées par `apply_migration` : `v2_taches` (version `20261224085836`), puis `v2_rappels` (version `20261224085945`). Texte enregistré identique aux fichiers du dépôt (mêmes empreintes md5). Les fichiers gardent leur version locale jusqu'à la production. Secrets du sprint 3 inchangés ; aucun vrai mail ne part de la recette.
+
+Constaté juste après :
+- 46 modèles, aucune tâche créée ; clients, opérations, fil et notifications inchangés (168, 154, 192, 12 lignes) ; 33 dossiers ouverts à préparer ;
+- cinq tâches planifiées actives, `taches` en temps réel ;
+- essai annulé (rien gardé) : une opération passée d'Offre validée à Compromis crée 8 tâches, toutes attribuées ; un dossier déjà au compromis en prépare 8 ; aucune erreur notée.
 
 ### 7.2 Ta recette, point par point
 Sur un client d'essai (« ESSAI Tâches »), retiré ensuite avec ton accord.
