@@ -28,9 +28,9 @@ Défauts trouvés au passage et corrigés :
 
 | Type d'état | Exemples | Où | Durée |
 |---|---|---|---|
-| Préférences d'affichage | vue cartes/tableau, vue Colonnes/Liste/Gantt, tri, colonnes repliées, groupes du Gantt repliés, réglages du Gantt, panneaux Critères et Compteurs ouverts, « Mes dossiers » ou « Toute l'équipe » dans « Aujourd'hui », lots dépliés d'un immeuble, saisie en € ou en % | appareil (`localStorage`) | jusqu'à ce qu'on les change ; gardées à la déconnexion |
+| Préférences d'affichage | vue cartes/tableau, vue Colonnes/Liste/Gantt, tri, colonnes repliées, groupes du Gantt repliés, réglages du Gantt, panneaux Critères et Compteurs ouverts, « Mes dossiers » ou « Toute l'équipe » dans « Aujourd'hui », ses listes dépliées (« Afficher les 6 autres », « Plus tard »), lots dépliés d'un immeuble, saisie en € ou en % | appareil (`localStorage`) | jusqu'à ce qu'on les change ; gardées à la déconnexion |
 | Où l'on est, filtres | onglet des opérations (En cours, Terminées, Abandonnées), filtres des listes (puces, ville, référent, critères), derniers dossiers ouverts (ils portent des noms de clients) | appareil | jusqu'à ce qu'on les change ; effacés à la déconnexion et au changement de compte |
-| Le temps de l'onglet | recherche tapée, « En retard » et « Dates à compléter », « Toutes / Non lues » des notifications, « Afficher plus », position dans une liste, onglet Fil/Infos d'une opération et d'un client (petit écran, le fil d'abord), période choisie du Gantt, chemin du lien retour | onglet (`sessionStorage`) | oubliés à la fermeture de l'onglet |
+| Le temps de l'onglet | recherche tapée, « En retard » et « Dates à compléter », « Toutes / Non lues » des notifications, « Autres étapes » et tâches faites dépliées (par dossier), personne dépliée dans « Toute l'équipe », « Afficher plus », position dans une liste, onglet Fil/Infos d'une opération et d'un client (petit écran, le fil d'abord), période choisie du Gantt, chemin du lien retour | onglet (`sessionStorage`) | oubliés à la fermeture de l'onglet |
 | Saisies non enregistrées | nouveau projet, modification d'un projet, nouvelle opération, nouveau client, commentaire, réponse à une mention | brouillon sur l'appareil | effacé à l'enregistrement, par « Repartir de zéro » ou « Annuler », à la déconnexion, après 7 jours |
 | Éphémère | menus, fenêtres, feuilles d'action, panneau du Gantt ouvert, bulles, messages | jamais gardé | |
 
@@ -41,6 +41,8 @@ Chaque onglet travaille de son côté : un filtre changé dans un autre onglet n
 - `lib/hooks/etatGarde.ts` : `useEtatGarde(cle, defaut, { portee, valider })`, même usage que `useState`. Validations prêtes : `parmi`, `booleen`, `texte`, `nombrePositif`, `listeDe`. `defaut` et `valider` sont des constantes du module (ou mémorisés). `effacerEtatsDuCompte()` à la déconnexion, `verifierCompte(id)` quand le compte connecté est connu, `remettreListeAZero(ecran)` avant d'ouvrir une liste sur un filtre précis.
 - `lib/hooks/brouillon.ts` : `lireBrouillon(cle, base)`, `useBrouillon(cle, valeurs, { modifie, base, photos })`, `effacerBrouillon(cle)`. Bandeau : `components/ui/bandeau-brouillon.tsx`.
 - `lib/hooks/defilementGarde.ts` : `useDefilementGarde(cle, pret)` sur les listes et « Aujourd'hui ». Les retours de l'historique sont écoutés dès le chargement du module : posée plus tard, l'écoute passait après celle de Next, qui affiche alors déjà la page d'avant.
+
+**Liste coupée** : `Deplier` et `libelleSuite` (`components/taches/LigneTache.tsx`), « Afficher les N autres » puis « Masquer » ; repliée, sa ligne reste à l'écran.
 
 Clés : `capsul.pref.*` et les anciennes `capsul.vue-*`, `capsul.tri.*`, `capsul.colonnes-repliees`, `capsul.gantt` (préférences) ; `capsul.filtre.*` (filtres) ; `capsul.brouillon.*` (brouillons) ; en `sessionStorage`, `capsul.*`. Ajouter un état gardé : choisir sa ligne dans le tableau de la règle, puis son préfixe.
 

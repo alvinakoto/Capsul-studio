@@ -12,6 +12,7 @@ import { Alerte } from '@/components/clients/champs'
 import { Nombre } from '@/components/ui/filtres'
 import { LIBELLES_ETAPE, type Etape } from '@/lib/data/suivi'
 import { tachesOperation, type Tache } from '@/lib/data/taches'
+import { booleen, useEtatGarde } from '@/lib/hooks/etatGarde'
 import { useJour } from '@/lib/hooks/jour'
 import type { Compte } from '@/lib/supabase/charge'
 import { lireModelesEtape, messageErreurTache, modifierTaches, peutModifierTache } from '@/lib/supabase/taches'
@@ -48,8 +49,10 @@ interface Props {
 export default function TachesOperation({ taches, etape, moi, comptes, peutModifier, suspendue = false, dossier, aPreparer = null, onEcrites, onRelire, onPartenaire, ouverte, onOuverte, onVoirCommentaire }: Props) {
   const jour = useJour()
   const id = useId()
-  const [autresOuvertes, setAutresOuvertes] = useState(false)
-  const [faitesOuvertes, setFaitesOuvertes] = useState(false)
+  // Par dossier : déplier celui-ci ne déplie pas les autres
+  const cleDossier = dossier.operationId ?? dossier.clientId
+  const [autresOuvertes, setAutresOuvertes] = useEtatGarde(`capsul.taches.autres-etapes.${cleDossier}`, false, { portee: 'onglet', valider: booleen })
+  const [faitesOuvertes, setFaitesOuvertes] = useEtatGarde(`capsul.taches.faites.${cleDossier}`, false, { portee: 'onglet', valider: booleen })
   const [preparation, setPreparation] = useState<DossierAPreparer[] | null>(null)
   const [erreurLot, setErreurLot] = useState<string | null>(null)
   const { aFaire, autres, traitees } = tachesOperation(taches, etape ?? 'sous_offre')

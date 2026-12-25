@@ -105,12 +105,24 @@ export function TitreGroupe({ id, alerte = false, action, children }: { id?: str
   )
 }
 
-/** Ligne du bas d'une carte, qui déplie la suite : « Plus tard, 14 tâches », « 2 faites ». */
+/** « Afficher les 6 autres », puis « Masquer » : libellé d'un Deplier au bas d'une liste coupée. */
+export const libelleSuite = (ouvert: boolean, autres: number): string =>
+  ouvert ? 'Masquer' : autres === 1 ? 'Afficher la dernière' : `Afficher les ${autres} autres`
+
+/**
+ * Ligne du bas d'une carte, qui déplie la suite : « Plus tard, 14 tâches », « 2 faites », « Afficher les 6 autres ». Son
+ * état se garde par useEtatGarde (docs/v2/etats-des-ecrans.md). Repliée, la ligne reste à l'écran.
+ */
 export function Deplier({ ouvert, onClick, discret = false, controle, children }: { ouvert: boolean; onClick: () => void; discret?: boolean; controle?: string; children: ReactNode }) {
   return (
     <button
-      type="button" aria-expanded={ouvert} aria-controls={controle} onClick={onClick}
-      className="flex min-h-11 w-full items-center justify-center gap-1.5 px-4 text-[13.5px] font-semibold transition-colors hover:bg-[var(--cs-ivory)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--cs-navy)]"
+      type="button" aria-expanded={ouvert} aria-controls={controle}
+      onClick={(e) => {
+        const bouton = e.currentTarget
+        onClick()
+        if (ouvert) requestAnimationFrame(() => bouton.scrollIntoView({ block: 'nearest' }))
+      }}
+      className="flex min-h-11 scroll-mt-4 scroll-mb-[calc(var(--cs-nav-bas)+16px)] w-full items-center justify-center gap-1.5 px-4 text-[13.5px] font-semibold transition-colors hover:bg-[var(--cs-ivory)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--cs-navy)]"
       style={{ color: discret ? 'var(--cs-mist)' : 'var(--cs-navy)' }}
     >
       {children}

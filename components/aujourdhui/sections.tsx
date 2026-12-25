@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { CheckIcon, ChevronRightIcon, ClockIcon } from 'lucide-react'
-import { Deplier, TitreGroupe } from '@/components/taches/LigneTache'
+import { Deplier, TitreGroupe, libelleSuite } from '@/components/taches/LigneTache'
 import { EditeurDate } from '@/components/operations/editeurs'
 import { Ajouter, useSaisieGardee } from '@/components/suivi/fiche'
 import { Nombre } from '@/components/ui/filtres'
@@ -12,7 +12,7 @@ import { Initiales } from '@/components/ui/initiales'
 import { JOURS_A_VENIR } from '@/lib/data/aujourdhui'
 import { AJOUTER_DATE, datesACompleter } from '@/lib/data/listeOperations'
 import { LIBELLES_DATE, type DateOperation } from '@/lib/data/suivi'
-import { ecrireEtat, remettreListeAZero } from '@/lib/hooks/etatGarde'
+import { booleen, ecrireEtat, remettreListeAZero, useEtatGarde } from '@/lib/hooks/etatGarde'
 import type { Compte } from '@/lib/supabase/charge'
 import { modifierOperation, prochaineEcheance, texteEcheance, type LigneTableau } from '@/lib/supabase/operations'
 
@@ -70,8 +70,8 @@ const ECHEANCES_MONTREES = 3
 export function Echeances({ retard, venir, comptes, moi }: { retard: LigneTableau[]; venir: LigneTableau[]; comptes: Compte[]; moi: string | null }) {
   return (
     <div className="cs-card overflow-hidden @container">
-      {retard.length > 0 && <GroupeEcheances titre="Dépassées" alerte operations={retard} comptes={comptes} moi={moi} />}
-      {venir.length > 0 && <GroupeEcheances titre={`Dans les ${JOURS_A_VENIR} jours`} operations={venir} comptes={comptes} moi={moi} />}
+      {retard.length > 0 && <GroupeEcheances cle="retard" titre="Dépassées" alerte operations={retard} comptes={comptes} moi={moi} />}
+      {venir.length > 0 && <GroupeEcheances cle="venir" titre={`Dans les ${JOURS_A_VENIR} jours`} operations={venir} comptes={comptes} moi={moi} />}
     </div>
   )
 }
@@ -80,8 +80,8 @@ export function Echeances({ retard, venir, comptes, moi }: { retard: LigneTablea
  * Dossiers et leur échéance ; toute la ligne ouvre l'opération. Le référent se lit quand ce n'est pas moi. L'échéance est
  * à droite de toutes les lignes quand la carte est assez large (33 rem), sous l'adresse de toutes les lignes sinon.
  */
-function GroupeEcheances({ titre, alerte = false, operations, comptes, moi }: { titre: string; alerte?: boolean; operations: LigneTableau[]; comptes: Compte[]; moi: string | null }) {
-  const [deplie, setDeplie] = useState(false)
+function GroupeEcheances({ cle, titre, alerte = false, operations, comptes, moi }: { cle: 'retard' | 'venir'; titre: string; alerte?: boolean; operations: LigneTableau[]; comptes: Compte[]; moi: string | null }) {
+  const [deplie, setDeplie] = useEtatGarde(`capsul.pref.aujourdhui-echeances-${cle}`, false, { valider: booleen })
   const autres = operations.length > ECHEANCES_MONTREES + 1 ? operations.length - ECHEANCES_MONTREES : 0
   const montrees = deplie || autres === 0 ? operations : operations.slice(0, ECHEANCES_MONTREES)
   return (
@@ -117,7 +117,7 @@ function GroupeEcheances({ titre, alerte = false, operations, comptes, moi }: { 
       </ul>
       {autres > 0 && (
         <div className="border-t border-[var(--cs-line-soft)]">
-          <Deplier ouvert={deplie} onClick={() => setDeplie((d) => !d)}>{deplie ? 'Replier' : `Les ${autres} autres`}</Deplier>
+          <Deplier ouvert={deplie} onClick={() => setDeplie((d) => !d)}>{libelleSuite(deplie, autres)}</Deplier>
         </div>
       )}
     </div>
@@ -136,7 +136,7 @@ export function ListeDates({ operations, toutes }: {
   /** Opérations ouvertes : celle qu'on complète y reste, elle n'est plus dans `operations` une fois enregistrée. */
   toutes: LigneTableau[]
 }) {
-  const [deplie, setDeplie] = useState(false)
+  const [deplie, setDeplie] = useEtatGarde('capsul.pref.aujourdhui-dates', false, { valider: booleen })
   const [saisie, setSaisie] = useState<{ id: string; rang: number } | null>(null)
   const { gardee, suivre } = useSaisieGardee<string>()
   // L'opération en cours de saisie garde sa place
@@ -167,10 +167,8 @@ export function ListeDates({ operations, toutes }: {
           )
         })}
       </ul>
-      {!deplie && liste.length > montrees.length && (
-        <button type="button" onClick={() => setDeplie(true)} className="flex min-h-11 w-full items-center justify-center px-4 text-[13.5px] font-semibold text-[var(--cs-navy)] transition-colors hover:bg-[var(--cs-ivory)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--cs-navy)]">
-          {liste.length - montrees.length === 1 ? 'Afficher la dernière' : `Afficher les ${liste.length - montrees.length} autres`}
-        </button>
+      {liste.length > (deplie ? PREMIERES : montrees.length) && (
+        <Deplier ouvert={deplie} onClick={() => setDeplie((d) => !d)}>{libelleSuite(deplie, liste.length - montrees.length)}</Deplier>
       )}
     </div>
   )

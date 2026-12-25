@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { CheckIcon, ChevronRightIcon } from 'lucide-react'
 import ChoixPartenaire from './ChoixPartenaire'
 import { useCoches, type TacheAffichee } from './coches'
-import { CARTE_TACHES, Deplier, LigneTache, TitreGroupe } from './LigneTache'
+import { CARTE_TACHES, Deplier, LigneTache, TitreGroupe, libelleSuite } from './LigneTache'
 import PanneauTache from './PanneauTache'
 import PreparationDossier, { type DossierAPreparer } from './PreparationDossier'
 import { SectionJour } from '@/components/aujourdhui/sections'
@@ -12,6 +12,7 @@ import { Alerte } from '@/components/clients/champs'
 import { Initiales } from '@/components/ui/initiales'
 import { BoutonTache } from './NouvelleTache'
 import { JOURS_A_SUIVRE, dossierTache, estSuspendue, tachesDuJour, tachesParPersonne, type Tache, type TacheDossier } from '@/lib/data/taches'
+import { booleen, texte, useEtatGarde } from '@/lib/hooks/etatGarde'
 import type { Compte } from '@/lib/supabase/charge'
 import { peutModifierTache } from '@/lib/supabase/taches'
 
@@ -52,7 +53,7 @@ function useLignes(taches: TacheDossier[], { jour, moi, comptes }: Commun) {
 
 // ─── Mes tâches ───────────────────────────────────────────────────────────────
 
-/** Tâches des 7 jours montrées avant « Les 9 autres ». */
+/** Tâches des 7 jours montrées avant « Afficher les 9 autres ». */
 const MONTREES_SEMAINE = 5
 
 export function MesTaches({ taches, aPreparer, onPrepare, ...commun }: Commun & {
@@ -63,8 +64,8 @@ export function MesTaches({ taches, aPreparer, onPrepare, ...commun }: Commun & 
 }) {
   const { jour, moi, comptes } = commun
   const { affichees, ligne, panneau, proprietes, erreur, annonce } = useLignes(taches, commun)
-  const [suite, setSuite] = useState(false)
-  const [semaineEntiere, setSemaineEntiere] = useState(false)
+  const [suite, setSuite] = useEtatGarde('capsul.pref.aujourdhui-plus-tard', false, { valider: booleen })
+  const [semaineEntiere, setSemaineEntiere] = useEtatGarde('capsul.pref.aujourdhui-semaine', false, { valider: booleen })
   const [preparation, setPreparation] = useState<DossierAPreparer[] | null>(null)
   const [prepares, setPrepares] = useState<{ dossiers: number; taches: number } | null>(null)
   const parId = new Map(affichees.map((a) => [a.tache.id, a]))
@@ -104,7 +105,7 @@ export function MesTaches({ taches, aPreparer, onPrepare, ...commun }: Commun & 
             {rendre(x.taches, x.sansDate)}
             {x.cle === 'semaine' && autresSemaine > 0 && (
               <div className="border-t border-[var(--cs-line-soft)]">
-                <Deplier ouvert={semaineEntiere} onClick={() => setSemaineEntiere((s) => !s)}>{semaineEntiere ? 'Replier' : `Les ${autresSemaine} autres`}</Deplier>
+                <Deplier ouvert={semaineEntiere} onClick={() => setSemaineEntiere((s) => !s)}>{libelleSuite(semaineEntiere, autresSemaine)}</Deplier>
               </div>
             )}
           </div>
@@ -147,7 +148,7 @@ export function TachesEquipe({ taches, aPreparer, ...commun }: Commun & {
 }) {
   const { jour, moi, comptes } = commun
   const { affichees, ligne, panneau, proprietes, erreur, annonce } = useLignes(taches, commun)
-  const [ouvert, setOuvert] = useState<string | null>(null)
+  const [ouvert, setOuvert] = useEtatGarde<string | null>('capsul.aujourdhui.personne', null, { portee: 'onglet', valider: texte })
   const parId = new Map(affichees.map((a) => [a.tache.id, a]))
   const personnes = tachesParPersonne(affichees.map((a) => a.tache), comptes, jour)
   const total = aPreparer.reduce((n, p) => n + p.nombre, 0)
