@@ -51,6 +51,7 @@ Déjà validés avant : les 46 tâches et leurs délais (Lucas), les « 5 points
 | Acte à 14 jours | le référent | le matin |
 | Début des travaux à 2 jours | le référent et le responsable travaux | le matin |
 | Livraison à 7 jours | le référent et la déco | le matin |
+| Compromis prévu à 7 jours (section 9) | le référent | le matin |
 
 Un dossier en standby ne rappelle rien : ni ses tâches, ni ses dates.
 
@@ -71,7 +72,7 @@ Fichier : `supabase/migrations/20261223230000_v2_taches.sql`. Annulation : `annu
 - **Droits** (option 2) : tout le monde lit ; une tâche se modifie par son responsable, son auteur, les intervenants du client et les admins.
 
 ### `v2_rappels`
-Fichier : `supabase/migrations/20261224000000_v2_rappels.sql`. Annulation : `annulation_rappels` (section 17), **la première de toutes**.
+Fichier : `supabase/migrations/20261224000000_v2_rappels.sql`. Annulation : `annulation_rappels` (section 17), après `annulation_regles_echeances` (section 9).
 
 - `private.generer_rappels()`, chaque heure de 6 h à 21 h. Des seuils franchis, pas des dates exactes : une date saisie tard prévient tout de suite, un passage manqué se rattrape. Un rappel encore non lu qui n'est plus vrai (accord obtenu, date déplacée) est retiré.
 - Mail du matin : `private.resumes_envoyes` dit qui l'a eu, ou qui n'avait rien à lire. Un échec se retente à l'heure suivante, jusqu'à midi.
@@ -161,9 +162,13 @@ Les points 5 à 7 se vérifient aussi en base ; je peux lancer le passage des ra
 Ensuite, chaque référent prépare ses dossiers ouverts depuis « Aujourd'hui ».
 
 ## 8. Production, quand tu le décides
-Après les deux migrations du sprint 3 (`docs/v2/sprint-3/README.md`, section 6) : `v2_taches`, puis `v2_rappels`. Mêmes secrets.
+Après les deux migrations du sprint 3 (`docs/v2/sprint-3/README.md`, section 6) : `v2_taches`, `v2_rappels`, puis `v2_regles_echeances`. Mêmes secrets.
 
-## 9. Deux points à trancher (rien d'urgent)
+## 9. Deux règles ajoutées après la recette (validées par Alvin le 24 décembre 2026)
 
-1. **Une échéance peut tomber un samedi ou un dimanche** : les délais de Lucas comptent en jours pleins. Une tâche due le samedi s'affiche en retard le lundi. Ma proposition : la passer au lundi.
-2. **Aucun rappel avant la date du compromis prévu** : la spécification n'en demande pas. Ma proposition : le référent, à 7 jours.
+Migration `v2_regles_echeances` (`supabase/migrations/20261224160000_v2_regles_echeances.sql`), appliquée sur la recette le 24 décembre 2026 (version `20261224185822`, texte identique au fichier) ; en production, après `v2_rappels`. Annulation : `annulation_regles_echeances` (`supabase/retour_arriere/README.md`, section 18), **la première de toutes**.
+
+1. **Une échéance calculée par Studio ne tombe plus un week-end** : elle passe au lundi. Deux tâches se font avant une date, « Vérifier les finitions » (2 jours avant la fin des travaux) et « Organiser le ménage » (la veille de la livraison) : elles reviennent au vendredi, le lundi serait trop tard. Une échéance choisie par quelqu'un et les dates du dossier ne bougent pas. Les jours fériés ne sont pas pris en compte.
+2. **Compromis prévu : le référent est prévenu 7 jours avant**, dans Studio et dans le mail du matin, tant que l'opération est en Offre validée. Un compromis déjà à moins de 7 jours prévient tout de suite.
+
+Vérifié : banc complet 910 tests (dont `20_regles_echeances` : 20), migrations sur l'existant 81, reprise Notion 133, annulation et réapplication à l'identique, 0 échec.

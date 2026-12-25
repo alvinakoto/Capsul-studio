@@ -33,6 +33,7 @@ const avantApres = (d: Record<string, unknown>, cle: string): [unknown, unknown]
 
 /** Rappels d'un jalon (private.jalons_a_rappeler), à la date dite « 12 janvier ». */
 const JALONS: Record<string, (date: string) => string> = {
+  compromis: (date) => `Compromis prévu le ${date}`,
   limite_pret: (date) => `Limite de prêt le ${date}, accord pas encore saisi`,
   acte: (date) => `Acte prévu le ${date}`,
   debut_travaux: (date) => `Début des travaux le ${date}`,

@@ -828,7 +828,7 @@ Script d'essai hors du dépôt, mêmes conditions que la section 10 (`psql -1`, 
 
 | Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
 |---|---|---|---|
-| `*_v2_rappels.sql` | `annulation_rappels` | les rappels de chaque heure (tâches du jour, prêt, acte, travaux, livraison), le mail du matin, les tâches planifiées `capsul-rappels` et `capsul-resume` (sprint 4) | la première de toutes, avant `annulation_planification` et `annulation_taches` |
+| `*_v2_rappels.sql` | `annulation_rappels` | les rappels de chaque heure (tâches du jour, prêt, acte, travaux, livraison), le mail du matin, les tâches planifiées `capsul-rappels` et `capsul-resume` (sprint 4) | après `annulation_regles_echeances` (si `v2_regles_echeances` est appliquée), avant `annulation_planification` et `annulation_taches` |
 
 Mêmes étapes que les autres (sections 2 à 5 : accord d'Alvin, sauvegarde, application d'abord, `apply_migration` puis copie dans `supabase/migrations/` sous la version donnée par la production), et même renommage par `git mv` quand la migration prend sa version de production.
 
@@ -849,3 +849,18 @@ Script d'essai hors du dépôt : sur le banc (bases copiées, sans pg_cron), pui
 | Annulation, avec un mail parti et un jour sans rien à lire | passe ; le premier reste, le second est retiré ; empreintes identiques à la même base sans la migration ; seconde fois : refus ; migration réappliquée ensuite : passe, empreintes identiques à la première application |
 | Base `postgres` : toutes les migrations | passent ; cinq tâches actives aux horaires prévus ; `capsul-rappels` et `capsul-resume`, passées à 3 secondes pour l'essai, s'exécutent sans erreur |
 | Annulation, puis `annulation_planification`, puis `annulation_taches` | passent ; seules les tâches de la migration annulée disparaissent à chaque fois |
+
+## 18. Annulation des règles d'échéances (24 décembre 2026)
+
+| Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
+|---|---|---|---|
+| `*_v2_regles_echeances.sql` | `annulation_regles_echeances` | les échéances calculées hors week-end et le rappel du compromis prévu à 7 jours (sprint 4) | la première de toutes, avant `annulation_rappels` et `annulation_taches` |
+
+Mêmes étapes que les autres (sections 2 à 5), même renommage par `git mv`.
+
+- **Ce qui est perdu** : rien. Les échéances déjà décalées gardent leur date. `private.taches_avant`, `modeles_etape`, `preparer_taches_etape` (versions de `v2_taches`) et `private.jalons_a_rappeler` (version de `v2_rappels`) reviennent à leur état d'avant.
+- **Application d'abord** : rien à changer.
+- **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois, si `annulation_rappels` ou `annulation_taches` est déjà passée, ou si une autre fonction de `public` ou de `private` cite `private.jour_ouvre`. `annulation_rappels` refuse de passer avant elle.
+- **Verrous** : aucune policy, aucune table modifiée.
+
+Essais sur le banc local : refus d'`annulation_rappels` jouée avant, refus sur une fonction inattendue (schéma inchangé), annulation (empreintes identiques à la même base sans la migration), refus la seconde fois, réapplication (empreintes identiques), puis les trois annulations du sprint 4 dans l'ordre. 0 échec.

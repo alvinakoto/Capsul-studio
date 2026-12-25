@@ -5,7 +5,7 @@
 -- Quand s'en servir : les rappels ou le mail du matin posent un problème (rappels en double, mails en trop) et aucune
 -- migration corrective ne peut passer à temps. Pour un simple arrêt, désactiver les deux tâches suffit
 -- (select cron.alter_job(jobid, active := false) from cron.job where jobname in ('capsul-rappels', 'capsul-resume')).
--- Elle passe avant annulation_planification et annulation_taches.
+-- Elle passe après annulation_regles_echeances, avant annulation_planification et annulation_taches.
 --
 -- Prérequis : la migration v2_rappels appliquée. L'application n'a rien à changer d'abord : l'écran Notifications
 -- tolère l'absence de mon_resume et de pannes_du_matin, et la route /api/cron/resume n'est plus appelée.
@@ -44,6 +44,9 @@ begin
     from pg_catalog.pg_attribute a where a.attrelid = v_table and a.attname = 'vide' and not a.attisdropped;
   if pg_catalog.to_regprocedure('private.generer_rappels()') is null or v_attnum is null then
     raise exception 'annulation_rappels refusée : private.generer_rappels ou resumes_envoyes.vide n''existe pas (migration jamais appliquée, ou déjà annulée). Rien n''a été changé.';
+  end if;
+  if pg_catalog.to_regprocedure('private.jour_ouvre(date, int)') is not null then
+    raise exception 'annulation_rappels refusée : v2_regles_echeances est encore appliquée. Jouer d''abord annulation_regles_echeances. Rien n''a été changé.';
   end if;
   if pg_catalog.to_regprocedure('public.etat_planification()') is null then
     raise exception 'annulation_rappels refusée : annulation_planification est déjà passée (public.etat_planification absente). Rien n''a été changé.';

@@ -15,6 +15,12 @@ select plan(140);
 create temporary table ops (nom text primary key, id uuid) on commit drop;
 grant select on ops to authenticated, service_role;
 create or replace function pg_temp.op(p_nom text) returns uuid language sql as $$ select id from pg_temp.ops where nom = p_nom $$;
+-- Échéance calculée hors week-end (v2_regles_echeances) : le lundi, ou le vendredi pour une tâche d'avant (avance)
+create or replace function pg_temp.ouvre(d date, avance boolean default false) returns date language sql as $$
+  select d + (case to_char(d, 'ID') when '6' then case when avance then -1 else 2 end when '7' then case when avance then -2 else 1 end else 0 end) $$;
+-- … en jours à partir d'aujourd'hui
+create or replace function pg_temp.dans(n int, avance boolean default false) returns text language sql as $$
+  select (pg_temp.ouvre(private.aujourdhui() + n, avance) - private.aujourdhui())::text $$;
 create or replace function pg_temp.numeros(p_op uuid, p_filtre text default 'true') returns text language plpgsql as $$
 declare v text; begin
   execute format('select coalesce(string_agg(ordre::text, '','' order by ordre), '''') from public.taches where operation_id = $1 and (%s)', p_filtre) into v using p_op;
@@ -54,7 +60,7 @@ select tests.revenir();
 insert into ops select 'a', id from public.operations where adresse = '1 rue des Tâches';
 select is(pg_temp.numeros(pg_temp.op('a')), '3,4', 'Sous offre : ses deux tâches');
 select is(tests.valeur($$select string_agg((echeance - private.aujourdhui())::text || ':' || (assigne_id = tests.uid('quentin'))::text || ':' || statut || ':' || echeance_auto::text, ',' order by ordre)
-                           from public.taches where operation_id = pg_temp.op('a')$$), '2:true:a_faire:true,1:true:a_faire:true',
+                           from public.taches where operation_id = pg_temp.op('a')$$), pg_temp.dans(2) || ':true:a_faire:true,' || pg_temp.dans(1) || ':true:a_faire:true',
   '… au référent, à J+2 et J+1 du jour de la création');
 select is(tests.valeur($$select left(description, 80) from public.taches where operation_id = pg_temp.op('a') and ordre = 3$$),
   '1. Prêt : la condition de prêt reprend le plan écrit du courtier (montant, durée', '… avec l''aide des 5 points');
@@ -65,7 +71,7 @@ select tests.se_connecter('quentin');
 select is(tests.executer($$update public.operations set etape = 'offre_validee', date_offre_validee = private.aujourdhui() - 2 where id = pg_temp.op('a')$$), '1', 'Offre validée, avant-hier');
 select tests.revenir();
 select is(pg_temp.numeros(pg_temp.op('a'), 'etape = ''offre_validee'''), '5,6,7,8,9,10,11,12,13,14,15', 'Offre validée : ses 11 tâches');
-select is(tests.valeur($$select (echeance - private.aujourdhui())::text from public.taches where operation_id = pg_temp.op('a') and ordre = 7$$), '1',
+select is(tests.valeur($$select (echeance - private.aujourdhui())::text from public.taches where operation_id = pg_temp.op('a') and ordre = 7$$), pg_temp.dans(1),
   'J+3 compte depuis la date de l''étape, pas depuis le clic');
 select is(tests.valeur($$select string_agg(ordre::text || ':' || u.full_name, ', ' order by ordre) from public.taches t join public.users u on u.id = t.assigne_id
                            where operation_id = pg_temp.op('a') and ordre in (9, 10, 11)$$), '9:Quentin TEST, 10:Enzo TEST, 11:Quentin TEST',
@@ -99,7 +105,7 @@ select is(pg_temp.numeros(pg_temp.op('a'), 'etape in (''acte_authentique'', ''tr
 select is(tests.valeur($$select string_agg(ordre::text, ',' order by ordre) from public.taches where operation_id = pg_temp.op('a') and assigne_id = tests.uid('alvin')$$),
   '25,28,29', 'La gestion : Alvin');
 select is(tests.valeur($$select string_agg((echeance - private.aujourdhui())::text, ',' order by ordre) from public.taches where operation_id = pg_temp.op('a') and ordre in (24, 32, 33)$$),
-  '2,58,60', 'Acte sauté sans date : depuis le jour du passage ; finitions 2 jours avant la fin prévue');
+  pg_temp.dans(2) || ',' || pg_temp.dans(58, true) || ',' || pg_temp.dans(60), 'Acte sauté sans date : depuis le jour du passage ; finitions 2 jours avant la fin prévue');
 select tests.se_connecter('quentin');
 select is(tests.executer($$update public.operations set etape = 'compromis' where id = pg_temp.op('a')$$), '1', 'Retour en Compromis');
 select is(tests.executer($$update public.operations set etape = 'travaux' where id = pg_temp.op('a')$$), '1', '… puis de nouveau Travaux');
@@ -116,7 +122,7 @@ select is(tests.executer($$update public.taches set echeance = '2027-02-01' wher
 select is(tests.executer($$update public.operations set date_accord_pret = '2027-01-20' where id = pg_temp.op('a')$$), '1', 'Accord déplacé encore');
 select is(tests.valeur($$select echeance::text || ' ' || echeance_auto from public.taches where operation_id = pg_temp.op('a') and ordre = 23$$), '2027-02-01 false', '… l''échéance changée à la main ne bouge plus');
 select is(tests.executer($$update public.operations set date_acte = private.aujourdhui() - 5 where id = pg_temp.op('a')$$), '1', 'La date de l''acte est saisie après coup');
-select is(tests.valeur($$select (echeance - private.aujourdhui())::text from public.taches where operation_id = pg_temp.op('a') and ordre = 24$$), '-3', '… ses tâches comptent alors depuis cette date');
+select is(tests.valeur($$select (echeance - private.aujourdhui())::text from public.taches where operation_id = pg_temp.op('a') and ordre = 24$$), pg_temp.dans(-3), '… ses tâches comptent alors depuis cette date');
 select tests.revenir();
 
 -- 4. Achat comptant, achat-revente, client interne ----------------------------------------------------------------
@@ -126,7 +132,7 @@ select is(tests.executer($$insert into public.operations (client_id, adresse, ch
 select tests.revenir();
 insert into ops select 'comptant', id from public.operations where adresse = '2 rue Comptant';
 select is(pg_temp.numeros(pg_temp.op('comptant')), '16,17,20,21,22,23', 'Achat comptant : 6 tâches, sans financement ni assurance');
-select is(tests.valeur($$select echeance::text from public.taches where operation_id = pg_temp.op('comptant') and ordre = 23$$), '2026-12-12', 'Devis signés : compromis + 11 jours');
+select is(tests.valeur($$select echeance::text from public.taches where operation_id = pg_temp.op('comptant') and ordre = 23$$), '2026-12-14', 'Devis signés : compromis + 11 jours, un samedi, donc le lundi');
 
 set local capsul.reprise = 'on';
 insert into public.clients (id, nom, type_client, charge_id) values ('0f000000-0000-4000-8000-0000000000e1', 'Interne TEST', 'interne', tests.uid('lucas'));
@@ -186,7 +192,7 @@ select tests.se_connecter('eloise');
 select is(tests.valeur($$select taches_a_preparer::text || ' ' || taches_ouvertes from public.operations_tableau where id = tests.id('operation_eloise')$$), 'true 0',
   'Une opération reprise n''a aucune tâche : elle est à préparer');
 select is(tests.valeur($$select count(*) || ' ' || min(titre) || ' ' || count(*) filter (where echeance < private.aujourdhui()) from public.modeles_etape(tests.id('operation_eloise'))$$),
-  '8 Collecter les 2 devis signés ' || (select count(*) from public.modeles_taches m where m.etape = 'compromis' and m.echeance_ref = 'date_etape' and date '2026-11-20' + m.echeance_jours < private.aujourdhui()),
+  '8 Collecter les 2 devis signés ' || (select count(*) from public.modeles_taches m where m.etape = 'compromis' and m.echeance_ref = 'date_etape' and pg_temp.ouvre(date '2026-11-20' + m.echeance_jours) < private.aujourdhui()),
   'La liste de l''étape en cours se lit avant d''être créée');
 set local capsul.reprise = 'on';
 insert into public.operations (client_id, adresse, charge_id, nature, etape) values (tests.id('client_quentin'), '5 rue Revente', tests.uid('quentin'), 'marchand', 'decoration');
@@ -207,7 +213,7 @@ select is(tests.valeur($$select public.preparer_taches_etape(tests.id('operation
 select is(tests.valeur($$select string_agg(ordre::text, ',' order by ordre) filter (where statut = 'faite') || ' ' || bool_and(traitee_par = tests.uid('eloise')) filter (where statut = 'faite')
                            from public.taches where operation_id = tests.id('operation_eloise')$$), '16,17,18 true', 'Les trois sont faites, par Eloïse');
 select is(tests.valeur($$select string_agg(ordre::text || ':' || coalesce((echeance - private.aujourdhui())::text, 'vide') || ':' || echeance_auto, ',' order by ordre) from public.taches
-                           where operation_id = tests.id('operation_eloise') and statut = 'a_faire' and ordre in (19, 23)$$), '19:7:false,23:vide:true',
+                           where operation_id = tests.id('operation_eloise') and statut = 'a_faire' and ordre in (19, 23)$$), '19:' || pg_temp.dans(7) || ':false,23:vide:true',
   'Une échéance déjà passée devient dans 7 jours ; celle qui attend une date l''attend toujours');
 select is(tests.valeur($$select public.preparer_taches_etape(tests.id('operation_eloise'), '{}')::text$$), 'erreur P0001 taches_deja_preparees', 'Une seule fois par étape');
 select is(tests.valeur($$select taches_a_preparer::text from public.operations_tableau where id = tests.id('operation_eloise')$$), 'false', 'Le dossier n''est plus à préparer');
@@ -299,13 +305,13 @@ select is(tests.valeur($$select (public.creer_client(jsonb_build_object('nom', '
 select tests.revenir();
 insert into ops select 'client', id from public.clients where nom = 'Nouveau Client';
 select is(tests.valeur($$select string_agg(ordre::text || ':' || echeance || ':' || (assigne_id = tests.uid('quentin'))::text, ',' order by ordre) from public.taches where client_id = pg_temp.op('client')$$),
-  '1:2026-12-27:true,2:2027-01-03:true', 'Ses deux tâches, à Quentin, comptées depuis la signature');
+  '1:2026-12-28:true,2:2027-01-04:true', 'Ses deux tâches, à Quentin, comptées depuis la signature, ramenées au lundi');
 select is(tests.valeur($$select string_agg((donnees->>'nb') || ' ' || (lien = '/clients/' || pg_temp.op('client'))::text, ',') from public.notifications where client_id = pg_temp.op('client') and type = 'taches_etape'$$), '2 true',
   'Quentin est prévenu une fois');
 update public.clients set date_signature_contrat = '2026-12-22', statut = 'off' where id = pg_temp.op('client');
 select is(tests.valeur($$select string_agg(statut, ',') from public.taches where client_id = pg_temp.op('client')$$), 'sans_objet,sans_objet', 'Client OFF : ses tâches types n''ont plus d''objet');
 update public.clients set statut = 'libre' where id = pg_temp.op('client');
-select is(tests.valeur($$select string_agg(statut || ' ' || echeance, ',' order by ordre) from public.taches where client_id = pg_temp.op('client')$$), 'a_faire 2026-12-27,a_faire 2027-01-03', '… de retour, elles se rouvrent');
+select is(tests.valeur($$select string_agg(statut || ' ' || echeance, ',' order by ordre) from public.taches where client_id = pg_temp.op('client')$$), 'a_faire 2026-12-28,a_faire 2027-01-04', '… de retour, elles se rouvrent');
 update public.clients set date_signature_contrat = '2026-12-24', charge_id = tests.uid('eloise') where id = pg_temp.op('client');
 select is(tests.valeur($$select string_agg(echeance || ' ' || (assigne_id = tests.uid('eloise'))::text, ',' order by ordre) from public.taches where client_id = pg_temp.op('client')$$),
   '2026-12-31 true,2027-01-07 true', 'Signature et chargé changés : échéances et responsable suivent');
@@ -329,7 +335,7 @@ update public.operations set date_compromis = '2026-12-05' where id = pg_temp.op
 delete from public.operation_membres where operation_id = pg_temp.op('import') and role = 'deco';
 select is(tests.valeur($$select string_agg(t.ordre || ':' || t.echeance || ':' || coalesce(u.full_name, 'à attribuer'), ', ' order by t.ordre)
                            from public.taches t left join public.users u on u.id = t.assigne_id where t.operation_id = pg_temp.op('import') and t.ordre in (18, 20)$$),
-  '18:2026-12-08:Quentin TEST, 20:2026-12-19:à attribuer', 'Import : date du compromis et déco changées dans Notion, échéances et responsable suivent');
+  '18:2026-12-08:Quentin TEST, 20:2026-12-21:à attribuer', 'Import : date du compromis et déco changées dans Notion, échéances et responsable suivent');
 update public.operations set statut = 'abandonnee', motif_abandon = 'archive_notion' where id = pg_temp.op('import');
 select is(tests.valeur($$select string_agg(distinct statut || ' ' || (traitee_par is null and traitee_le is not null)::text, ',') from public.taches where operation_id = pg_temp.op('import')$$),
   'sans_objet true', '… dossier abandonné : ses tâches n''ont plus d''objet');
