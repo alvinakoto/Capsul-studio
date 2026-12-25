@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SearchIcon, XIcon } from 'lucide-react'
 import { decritPar, styleErreur } from '@/components/clients/champs'
+import { Nom } from '@/components/ui/nom'
 
 // Choix d'un élément par son nom (lot 2 de la reprise de l'interface, décembre 2026) : on tape quelques lettres au lieu de
 // parcourir une liste de près de deux cents lignes. Un client (components/clients/ChoixClient.tsx), le dossier d'une tâche
@@ -84,7 +85,7 @@ export function ChoixParNom<T extends Propose>({ id, valeur, elements, chercher,
   if (!recherche && choisi) {
     return (
       <div className="flex min-h-[42px] items-center gap-2 rounded-[9px] border border-[var(--cs-line)] bg-white pl-3 pr-1.5 pointer-coarse:min-h-12" style={styleErreur(erreur)}>
-        <span className="min-w-0 flex-1 py-1 text-[14px] font-semibold [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}>{choisi.nom}</span>
+        <span className="min-w-0 flex-1 py-1 text-[14px] font-semibold [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}><Nom>{choisi.nom}</Nom></span>
         <button
           ref={bouton} id={id} type="button" className="cs-btn !h-[30px] shrink-0 px-2.5" disabled={desactive} aria-label={`${textes.changer} : ${choisi.nom}`}
           onClick={() => { focusVoulu.current = 'champ'; setOuverte(true) }}
@@ -156,7 +157,7 @@ export function ChoixParNom<T extends Propose>({ id, valeur, elements, chercher,
             className="flex cursor-pointer items-baseline justify-between gap-3 px-3 py-2 text-[13.5px] pointer-coarse:py-3"
             style={{ backgroundColor: i === actif ? 'var(--cs-ivory)' : undefined }}
           >
-            <span className="min-w-0 font-semibold [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}>{c.nom}</span>
+            <span className="min-w-0 font-semibold [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}><Nom>{c.nom}</Nom></span>
             {c.detail && <span className="cs-hint shrink-0">{c.detail}</span>}
           </li>
         ))}

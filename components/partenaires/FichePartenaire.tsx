@@ -25,6 +25,7 @@ import {
   messageErreurPartenaire, modifierPartenaire, type ModificationPartenaire, type Partenaire,
 } from '@/lib/supabase/partenaires'
 import { euros } from '@/lib/utils/format'
+import { Nom } from '@/components/ui/nom'
 
 // Page d'un partenaire (docs/v2/partenaires/README.md) : infos enregistrées seules, récapitulatif (première
 // brique du tableau de bord), opérations où il intervient, clients qu'il a apportés, association en lot.
@@ -107,7 +108,7 @@ export default function FichePartenaire({ donnees, recharger }: { donnees: Donne
 
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <h1 className="cs-h1 [overflow-wrap:anywhere]">{partenaire.nom}</h1>
+          <h1 className="cs-h1 [overflow-wrap:anywhere]"><Nom>{partenaire.nom}</Nom></h1>
           {!partenaire.actif && (
             <span className="cs-pill" style={{ backgroundColor: 'var(--cs-stone)', color: 'var(--cs-mist)' }}>Désactivé</span>
           )}
@@ -414,7 +415,7 @@ function BlocClients({ partenaire, clients, comptes, lectureSeule, onIndiquer }:
         <ul className="divide-y divide-[var(--cs-line-soft)]">
           {apportes.map((c) => (
             <li key={c.id} className="py-2.5">
-              <Link href={`/clients/${c.id}`} className="text-[14px] font-semibold hover:underline [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>{c.nom}</Link>
+              <Link href={`/clients/${c.id}`} className="text-[14px] font-semibold hover:underline [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}><Nom>{c.nom}</Nom></Link>
               <p className="text-[13px]" style={{ color: 'var(--cs-mist)' }}>{comptes.find((x) => x.id === c.chargeId)?.nom ?? 'Sans chargé'}</p>
             </li>
           ))}

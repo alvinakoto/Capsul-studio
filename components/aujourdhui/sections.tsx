@@ -15,6 +15,7 @@ import { LIBELLES_DATE, type DateOperation } from '@/lib/data/suivi'
 import { booleen, ecrireEtat, remettreListeAZero, useEtatGarde } from '@/lib/hooks/etatGarde'
 import type { Compte } from '@/lib/supabase/charge'
 import { modifierOperation, prochaineEcheance, texteEcheance, type LigneTableau } from '@/lib/supabase/operations'
+import { Nom } from '@/components/ui/nom'
 
 // Sections d'« Aujourd'hui » (lot 3 de la reprise de l'interface, décembre 2026) : les échéances des dossiers, dépassées
 // puis dans les 15 jours, et les dates à compléter, saisies sur place. Règles : lib/data/aujourdhui.ts. Les tâches ont leurs
@@ -58,7 +59,7 @@ function Dossier({ o }: { o: LigneTableau }) {
   return (
     <>
       <span className="block text-[15px] font-bold leading-snug [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}>{o.adresse}</span>
-      <span className="cs-sub block leading-snug [overflow-wrap:anywhere]">{[o.clientNom, o.villeNom].filter(Boolean).join(' · ')}</span>
+      <span className="cs-sub block leading-snug [overflow-wrap:anywhere]"><Nom>{[o.clientNom, o.villeNom].filter(Boolean).join(' · ')}</Nom></span>
     </>
   )
 }

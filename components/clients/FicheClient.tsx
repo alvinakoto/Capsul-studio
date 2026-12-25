@@ -39,6 +39,7 @@ import { euros } from '@/lib/utils/format'
 import { afficherTelephone, lienTel } from '@/lib/utils/telephone'
 import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
 import { useTachesDossier } from '@/lib/hooks/tachesDossier'
+import { Nom } from '@/components/ui/nom'
 
 // Fiche d'un client (spécification v2, section 9, écran 5 ; lot 2 de la reprise de l'interface, docs/v2/interface) :
 // même modèle que la fiche d'une opération. Son numéro et l'essentiel en tête, ses opérations, ses tâches (sprint 4) et le
@@ -254,7 +255,7 @@ export default function FicheClient({
     <div className={`${LARGEUR_FICHE} pb-16 pt-4 sm:pt-8`}>
       <EnTeteFiche
         retour={{ href: '/clients', libelle: 'Clients' }}
-        titre={<ChampModifiable carte crayon libelle="Nom affiché" lectureSeule={lectureSeule} largeur={420} valeur={client.nom} contenu={() => <EditeurNom {...commun} />} />}
+        titre={<ChampModifiable carte crayon libelle="Nom affiché" lectureSeule={lectureSeule} largeur={420} valeur={<Nom>{client.nom}</Nom>} contenu={() => <EditeurNom {...commun} />} />}
         infos={(
           <>
             <ChampModifiable

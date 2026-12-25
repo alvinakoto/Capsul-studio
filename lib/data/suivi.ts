@@ -69,7 +69,7 @@ export const LIBELLES_TYPE_CLIENT: Record<TypeClient, string> = {
 
 /** Origines dans l'ordre de la base. « inconnue » est réservée à la reprise de Notion (la base la refuse ailleurs). */
 export const ORIGINES = [
-  'site', 'publicite', 'recommandation_client', 'partenaire', 'reseaux_sociaux', 'reseau_equipe', 'autre', 'inconnue',
+  'site', 'publicite', 'recommandation_client', 'partenaire', 'linkedin', 'reseaux_sociaux', 'reseau_equipe', 'autre', 'inconnue',
 ] as const
 export type Origine = (typeof ORIGINES)[number]
 
@@ -82,7 +82,8 @@ export const LIBELLES_ORIGINE: Record<Origine, string> = {
   publicite: 'Publicité',
   recommandation_client: 'Recommandation client',
   partenaire: 'Partenaire',
-  reseaux_sociaux: 'Réseaux sociaux',
+  linkedin: 'LinkedIn',
+  reseaux_sociaux: 'Autres réseaux sociaux',
   reseau_equipe: 'Réseau de l’équipe',
   autre: 'Autre',
   inconnue: 'Inconnue',

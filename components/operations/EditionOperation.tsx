@@ -29,6 +29,7 @@ import {
   type ColonnesOperation, type LigneTableau,
 } from '@/lib/supabase/operations'
 import { dateLongue } from '@/lib/utils/dates'
+import { Nom } from '@/components/ui/nom'
 
 // Modification rapide des opérations (colonnes, cartes et liste ; docs/v2/modification-rapide) :
 // adresse, ville, type de bien, référent, date de la prochaine échéance, dates à compléter, « Projet supp. » et motif
@@ -327,8 +328,8 @@ export function CarteOperationModifiable({ o, avecEtape, avecClient, compacte = 
 
       <p className="cs-sub leading-snug [overflow-wrap:anywhere]">
         {avecClient && (fenetres
-          ? <Link href={`/clients/${o.clientId}`} className="hover:underline underline-offset-2">{o.clientNom}</Link>
-          : o.clientNom)}
+          ? <Link href={`/clients/${o.clientId}`} className="hover:underline underline-offset-2"><Nom>{o.clientNom}</Nom></Link>
+          : <Nom>{o.clientNom}</Nom>)}
         {avecClient && o.villeNom && ' · '}
         {o.villeNom && (
           <ChampModifiable
@@ -424,7 +425,7 @@ export function colonnesOperations(liste: ListeOperations, onglet: Onglet, charg
     },
     {
       cle: 'client', libelle: 'Client', tri: (o) => o.clientNom,
-      rendu: (o) => <Link href={`/clients/${o.clientId}`} className="hover:underline underline-offset-2" style={{ color: 'var(--cs-ink)' }}>{o.clientNom}</Link>,
+      rendu: (o) => <Link href={`/clients/${o.clientId}`} className="hover:underline underline-offset-2" style={{ color: 'var(--cs-ink)' }}><Nom>{o.clientNom}</Nom></Link>,
     },
     {
       cle: 'etape', libelle: 'Étape', tri: (o) => rangEtape(o.etape),

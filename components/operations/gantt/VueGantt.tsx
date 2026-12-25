@@ -316,14 +316,15 @@ export default function VueGantt({ idsVisibles, comptes, moi }: {
   const fermer = () => {
     const id = selection
     setSelection(null)
-    if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-ouvrir="${id}"]`)?.focus())
+    // Le clavier revient à la ligne sans rien faire défiler : le Gantt reste où on l'a laissé
+    if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-ouvrir="${id}"]`)?.focus({ preventScroll: true }))
   }
   /** Après la confirmation de la limite de prêt : le focus revient d'où elle est partie. */
   const rendreFocusPret = (id: string, origine: 'gantt' | 'panneau') => requestAnimationFrame(() => {
     const cible = origine === 'panneau'
       ? document.getElementById('gantt-date_limite_pret')
       : document.querySelector<HTMLElement>(`[data-op="${id}"][data-prise="date_limite_pret"]`)
-    cible?.focus()
+    cible?.focus({ preventScroll: true })
   })
 
   // ─── Écritures, annulation ────────────────────────────────────────────────

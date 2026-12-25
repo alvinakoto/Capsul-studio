@@ -20,6 +20,7 @@ import { euros } from '@/lib/utils/format'
 import { booleen, parmi, texte, useEtatGarde } from '@/lib/hooks/etatGarde'
 import { useDefilementGarde } from '@/lib/hooks/defilementGarde'
 import { useTitrePage } from '@/lib/hooks/titrePage'
+import { Nom } from '@/components/ui/nom'
 
 // Écran Partenaires (décembre 2026, demande d'Alvin, docs/v2/partenaires/README.md), derrière le drapeau
 // SUIVI_ACTIF : la liste des partenaires avec, pour chacun, ses opérations et les clients qu'il a apportés.
@@ -195,7 +196,7 @@ function CartePartenaire({ ligne: { partenaire: p, recap: r } }: { ligne: Ligne 
       className="cs-card flex h-full flex-col gap-1.5 p-4 transition-colors hover:border-[var(--cs-mist)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cs-navy)]"
     >
       <div className="flex items-start justify-between gap-3">
-        <h2 className="cs-h3 min-w-0 [overflow-wrap:anywhere]">{p.nom}</h2>
+        <h2 className="cs-h3 min-w-0 [overflow-wrap:anywhere]"><Nom>{p.nom}</Nom></h2>
         {!p.actif && <Desactive />}
       </div>
       <p className="text-[13px] font-medium" style={{ color: 'var(--cs-mist)' }}>

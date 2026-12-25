@@ -242,7 +242,7 @@ create table public.clients (
   villes_hors_catalogue text[] not null default '{}',                            -- Niort…
   notes text check (char_length(notes) <= 5000),
   origine text not null default 'inconnue' check (origine in ('site','publicite','recommandation_client',
-    'partenaire','reseaux_sociaux','reseau_equipe','autre','inconnue')),         -- 'inconnue' : reprise seulement
+    'partenaire','linkedin','reseaux_sociaux','reseau_equipe','autre','inconnue')),         -- 'inconnue' : reprise seulement
   apporteur_partenaire_id uuid references public.partenaires(id) on delete restrict,
   parrain_client_id uuid references public.clients(id) on delete restrict,
   origine_precision text check (char_length(origine_precision) <= 200),

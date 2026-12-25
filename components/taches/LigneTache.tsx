@@ -5,6 +5,7 @@ import { CheckIcon, ChevronDownIcon } from 'lucide-react'
 import { Initiales } from '@/components/ui/initiales'
 import { dateTache, type Tache } from '@/lib/data/taches'
 import type { Compte } from '@/lib/supabase/charge'
+import { Nom } from '@/components/ui/nom'
 
 // Une tâche dans une liste (v2, sprint 4) : sa case, son titre, pour qui quand ce n'est pas moi, et quand. La case la coche ;
 // tout le reste de la ligne ouvre son panneau. Partagé par la fiche d'une opération, celle d'un client, « Aujourd'hui » et la
@@ -77,7 +78,7 @@ export function LigneTache({
           >
             <span className="min-w-0 flex-1">
               <span className="block text-[14.5px] font-semibold leading-snug [overflow-wrap:anywhere] group-hover:underline underline-offset-2 pointer-coarse:text-[15px]" style={{ color: 'var(--cs-navy)' }}>{t.titre}</span>
-              {dossier && <span className="mt-px block text-[13px] font-medium leading-snug [overflow-wrap:anywhere] pointer-coarse:text-[13.5px]" style={{ color: 'var(--cs-mist)' }}>{dossier}</span>}
+              {dossier && <span className="mt-px block text-[13px] font-medium leading-snug [overflow-wrap:anywhere] pointer-coarse:text-[13.5px]" style={{ color: 'var(--cs-mist)' }}><Nom>{dossier}</Nom></span>}
               {/* Sur la fiche d'une opération, la date passe sous le titre quand la place manque */}
               {date && !dossier && <span className="mt-px block text-[13px] leading-snug @min-[33rem]:hidden pointer-coarse:text-[13.5px]" style={styleDate}>{date.texte}</span>}
             </span>

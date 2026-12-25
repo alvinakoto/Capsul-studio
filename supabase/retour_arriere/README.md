@@ -864,3 +864,14 @@ Mêmes étapes que les autres (sections 2 à 5), même renommage par `git mv`.
 - **Verrous** : aucune policy, aucune table modifiée.
 
 Essais sur le banc local : refus d'`annulation_rappels` jouée avant, refus sur une fonction inattendue (schéma inchangé), annulation (empreintes identiques à la même base sans la migration), refus la seconde fois, réapplication (empreintes identiques), puis les trois annulations du sprint 4 dans l'ordre. 0 échec.
+
+## 19. Annulation de l'origine LinkedIn (25 décembre 2026)
+
+Migration sur la recette depuis le 25 décembre 2026 (version `20261225172355`), pas en production.
+
+| Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
+|---|---|---|---|
+| `*_v2_origine_linkedin.sql` | `annulation_origine_linkedin` | « LinkedIn » parmi les origines d'un client | indépendante ; avant `annulation_squelette` |
+
+- **Ce qui est perdu** : rien. **Application d'abord** : l'écran ne doit plus proposer LinkedIn.
+- **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois ou tant qu'un client a cette origine.

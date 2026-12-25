@@ -10,6 +10,7 @@ import { useSuiviActif } from './suivi'
 import { useUtilisateur } from './utilisateur'
 import { TITRES_TROUVABLE, chercherPartout, indexer, lienTrouvable, premiers, type Index, type Trouvable, type TypeTrouvable } from '@/lib/data/rechercheGlobale'
 import { chargerTrouvables } from '@/lib/supabase/recherche'
+import { Nom } from '@/components/ui/nom'
 
 // « Rechercher » : un seul champ pour les clients, les opérations, les fiches et les partenaires (lot 3 de la reprise de
 // l'interface, décembre 2026). Ouvert par la barre latérale, par ⌘K ou Ctrl+K partout, et par la loupe
@@ -257,8 +258,8 @@ function Ligne({ t }: { t: Pick<Trouvable, 'type' | 'titre' | 'detail' | 'marque
     <>
       <Icone size={17} strokeWidth={1.9} className="shrink-0" style={{ color: 'var(--cs-mist)' }} aria-hidden="true" />
       <span className="min-w-0 flex-1">
-        <span className="block text-[14.5px] font-semibold leading-snug [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}>{t.titre}</span>
-        {t.detail && <span className="block text-[13px] leading-snug [overflow-wrap:anywhere]" style={{ color: 'var(--cs-mist)' }}>{t.detail}</span>}
+        <span className="block text-[14.5px] font-semibold leading-snug [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}><Nom>{t.titre}</Nom></span>
+        {t.detail && <span className="block text-[13px] leading-snug [overflow-wrap:anywhere]" style={{ color: 'var(--cs-mist)' }}><Nom>{t.detail}</Nom></span>}
       </span>
       {t.marque && <span className="shrink-0 text-[13px] font-medium" style={{ color: 'var(--cs-mist)' }}>{t.marque}</span>}
     </>

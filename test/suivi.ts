@@ -96,7 +96,7 @@ const partenaires = table(squelette, 'public.partenaires')
   verifier('Libellés des 7 statuts de Notion', Object.keys(LIBELLES_STATUT_CLIENT).length, 7)
   verifier('Types de client : contrainte clients.type_client', [...TYPES_CLIENT], codes(clients, 'type_client'))
   verifier('Libellés des types de client', Object.keys(LIBELLES_TYPE_CLIENT), [...TYPES_CLIENT])
-  verifier('Origines : contrainte clients.origine', [...ORIGINES], codes(clients, 'origine'))
+  verifier('Origines : contrainte clients.origine', [...ORIGINES], codes(migration('_v2_origine_linkedin.sql'), 'origine'))
   verifier('Origines saisies : sans « inconnue »', ORIGINES_SAISIES, ORIGINES.filter((o) => o !== 'inconnue'))
   verifier('Libellés des origines', Object.keys(LIBELLES_ORIGINE), [...ORIGINES])
   verifier('Exploitations recherchées : contrainte clients.exploitations_recherchees',

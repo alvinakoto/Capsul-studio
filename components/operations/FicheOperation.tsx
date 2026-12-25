@@ -38,6 +38,7 @@ import {
 import { afficherTelephone, lienTel } from '@/lib/utils/telephone'
 import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
 import { useTachesDossier } from '@/lib/hooks/tachesDossier'
+import { Nom } from '@/components/ui/nom'
 
 // Fiche d'une opération (spécification v2, section 9, écran 3 ; lot 2 de la reprise de l'interface, docs/v2/interface) :
 // où en est l'opération et ce qui presse, les tâches puis le fil au centre, les infos à droite, en lecture. Un seul bouton
@@ -264,7 +265,7 @@ export default function FicheOperation({
           infos={(
             <>
               <PastilleStatutOperation statut={operation.statut} />
-              <Link href={`/clients/${client.id}`} className="cs-cible font-semibold hover:underline underline-offset-2" style={{ color: 'var(--cs-navy)' }}>{client.nom}</Link>
+              <Link href={`/clients/${client.id}`} className="cs-cible font-semibold hover:underline underline-offset-2" style={{ color: 'var(--cs-navy)' }}><Nom>{client.nom}</Nom></Link>
               <InfoEnTete libelle="Ville" valeur={ville} manque="Ville" lectureSeule={lectureSeule} contenu={() => <EditeurVille villeId={operation.villeId} villeAutre={operation.villeAutre} villes={villes} enregistrer={enregistrer} />} />
               <InfoEnTete libelle="Type de bien" valeur={typeBien} manque="Type de bien" lectureSeule={lectureSeule} contenu={() => <EditeurTypeBien typeBien={operation.typeBien} enregistrer={enregistrer} />} />
               <span className="max-sm:hidden">

@@ -23,6 +23,7 @@ import {
   etatPlanification, listerMentionsNonLues, listerNotifications, mailsReels, marquerLue, toutMarquerLu, type Incident,
   type Notification,
 } from '@/lib/supabase/notifications'
+import { Nom } from '@/components/ui/nom'
 
 // Page Notifications (v2, sprint 3, spécification section 6), derrière le drapeau SUIVI_ACTIF. En tête, « On vous
 // attend » : les mentions pas encore lues, même anciennes. Puis les autres notifications du compte, de la plus récente
@@ -248,7 +249,7 @@ function LigneNotification({ n, comptes, mailsSimules, onOuvrir }: {
             {texteNotification(n, (id) => comptes.find((c) => c.id === id)?.nom ?? null)}
             {!n.lueLe && <span className="sr-only"> (non lue)</span>}
           </span>
-          {dossier && <span className="block text-[13px] [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}>{dossier}</span>}
+          {dossier && <span className="block text-[13px] [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}><Nom>{dossier}</Nom></span>}
           {extrait && <span className="mt-0.5 block text-[13px] [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>« {extrait} »</span>}
           <span className="cs-hint mt-0.5 flex flex-wrap items-center gap-x-2">
             <Quand iso={n.creeLe} />

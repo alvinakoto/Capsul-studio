@@ -9,6 +9,7 @@ import { EtatBloc, useInscriptions, type Inscrire } from './blocs'
 import { Feuille, FeuilleContenu } from '@/components/ui/feuille'
 import { useEcran } from '@/components/ui/tableau'
 import type { StatutEnregistrement } from '@/lib/hooks/enregistrementAuto'
+import { Nom } from '@/components/ui/nom'
 
 // Modification sur place, dans les listes (Clients, Opérations ; docs/v2/modification-rapide) et sur les fiches
 // (docs/v2/interface, lot 2) : les infos se lisent, un clic sur l'une d'elles la modifie, sans quitter l'écran.
@@ -305,7 +306,7 @@ export function TitreModifiable({ href, titre, balise: Balise = 'h2', carte = fa
   return (
     <div className="flex min-w-0 items-start gap-0.5">
       <Balise className={`cs-h3 min-w-0 [overflow-wrap:anywhere] ${carte ? 'pt-1' : 'pt-px'}`}>
-        <Link href={href} className={carte ? LIEN_CARTE : 'inline-block py-[3px] hover:underline underline-offset-2'} style={{ color: 'var(--cs-navy)' }}>{titre}</Link>
+        <Link href={href} className={carte ? LIEN_CARTE : 'inline-block py-[3px] hover:underline underline-offset-2'} style={{ color: 'var(--cs-navy)' }}><Nom>{titre}</Nom></Link>
       </Balise>
       <CrayonOuCadenas {...action} className={carte ? COIN_CARTE : ''} />
     </div>
