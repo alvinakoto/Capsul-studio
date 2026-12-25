@@ -8,10 +8,11 @@ La première moitié du sprint est à part : « Aujourd'hui », la recherche et 
 |---|---|
 | Migration `v2_taches` (les 46 tâches types, création, échéances, droits) | éprouvée sur le banc ; **sur la recette depuis le 24 décembre 2026** (version `20261224085836`) ; pas en production |
 | Migration `v2_rappels` (rappels, mail du matin) | éprouvée sur le banc et avec un vrai pg_cron ; **sur la recette depuis le 24 décembre 2026** (version `20261224085945`) ; pas en production |
+| Migration `v2_regles_echeances` (hors week-end, rappel du compromis, section 9) | éprouvée sur le banc ; **sur la recette depuis le 24 décembre 2026** (version `20261224185822`) ; pas en production |
 | Écrans, derrière `SUIVI_ACTIF` | écrits ; vérifiés dans un navigateur, sur ordinateur et sur téléphone |
 | Copie vers la production | reprend les tâches (`copier-vers-production.ts`) |
-| Recette d'Alvin | à faire (section 7.2) |
-| Écarts à la spécification | à valider (section 5) |
+| Recette d'Alvin | faite les 24 et 25 décembre 2026, les 8 points validés (section 7.2) |
+| Écarts à la spécification | les 12 validés par Alvin le 25 décembre 2026 (section 5) |
 
 ## 1. Les quatre choix (validés)
 
@@ -91,7 +92,7 @@ Fichier : `supabase/migrations/20261224000000_v2_rappels.sql`. Annulation : `ann
 - **Action qui ouvre une fenêtre depuis un menu** : `useApresFermeture()` (`lib/hooks/apresFermeture.ts`), sinon le clavier perd sa place. `Feuille` rend le focus au bouton qui l'a ouverte.
 - **Retour après connexion** : `cheminInterne()` (`lib/utils/suite.ts`) n'accepte qu'un chemin de Studio.
 
-## 5. Écarts à la spécification, à valider
+## 5. Écarts à la spécification (validés par Alvin le 25 décembre 2026)
 
 1. **Préparer un dossier** : la feuille « Cochez ce qui est déjà fait » remplace le bouton « Générer les tâches de l'étape en cours », et se propose à chaque étape sans tâche.
 2. **Une tâche s'ouvre par un appui sur son nom** : ni menu, ni appui long, un geste caché de moins.
@@ -149,7 +150,7 @@ Sur un client d'essai (« ESSAI Tâches »), retiré ensuite avec ton accord.
 | 7 | Ouvrir la page Notifications un matin de semaine | « Simulé ce matin à 7 h 30 », une seule fois ; « Voir celui d'aujourd'hui » en montre le contenu |
 | 8 | « En faire une tâche » sur un commentaire | « Tâche créée pour … » dans le fil |
 
-**Résultats du 24 décembre 2026.** Points 1 à 6 et 8 validés à l'écran et contrôlés en base. Point 7 : mail simulé à 10 h 30 le jour de la mise en place ; reste le passage de 7 h 30 le lendemain, à contrôler.
+**Résultats du 24 décembre 2026.** Points 1 à 6 et 8 validés à l'écran et contrôlés en base. Point 7 : mail simulé à 10 h 30 le jour de la mise en place, puis à 7 h 30 le lendemain, une seule fois (4 mails simulés, 4 personnes sans rien à lire, aucun incident). Client d'essai retiré le 24 décembre avec l'accord d'Alvin : 168 clients et 154 opérations, comme avant.
 
 Corrigé après la recette :
 - **Aperçu du mail du matin** : le mail avait sa propre barre de défilement dans la fenêtre (cadre trop court de 2 px). Seule la fenêtre défile.
