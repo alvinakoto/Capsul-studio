@@ -19,7 +19,7 @@ import {
   LIBELLES_ROLE_PARTENAIRE, LIBELLES_STATUT_OPERATION, MODES_FINANCEMENT, MONTANTS_OPERATION, MOTIFS_ABANDON, MOTIFS_ABANDON_SAISIS,
   NATURES_OPERATION, ROLES_INTERVENANT, ROLES_INTERVENANT_SAISIS, ROLES_PARTENAIRE_OPERATION, STATUTS_OPERATION, etapeSuivante, jalon,
 } from '../lib/data/suivi'
-import { CHAMPS_MODIFICATION, dateCourte, texteEvenement, type ContexteFil } from '../lib/data/activites'
+import { CHAMPS_MODIFICATION, dateCourte, texteDocuments, texteEvenement, type ContexteFil } from '../lib/data/activites'
 import {
   dateDeLaLigne, erreurAdresseOperation, erreurVilleAutre, fusionnerColonnes,
   initiales, joursEntre, liensEcrire, messageErreurOperation, peutChangerReferent, peutModifierOperation, prochaineEcheance,
@@ -105,7 +105,7 @@ verifier('Champs d’une ligne « modification » : ceux du trigger, dans l’or
 
 // Chaque événement écrit par la base a un texte (sauf le titre générique)
 const evenements = codes(activites, 'evenement')
-const ctxVide: ContexteFil = { nomCompte: () => null, nomPartenaire: () => null, nomVille: () => null, nomFiche: () => null, nomClient: () => null }
+const ctxVide: ContexteFil = { nomCompte: () => null, nomPartenaire: () => null, nomVille: () => null, nomFiche: () => null, nomClient: () => null, document: () => null }
 verifier('Tous les événements de la base ont un texte',
   evenements.filter((e) => texteEvenement({ evenement: e, auteurId: null, donnees: {} }, ctxVide).titre === 'Événement'), [])
 
@@ -179,6 +179,7 @@ const ctx: ContexteFil = {
   nomVille: (id) => (id === 'reims' ? 'Reims' : null),
   nomFiche: (id) => (id === 'fiche1' ? '12 rue de l’Essai' : null),
   nomClient: (id) => (id === 'c2' ? 'Martin Exemple' : null),
+  document: (id) => (id.startsWith('d') ? { id, nom: `Devis ${id}.pdf`, mime: 'application/pdf', supprimeLe: null } : null),
 }
 const texte = (evenement: string, donnees: Record<string, unknown>, auteurId: string | null = 'q') =>
   texteEvenement({ evenement, auteurId, donnees }, ctx)
@@ -215,6 +216,14 @@ verifier('Tâche faite d’un commentaire : pour quelqu’un, pour soi, à attri
   texte('tache_creee', { titre: 'Refaire les 3D', assigne: 'e' }).titre, texte('tache_creee', { titre: 'Refaire les 3D', assigne: 'q' }).titre,
   texte('tache_creee', { titre: 'Refaire les 3D', assigne: null }).titre,
 ], ['Tâche créée pour Eloïse TEST : Refaire les 3D', 'Tâche créée : Refaire les 3D', 'Tâche créée, à attribuer : Refaire les 3D'])
+{
+  const document = (id: string, categorie: string) => ({ evenement: 'document_ajoute', donnees: { document_id: id, categorie } })
+  const dit = (t: ReturnType<typeof texteDocuments>) => [t.titre, t.documents?.map((d) => d.nom), t.caches]
+  verifier('Document ajouté : son type, son nom en lien', dit(texte('document_ajoute', { document_id: 'd1', categorie: 'devis' }, 'q')), ['Devis ajouté', ['Devis d1.pdf'], 0])
+  verifier('… que la personne n’a pas le droit de voir : le type seul', dit(texte('document_ajoute', { document_id: 'x', categorie: 'financement' }, 'q')), ['Pièce de financement ajoutée', [], 0])
+  verifier('Document supprimé, rétabli', [dit(texte('document_supprime', { document_id: 'd1', categorie: 'offre' }, 'q'))[0], dit(texte('document_retabli', { document_id: 'd1', categorie: 'photo' }, 'q'))[0]], ['Offre supprimée', 'Photo rétablie'])
+  verifier('Plusieurs ajoutés ensemble', dit(texteDocuments([document('d1', 'devis'), document('x', 'financement'), document('d2', 'devis')], ctx)), ['3 documents ajoutés', ['Devis d1.pdf', 'Devis d2.pdf'], 1])
+}
 verifier('Opération reprise de Notion : sans détail', texte('import_notion', { notion_ref: 'suivi_projets:x', base: 'suivi_projets' }, null),
   { titre: 'Repris de Notion', details: [] })
 verifier('Interaction client reprise : type, texte et auteur dans Notion',
@@ -252,6 +261,7 @@ const cas: [string, unknown, RegExp][] = [
   ['client changé par un non-admin', erreur('P0001', 'changement_client_reserve'), /Seuls les admins/],
   ['référent inactif', erreur('P0001', 'compte_inactif'), /référent n’a plus de compte actif/],
   ['réattribution', erreur('P0001', 'reattribution_reservee'), /référent en place/],
+  ['se nommer référent chez le client d’un collègue', erreur('P0001', 'referent_reserve'), /demandez-lui, ou à un admin/],
   ['référent obligatoire', erreur('23514', 'new row for relation "operations" violates check constraint "operations_referent_check"'), /toujours un référent/],
   ['ville en double', erreur('23514', 'violates check constraint "operations_ville_check"'), /pas les deux/],
   ['ville trop courte', erreur('23514', 'violates check constraint "operations_ville_autre_check"'), /La ville fait de 2 à 80/],

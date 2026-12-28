@@ -148,7 +148,8 @@ select is(tests.valeur($$select vide::text from public.mon_resume()$$), 'true', 
 select tests.se_connecter('eloise');
 select is(tests.compter($$select 1 from public.mon_resume()$$), '0', 'Eloïse, pas encore servie, ne voit rien');
 select tests.revenir();
-insert into private.resumes_envoyes (user_id, jour) select u.id, date '2026-12-28' from public.users u where u.actif;
+-- (déjà fait pour quelqu'un quand ce test tourne le 28 décembre 2026)
+insert into private.resumes_envoyes (user_id, jour) select u.id, date '2026-12-28' from public.users u where u.actif on conflict do nothing;
 select is(private.resume_a_envoyer('2026-12-28 08:00+00')::text, 'false', 'Tout le monde est servi : la route n''est plus appelée');
 
 -- 6. Tâches planifiées -----------------------------------------------------------------------------------------------

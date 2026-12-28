@@ -72,20 +72,23 @@ export function ElementMenu({ icone, detail, danger = false, onChoisir, children
   )
 }
 
-/** Lien du menu : page de l'application, appel (tel:), ou adresse externe dans un nouvel onglet. */
-export function LienMenu({ icone, detail, href, externe = false, children }: {
+/** Lien du menu : page de l'application, appel (tel:), fichier à enregistrer, ou adresse externe dans un nouvel onglet. */
+export function LienMenu({ icone, detail, href, externe = false, telechargement = false, children }: {
   icone: LucideIcon
   detail?: ReactNode
   href: string
   externe?: boolean
+  /** Un fichier envoyé en pièce jointe, pas une page : <Link> le chargerait d'avance (sans `download`, voir LienDocument). */
+  telechargement?: boolean
   children: ReactNode
 }) {
   const interieur = <Contenu icone={icone} detail={detail}>{children}</Contenu>
   return (
     <DropdownMenu.Item asChild className={CLASSE_ELEMENT} style={{ color: 'var(--cs-navy)' }}>
-      {href.startsWith('/')
-        ? <Link href={href}>{interieur}</Link>
-        : <a href={href} {...(externe ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{interieur}</a>}
+      {telechargement ? <a href={href}>{interieur}</a>
+        : href.startsWith('/')
+          ? <Link href={href}>{interieur}</Link>
+          : <a href={href} {...(externe ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{interieur}</a>}
     </DropdownMenu.Item>
   )
 }

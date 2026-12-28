@@ -6,13 +6,15 @@
 --   - sprint 3 (v2_fil_notifications) : activites ouverte aux commentaires, notifications en lecture de ses propres
 --     lignes (droits testés dans 15_fil_notifications.sql) ;
 --   - sprint 4 (v2_taches) : taches ouverte à l'équipe, modeles_taches en lecture, et en écriture aux admins (droits
---     testés dans 18_taches.sql).
+--     testés dans 18_taches.sql) ;
+--   - sprint 5 (v2_documents) : documents ouverte à l'équipe, pièces confidentielles à part (droits testés dans
+--     22_documents.sql).
 --   Ce fichier garde les autres tables fermées, et anon sans aucun droit sur toutes.
 -- Sources : spécification 2.3 à 2.5, conventions de la section 2 (« Ordre », « Chaque nouvelle table »), 2.9.
 -- Jeu de test : operation_eloise (client_eloise, référente eloise) et ses 2 intervenants existent déjà.
 begin;
 set local client_min_messages = warning;
-select plan(31);
+select plan(27);
 
 -- Une insertion plausible par table, jouée sous chaque compte (auth.uid() = le compte connecté)
 -- lecture_ouverte, ecriture_ouverte : tables ouvertes par un sprint suivant (testées ailleurs pour les comptes)
@@ -43,6 +45,7 @@ update insertions set lecture_ouverte = true, ecriture_ouverte = true where t in
 update insertions set lecture_ouverte = true, ecriture_ouverte = true where t = 'activites';
 update insertions set lecture_ouverte = true where t = 'notifications';
 update insertions set lecture_ouverte = true, ecriture_ouverte = true where t in ('taches', 'modeles_taches');
+update insertions set lecture_ouverte = true, ecriture_ouverte = true where t = 'documents';
 grant select on insertions to authenticated, anon;
 
 -- 1. Un membre actif, référente de l'opération du jeu de test, ne lit rien et n'insère rien dans les tables

@@ -41,3 +41,43 @@ export function integrer<T extends LigneOrdonnee>(liste: T[], e: T, complet: boo
   if (!complet && dernier && plusAncien(e, dernier)) return liste
   return [...liste, e].sort(ordreFil)
 }
+
+const MINUTES_ENSEMBLE = 10
+
+interface LigneDocument extends LigneOrdonnee {
+  evenement: string | null
+  auteurId: string | null
+  operationId: string | null
+  donnees: Record<string, unknown>
+}
+
+/**
+ * Lignes affichées du fil. Des documents ajoutés ensemble (à la suite, par la même personne, dans le même dossier, en moins
+ * de dix minutes) n'en font qu'une (« 3 documents ajoutés : … »), du premier ajouté au dernier. Un document supprimé puis
+ * repris aussitôt par la même personne n'en laisse aucune. Le reste, une ligne chacun.
+ */
+export function regrouperDocuments<T extends LigneDocument>(liste: T[]): T[][] {
+  const lignes: T[][] = []
+  const annulees = suppressionsAnnulees(liste)
+  for (const e of liste) {
+    if (annulees.has(e.id)) continue
+    const groupe = lignes[lignes.length - 1]
+    const dernier = groupe?.[groupe.length - 1]   // le plus récent du groupe : le fil se lit à rebours
+    if (e.evenement === 'document_ajoute' && dernier?.evenement === 'document_ajoute' && e.auteurId === dernier.auteurId
+      && e.operationId === dernier.operationId && instant(dernier) - instant(e) < MINUTES_ENSEMBLE * 60_000) groupe.unshift(e)
+    else lignes.push([e])
+  }
+  return lignes
+}
+
+/** « Annuler » après une suppression : la base garde les deux événements, qui préviennent les écrans ouverts ailleurs. */
+function suppressionsAnnulees(liste: LigneDocument[]): Set<number> {
+  const annulees = new Set<number>()
+  liste.forEach((e, i) => {
+    if (e.evenement !== 'document_retabli') return
+    const avant = liste.slice(i + 1).find((x) => x.evenement?.startsWith('document_') && x.donnees?.document_id === e.donnees?.document_id)
+    if (avant?.evenement !== 'document_supprime' || avant.auteurId !== e.auteurId || instant(e) - instant(avant) >= MINUTES_ENSEMBLE * 60_000) return
+    annulees.add(e.id).add(avant.id)
+  })
+  return annulees
+}

@@ -2,12 +2,13 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { ArrowUpRightIcon } from 'lucide-react'
+import { ArrowUpRightIcon, FileDownIcon } from 'lucide-react'
 import { GestionEquipe, GestionFiche, GestionPartenaires, resumeFiche } from './EquipeOperation'
 import {
   EditeurAdresse, EditeurDate, EditeurLiens, EditeurModeFinancement, EditeurMontants, EditeurNature, EditeurProjetSupp, EditeurToutesDates,
   EditeurTypeBien, EditeurVille, LIENS_OPERATION, type EnregistrerColonnes,
 } from './editeurs'
+import { useGarderFiche } from '@/components/documents/AjoutDocuments'
 import { SectionPanneau } from '@/components/suivi/edition'
 import { BoutonAjout, BoutonSection, CarteInfos, LigneInfo, PanneauxInfos, SectionInfos, useSaisieGardee, type DefinitionPanneau } from '@/components/suivi/fiche'
 import { Initiales } from '@/components/ui/initiales'
@@ -331,6 +332,7 @@ function SectionPartenaires({ partenairesOperation, partenaires, lectureSeule, o
 }
 
 function SectionFiche({ operation: o, fichesClient, comptes, lectureSeule, ouvrir }: PropsSection) {
+  const garder = useGarderFiche()
   if (!o.ficheId) return null
   const retenue = fichesClient.find((f) => f.id === o.ficheId) ?? null
   return (
@@ -338,6 +340,12 @@ function SectionFiche({ operation: o, fichesClient, comptes, lectureSeule, ouvri
       <div className="py-[5px] text-[13.5px] leading-snug pointer-coarse:py-[13px]">
         <Link href={`/projets/${o.ficheId}`} className={`font-semibold text-[var(--cs-navy)] [overflow-wrap:anywhere] ${LIEN_INFO}`}>{retenue?.nom ?? 'Ouvrir la fiche'}</Link>
         {retenue && <p className="cs-hint mt-0.5">{resumeFiche(retenue, comptes)}</p>}
+        {garder && (
+          <button type="button" className="cs-ajout mt-1" title="Range dans les documents la fiche telle qu’elle est aujourd’hui" onClick={() => garder(o.id)}>
+            <FileDownIcon size={14} strokeWidth={2.2} className="shrink-0" aria-hidden="true" />
+            Garder la fiche en PDF
+          </button>
+        )}
       </div>
     </SectionInfos>
   )

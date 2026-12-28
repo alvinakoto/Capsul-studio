@@ -11,6 +11,8 @@ import InfosClient, { apporteurDuClient, type PanneauClient } from './InfosClien
 import OperationsClient from './OperationsClient'
 import PastilleStatut from './PastilleStatut'
 import { Alerte } from './champs'
+import CarteDocuments from '@/components/documents/CarteDocuments'
+import ZoneDepot from '@/components/documents/ZoneDepot'
 import FilActivite from '@/components/operations/FilActivite'
 import { BoutonAppel, BoutonWhatsapp, personneAAppeler } from '@/components/suivi/contact'
 import { ChampModifiable } from '@/components/suivi/edition'
@@ -19,6 +21,7 @@ import { useNouvelleTache } from '@/components/taches/NouvelleTache'
 import TachesOperation from '@/components/taches/TachesOperation'
 import { ElementMenu, LienMenu, MenuActions, SeparateurMenu } from '@/components/ui/menu'
 import type { ContexteFil } from '@/lib/data/activites'
+import { rangerDocuments, type DocumentDossier } from '@/lib/data/documents'
 import { LIBELLES_MANQUE, manquesClient, rechercheClient, resumeOperations, trierOperationsClient, type ManqueClient } from '@/lib/data/ficheClient'
 import { nomMention } from '@/lib/data/mentions'
 import { LIBELLES_ORIGINE, LIBELLES_TYPE_CLIENT } from '@/lib/data/suivi'
@@ -37,16 +40,17 @@ import { surTachesModifiees } from '@/lib/supabase/taches'
 import { dateLongue } from '@/lib/utils/dates'
 import { euros } from '@/lib/utils/format'
 import { afficherTelephone, lienTel } from '@/lib/utils/telephone'
+import { useDocumentsDossier } from '@/lib/hooks/documentsDossier'
 import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
 import { useTachesDossier } from '@/lib/hooks/tachesDossier'
 import { Nom } from '@/components/ui/nom'
 
 // Fiche d'un client (spécification v2, section 9, écran 5 ; lot 2 de la reprise de l'interface, docs/v2/interface) :
 // même modèle que la fiche d'une opération. Son numéro et l'essentiel en tête, ses opérations, ses tâches (sprint 4) et le
-// fil au centre, les infos à droite, en lecture. Une info se modifie d'un clic et s'enregistre seule ; ce qui manque est
+// fil au centre, ses documents (sprint 5) et les infos à droite, en lecture. Une info se modifie d'un clic et s'enregistre seule ; ce qui manque est
 // une action en or.
 // Lier une fiche, changer de chargé ou de personne principale restent des actions explicites. Sans droit de
-// modification (option 2), tout est en lecture. Sous 1 120 px, le fil et les infos sont en onglets.
+// modification (option 2), tout est en lecture. Sous 1 120 px, le fil, les documents et les infos sont en onglets.
 
 interface Props {
   clientInitial: Client
@@ -70,6 +74,8 @@ interface Props {
   retenues: Set<string>
   filInitial: Evenement[]
   tachesInitiales: Tache[]
+  /** Ses documents et ceux de ses opérations ; null : leur lecture a échoué. */
+  documentsInitiaux: DocumentDossier[] | null
   /** Commentaire à montrer, ou tâche à ouvrir, à l'arrivée (lien d'une notification). */
   activiteCiblee?: number | null
   tacheCiblee?: string | null
@@ -77,12 +83,13 @@ interface Props {
   onTitre?: (titre: string) => void
 }
 
-// Onglet Fil | Infos (petit écran), gardé pour l'onglet du navigateur (lib/hooks/etatGarde.ts) ; le fil d'abord
-const validerOnglet = parmi<OngletFiche>(['fil', 'infos'])
+// Onglet Fil | Documents | Infos (petit écran), gardé pour l'onglet du navigateur (lib/hooks/etatGarde.ts) ; le fil d'abord
+const ONGLETS: OngletFiche[] = ['fil', 'documents', 'infos']
+const validerOnglet = parmi<OngletFiche>(ONGLETS)
 
 export default function FicheClient({
   clientInitial, moi, comptes, villes, partenaires: partenairesInitiaux, parrains, cree, statutInitial, intervient, operations: operationsInitiales,
-  fiches: fichesInitiales, mesFiches: mesFichesInitiales, retenues: retenuesInitiales, filInitial, tachesInitiales, activiteCiblee = null, tacheCiblee = null,
+  fiches: fichesInitiales, mesFiches: mesFichesInitiales, retenues: retenuesInitiales, filInitial, tachesInitiales, documentsInitiaux, activiteCiblee = null, tacheCiblee = null,
   onTitre,
 }: Props) {
   const [client, setClient] = useState(clientInitial)
@@ -99,6 +106,8 @@ export default function FicheClient({
   const onglet = (activiteCiblee || tacheCiblee) && !ongletChoisi ? 'fil' : ongletGarde
   const choisirOnglet = (o: OngletFiche) => { setOnglet(o); setOngletChoisi(true) }
   const { taches, relire: relireTaches, remplacer: remplacerTaches } = useTachesDossier({ clientId: clientInitial.id }, tachesInitiales)
+  const { documents, relire: relireDocuments, remplacer: remplacerDocument } = useDocumentsDossier({ clientId: clientInitial.id, operationId: null }, documentsInitiaux)
+  const nomsDocuments = useMemo(() => rangerDocuments(documents ?? [], null).dossier.map((d) => d.nom), [documents])
   const ouvrirNouvelleTache = useNouvelleTache()
   const [tacheOuverte, setTacheOuverte] = useState<string | null>(tacheCiblee)
   const [cibleVue, setCibleVue] = useState(tacheCiblee)
@@ -120,8 +129,9 @@ export default function FicheClient({
     setClient((c) => ({ ...c, ...m }))
     setVersionFil((v) => v + 1)
     if (m.nom) onTitre?.(m.nom)
+    if (m.chargeId !== undefined) void relireDocuments()   // le chargé voit les pièces confidentielles
     if (m.statut) statutAfficheDe(clientInitial.id).then((s) => setStatutAffiche(s ?? m.statut!)).catch(() => setStatutAffiche(m.statut!))
-  }, [clientInitial.id, onTitre])
+  }, [clientInitial.id, onTitre, relireDocuments])
 
   const peutModifier = peutModifierClient(client.chargeId, moi, comptes, intervient)
   const peutReattribuer = peutReattribuerClient(client.chargeId, moi, comptes)
@@ -178,7 +188,8 @@ export default function FicheClient({
     nomVille: (id) => villes.find((v) => v.id === id)?.nom ?? null,
     nomFiche: (id) => fiches.liees.find((f) => f.id === id)?.nom ?? null,
     nomClient: (id) => (id === client.id ? client.nom : null),
-  }), [comptes, partenaires, villes, fiches.liees, client.id, client.nom])
+    document: (id) => documents?.find((d) => d.id === id) ?? null,
+  }), [comptes, partenaires, villes, fiches.liees, client.id, client.nom, documents])
   const nomOperation = useCallback((id: string) => operations.find((o) => o.id === id)?.adresse ?? null, [operations])
   const nomDossier = useCallback((id: string | null) => {
     const adresse = id && nomOperation(id)
@@ -192,6 +203,7 @@ export default function FicheClient({
 
   // ─── Éditeurs ouverts par l'en-tête, le bandeau et la liste de ce qui manque ─
 
+  const dossier = { clientId: client.id, operationId: null, nom: client.nom }
   const commun = { client, onEnregistre }
   const saisies: Record<ManqueClient, () => ReactNode> = {
     personne: () => <EditeurNouvellePersonne {...commun} />,
@@ -229,7 +241,7 @@ export default function FicheClient({
       ))}
       {mails && <LienMenu icone={MailIcon} href={mails.outlook} externe>Écrire depuis Outlook sur le web</LienMenu>}
       {(autresAppels.length > 0 || mails) && (peutModifier || moi?.actif) && <SeparateurMenu />}
-      {ouvrirNouvelleTache && <ElementMenu icone={ListTodoIcon} onChoisir={() => ouvrirNouvelleTache({ dossier: { clientId: client.id, operationId: null, nom: client.nom } })}>Nouvelle tâche</ElementMenu>}
+      {ouvrirNouvelleTache && <ElementMenu icone={ListTodoIcon} onChoisir={() => ouvrirNouvelleTache({ dossier })}>Nouvelle tâche</ElementMenu>}
       {peutModifier && <LienMenu icone={HousePlusIcon} href={`/operations/nouvelle?client=${client.id}`}>Nouvelle opération</LienMenu>}
       {moi?.actif && <LienMenu icone={FilePlusIcon} href={`/projets/nouveau?client=${client.id}`}>Nouvelle fiche d’analyse</LienMenu>}
       {peutModifier && <ElementMenu icone={FolderPenIcon} onChoisir={() => setPanneau('dossier')}>Modifier le dossier</ElementMenu>}
@@ -329,7 +341,7 @@ export default function FicheClient({
       <OperationsClient operations={operations} clientId={client.id} peutCreer={peutModifier} className="mt-4 sm:mt-5 fiche:hidden" />
 
       <div className="mt-3 sm:mt-5">
-        <OngletsFiche actif={onglet} onChange={choisirOnglet} libelle="Contenu de la fiche" aCompleter={lectureSeule ? 0 : manques.length} />
+        <OngletsFiche onglets={ONGLETS} actif={onglet} onChange={choisirOnglet} libelle="Contenu de la fiche" documents={nomsDocuments.length} aCompleter={lectureSeule ? 0 : manques.length} />
       </div>
       <CorpsFiche
         onglet={onglet}
@@ -338,7 +350,7 @@ export default function FicheClient({
             <OperationsClient operations={operations} clientId={client.id} peutCreer={peutModifier} className="max-fiche:hidden" />
             {taches.length > 0 && (
               <TachesOperation
-                taches={taches} etape={null} moi={moi} comptes={comptes} peutModifier={peutModifier} dossier={{ clientId: client.id, operationId: null, nom: client.nom }}
+                taches={taches} etape={null} moi={moi} comptes={comptes} peutModifier={peutModifier} dossier={dossier} nomsDocuments={nomsDocuments}
                 onEcrites={remplacerTaches} onRelire={() => void relireTaches()} ouverte={tacheOuverte} onOuverte={ouvrirTache}
                 onVoirCommentaire={(id) => setCommentaire({ id })}
               />
@@ -350,6 +362,12 @@ export default function FicheClient({
               comptes={comptes} moi={moi} cible={commentaire} invite="Note d’appel ou commentaire"
             />
           </>
+        )}
+        documents={(
+          <CarteDocuments
+            documents={documents} dossier={dossier} moi={moi} comptes={comptes} peutModifier={peutModifier} operations={operations.map((o) => ({ id: o.id, adresse: o.adresse }))}
+            onEcrit={remplacerDocument} onRelire={() => void relireDocuments()}
+          />
         )}
         infos={(
           <>
@@ -385,6 +403,7 @@ export default function FicheClient({
           </>
         )}
       />
+      <ZoneDepot dossier={dossier} noms={nomsDocuments} />
     </div>
   )
 }

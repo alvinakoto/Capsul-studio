@@ -25,7 +25,7 @@ select matches(tests.compter($$select 1 from public.activites$$), '^(0$|erreur 4
 select tests.se_connecter('quentin');
 select is(tests.executer($$update public.operations set adresse = '5 rue Changée' where id = tests.id('operation_eloise')$$), '0',
   'Quentin, non intervenant, ne modifie pas l''opération d''Eloïse');
-select matches(tests.executer($$insert into public.operations (client_id, adresse, charge_id) values (tests.id('client_eloise'), '7 rue Essai', auth.uid())$$),
+select matches(tests.executer($$insert into public.operations (client_id, adresse, charge_id) values (tests.id('client_eloise'), '7 rue Essai', tests.uid('eloise'))$$),
   '^erreur 42501', 'Quentin ne crée pas d''opération pour le client d''Eloïse');
 select matches(tests.executer($$insert into public.operation_membres (operation_id, user_id, role) values (tests.id('operation_eloise'), tests.uid('lucas'), 'suivi')$$),
   '^erreur 42501', 'Quentin, non intervenant, n''ajoute pas Lucas');

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useGardeListe } from '@/lib/hooks/gardeListe'
 import { trierTaches, type StatutTache, type Tache } from '@/lib/data/taches'
 import { messageErreurTache, modifierTaches } from '@/lib/supabase/taches'
 
@@ -25,9 +26,8 @@ export function useCoches<T extends Tache>(ouvertes: T[], onEcrites?: (taches: T
   const [annonce, setAnnonce] = useState('')
   // Une écriture à la fois : cocher puis annuler très vite arrive dans l'ordre
   const file = useRef<Promise<unknown>>(Promise.resolve())
-  const zone = useRef<HTMLElement | null>(null)
+  const { zone, visee } = useGardeListe()
   const dernierGeste = useRef(0)
-  const survol = useRef(false)
   const retenue = useRef(false)
 
   const ecrire = useCallback((t: T, statut: StatutTache) => {
@@ -54,8 +54,7 @@ export function useCoches<T extends Tache>(ouvertes: T[], onEcrites?: (taches: T
   const rouvrir = useCallback((t: T) => poser(t, false), [poser])
 
   const ranger = useEffectEvent(() => {
-    if (survol.current || retenue.current || Date.now() - dernierGeste.current < DELAI) return
-    if (zone.current?.querySelector(':focus-visible')) return
+    if (retenue.current || Date.now() - dernierGeste.current < DELAI || visee()) return
     // La lecture suivante n'est pas encore arrivée : rangée trop tôt, la tâche reparaîtrait à faire
     const pretes = [...locales].filter(([id, l]) => l.coche !== ouvertes.some((t) => t.id === id)).map(([id]) => id)
     if (pretes.length === 0) return
@@ -79,11 +78,10 @@ export function useCoches<T extends Tache>(ouvertes: T[], onEcrites?: (taches: T
 
   /** À poser sur l'élément qui contient la liste. */
   const proprietes = useMemo(() => ({
-    ref: (el: HTMLElement | null) => { zone.current = el; if (!el) survol.current = false },
-    onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') survol.current = true },
-    onPointerLeave: () => { survol.current = false; dernierGeste.current = Math.max(dernierGeste.current, Date.now() - DELAI + 1500) },
+    ref: zone,
+    onPointerLeave: () => { dernierGeste.current = Math.max(dernierGeste.current, Date.now() - DELAI + 1500) },
     onPointerDown: () => { dernierGeste.current = Date.now() },
-  }), [])
+  }), [zone])
   /** Une fenêtre ouverte depuis la liste (choix d'un partenaire) garde la ligne en place. */
   const retenir = useCallback((ouverte: boolean) => { retenue.current = ouverte; dernierGeste.current = Date.now() }, [])
 

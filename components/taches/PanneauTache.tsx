@@ -4,6 +4,8 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { ChampTitre, ChoixPersonne, ChoixQuand } from './ChoixTache'
 import { Alerte, Champ } from '@/components/clients/champs'
+import type { AmorceDocuments } from '@/components/documents/AjoutDocuments'
+import { AjoutPourTache } from '@/components/documents/AjoutPourTache'
 import { ErreurBloc, EtatBloc, useBloc, useInscriptions, type Inscrire } from '@/components/suivi/blocs'
 import { Feuille, FeuilleContenu } from '@/components/ui/feuille'
 import { Textarea } from '@/components/ui/textarea'
@@ -36,13 +38,15 @@ export interface PropsPanneauTache {
   onRouvrir: (t: Tache) => void
   /** Passée « sans objet », ou supprimée : la liste se relit. */
   onRetiree: (t: Tache) => void
+  /** Où ranger le document que la tâche attend (« + Ajouter un devis »). */
+  depot: Pick<AmorceDocuments, 'dossier' | 'noms'> | null
 }
 
 export default function PanneauTache({ tache: t, onFermer, ...props }: PropsPanneauTache) {
   const { inscrire, toutEnregistrer } = useInscriptions()
   const [envoi, setEnvoi] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
-  const { moi, modifiable, dossier, lienDossier, onVoirCommentaire } = props
+  const { moi, modifiable, dossier, lienDossier, onVoirCommentaire, depot } = props
 
   const fermer = async () => {
     if (!(await toutEnregistrer())) return false
@@ -89,6 +93,7 @@ export default function PanneauTache({ tache: t, onFermer, ...props }: PropsPann
           pied={pied || undefined}
         >
           <Contenu key={t.id} t={t} inscrire={inscrire} {...props} />
+          {modifiable && depot && <div className="mt-4 empty:hidden"><AjoutPourTache tache={t} depot={depot} onCocher={props.onCocher} onChoix={() => void fermer()} /></div>}
           {t.activiteSourceId !== null && (onVoirCommentaire || lienDossier) && (
             <p className="mt-4 text-[13.5px]" style={{ color: 'var(--cs-mist)' }}>
               Créée depuis un commentaire.{' '}

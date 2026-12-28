@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react'
 import { Feuille, FeuilleContenu, FeuilleFermer } from '@/components/ui/feuille'
 import ChoixClient from '@/components/clients/ChoixClient'
+import { useGarderFiche } from '@/components/documents/AjoutDocuments'
+import { CaseExpliquee } from '@/components/ui/case-expliquee'
 import { Alerte, Champ, GroupePuces, Puce, SaisieMontant } from '@/components/clients/champs'
 import {
   ETAPES, LIBELLES_DATE, LIBELLES_ETAPE, LIBELLES_MOTIF_ABANDON, MOTIFS_ABANDON_SAISIS, etapeSuivante, jalon, rangEtape,
@@ -78,6 +80,10 @@ function ContenuEtape({ operation, cibleInitiale, onValider }: {
   const [prixRevente, setPrixRevente] = useState<number | ''>(operation.montants.prix_revente ?? '')
   const recul = rangEtape(cible) < rangEtape(operation.etape)
   const { evenement, prevues } = jalon(cible, operation.nature)
+  // Le compromis est signé sur ces chiffres : la fiche se garde telle qu'elle est (spécification, section 5)
+  const garderFiche = useGarderFiche()
+  const [garder, setGarder] = useState(true)
+  const ficheAGarder = !!garderFiche && !!operation.ficheId && rangEtape(operation.etape) < rangEtape('compromis') && rangEtape(cible) >= rangEtape('compromis')
   const prevuesAffichees = prevues.filter((d) => !(cible === 'compromis' && comptant && d === 'date_limite_pret'))
 
   // Valeur affichée : la saisie, sinon ce qui est en base, sinon aujourd'hui pour la date de l'événement
@@ -101,7 +107,9 @@ function ContenuEtape({ operation, cibleInitiale, onValider }: {
       }
       if (cible === 'terminee' && operation.nature === 'marchand') complement.prix_revente = prixRevente === '' ? null : prixRevente
     }
-    return onValider(cible, complement)
+    const ok = await onValider(cible, complement)
+    if (ok && ficheAGarder && garder) garderFiche(operation.id)
+    return ok
   }
 
   return (
@@ -156,6 +164,11 @@ function ContenuEtape({ operation, cibleInitiale, onValider }: {
             </div>
             {cible === 'compromis' && (
               <Puce actif={comptant} onClick={() => setComptant(!comptant)}>Achat comptant</Puce>
+            )}
+            {ficheAGarder && (
+              <CaseExpliquee cochee={garder} titre="Garder la fiche d’analyse en PDF" onChange={() => setGarder((g) => !g)}>
+                Rangée dans les documents : les chiffres montrés au client ne bougeront plus, même si la fiche change.
+              </CaseExpliquee>
             )}
           </>
         )}

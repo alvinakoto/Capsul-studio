@@ -30,13 +30,18 @@ export function nomFichierProjet(project: ProjetNommable, suffixe?: string): str
 /**
  * En-tête Content-Disposition avec repli ASCII + version UTF-8 (RFC 5987),
  * indispensable pour les villes accentuées (Châlons-en-Champagne, Épernay…).
+ * `inline` : ouvert dans le navigateur, sous ce nom s'il est ensuite enregistré.
  */
-export function contentDisposition(nom: string): string {
-  const fichier = `${nom}.pdf`
+export function enteteFichier(fichier: string, mode: 'attachment' | 'inline' = 'attachment'): string {
   const ascii = fichier
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')   // retire les diacritiques
     .replace(/[^\x20-\x7E]/g, '')      // puis tout ce qui reste hors ASCII imprimable
     .replace(/["\\]/g, '')
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fichier)}`
+    .replace(/^\./, 'document.')
+  const utf8 = encodeURIComponent(fichier).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+  return `${mode}; filename="${ascii}"; filename*=UTF-8''${utf8}`
 }
+
+/** En-tête d'un PDF téléchargé, d'après son nom sans extension. */
+export const contentDisposition = (nom: string): string => enteteFichier(`${nom}.pdf`)

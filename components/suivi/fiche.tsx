@@ -7,9 +7,9 @@ import { ChampModifiable, PanneauModification } from './edition'
 import { LienRetour } from '@/components/layout/retour'
 
 // Ossature commune aux fiches d'une opération et d'un client (lot 2 de la reprise de l'interface, décembre 2026,
-// docs/v2/interface) : en-tête avec un seul bouton principal, bandeau de l'essentiel, puis le fil au centre et les
-// infos à droite, en lecture. Un clic sur une info la modifie sur place ; ce qui manque est une action en or.
-// Sous 1 120 px (seuil `fiche:`, app/globals.css), le fil et les infos passent en onglets.
+// docs/v2/interface) : en-tête avec un seul bouton principal, bandeau de l'essentiel, puis le fil au centre et, à droite,
+// les documents (sprint 5) et les infos, en lecture. Un clic sur une info la modifie sur place ; ce qui manque est une
+// action en or. Sous 1 120 px (seuil `fiche:`, app/globals.css), le fil, les documents et les infos passent en onglets.
 // Importer, ne jamais recopier.
 
 /** Conteneur des deux fiches : même largeur, la page ne saute plus quand on passe de l'une à l'autre. */
@@ -117,18 +117,19 @@ export function CelluleBandeau({ libelle, valeur, detail, alerte = false, ajout 
 
 // ─── Onglets sur petit écran ──────────────────────────────────────────────────
 
-export type OngletFiche = 'taches' | 'fil' | 'infos'
+export type OngletFiche = 'taches' | 'fil' | 'documents' | 'infos'
 
-const LIBELLES_ONGLET: Record<OngletFiche, string> = { taches: 'À faire', fil: 'Fil', infos: 'Infos' }
+const LIBELLES_ONGLET: Record<OngletFiche, string> = { taches: 'À faire', fil: 'Fil', documents: 'Documents', infos: 'Infos' }
 
-export function OngletsFiche({ onglets = ['fil', 'infos'], actif, onChange, libelle, aFaire = 0, aCompleter = 0 }: {
+export function OngletsFiche({ onglets, actif, onChange, libelle, aFaire = 0, documents = 0, aCompleter = 0 }: {
   /** Dans l'ordre affiché : la fiche d'une opération commence par « À faire ». */
-  onglets?: OngletFiche[]
+  onglets: OngletFiche[]
   actif: OngletFiche
   onChange: (o: OngletFiche) => void
   libelle: string
-  /** Tâches à faire, sur leur onglet. */
+  /** Tâches à faire et documents, sur leur onglet. */
   aFaire?: number
+  documents?: number
   /** Nombre d'infos qui manquent, rappelé sur l'onglet Infos (téléphone). */
   aCompleter?: number
 }) {
@@ -145,12 +146,13 @@ export function OngletsFiche({ onglets = ['fil', 'infos'], actif, onChange, libe
       {onglets.map((id) => (
         <button
           key={id} type="button" role="tab" id={`onglet-${id}`} aria-controls={`panneau-${id}`} aria-selected={actif === id} tabIndex={actif === id ? 0 : -1} onClick={() => onChange(id)}
-          className={`-mb-px h-11 flex-1 border-b-[3px] text-[14.5px] font-bold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--cs-navy)] ${
+          className={`-mb-px h-11 flex-auto whitespace-nowrap border-b-[3px] px-1.5 text-[14.5px] font-bold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--cs-navy)] ${
             actif === id ? 'border-[var(--cs-gold)] text-[var(--cs-navy)]' : 'border-transparent text-[var(--cs-mist)] hover:text-[var(--cs-navy)]'
           }`}
         >
           {LIBELLES_ONGLET[id]}
           {id === 'taches' && aFaire > 0 && <> <span className="cs-compte">{aFaire}</span></>}
+          {id === 'documents' && documents > 0 && <> <span className="cs-compte">{documents}</span></>}
           {id === 'infos' && aCompleter > 0 && (
             <span className="ml-1.5 inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-full px-1 text-[12px] font-bold tabular-nums sm:hidden" style={{ backgroundColor: 'var(--cs-gold)', color: 'var(--cs-navy)' }}>
               {aCompleter}<span className="sr-only"> à compléter</span>
@@ -162,15 +164,19 @@ export function OngletsFiche({ onglets = ['fil', 'infos'], actif, onChange, libe
   )
 }
 
-/** Les tâches puis le fil à gauche, les infos à droite ; un seul des trois à la fois sur petit écran. */
-export function CorpsFiche({ onglet, taches, fil, infos }: { onglet: OngletFiche; taches?: ReactNode; fil: ReactNode; infos: ReactNode }) {
+/** Les tâches puis le fil à gauche, les documents puis les infos à droite ; un seul des quatre à la fois sur petit écran. */
+export function CorpsFiche({ onglet, taches, fil, documents, infos }: { onglet: OngletFiche; taches?: ReactNode; fil: ReactNode; documents: ReactNode; infos: ReactNode }) {
+  const aDroite = onglet === 'documents' || onglet === 'infos'
   return (
     <div className="mt-4 grid gap-5 fiche:mt-5 fiche:grid-cols-[minmax(0,1fr)_330px] fiche:items-start xl:grid-cols-[minmax(0,1fr)_368px]">
-      <div className={`min-w-0 space-y-5 ${onglet === 'infos' ? 'max-fiche:hidden' : ''}`}>
+      <div className={`min-w-0 space-y-5 ${aDroite ? 'max-fiche:hidden' : ''}`}>
         {taches && <div id="panneau-taches" className={onglet === 'taches' ? '' : 'max-fiche:hidden'}>{taches}</div>}
         <div id="panneau-fil" className={`min-w-0 space-y-5 ${onglet === 'fil' ? '' : 'max-fiche:hidden'}`}>{fil}</div>
       </div>
-      <div id="panneau-infos" className={`min-w-0 ${onglet === 'infos' ? '' : 'max-fiche:hidden'}`}>{infos}</div>
+      <div className={`min-w-0 space-y-5 ${aDroite ? '' : 'max-fiche:hidden'}`}>
+        <div id="panneau-documents" className={onglet === 'documents' ? '' : 'max-fiche:hidden'}>{documents}</div>
+        <div id="panneau-infos" className={onglet === 'infos' ? '' : 'max-fiche:hidden'}>{infos}</div>
+      </div>
     </div>
   )
 }

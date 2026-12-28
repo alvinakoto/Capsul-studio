@@ -46,13 +46,15 @@ export interface PropsLigneTache {
   suspendue?: boolean
   /** Sur une tâche cochée : « + Choisir le courtier ». */
   complement?: ReactNode
+  /** Sur une tâche à faire, sous son titre : « + Ajouter un devis ». */
+  action?: ReactNode
   onCocher: () => void
   onAnnuler: () => void
   onOuvrir: () => void
 }
 
 export function LigneTache({
-  tache: t, jour, moi, comptes, modifiable, coche = false, sortante = false, dossier, sansDate = false, sansPersonne = false, suspendue = false, complement, onCocher, onAnnuler, onOuvrir,
+  tache: t, jour, moi, comptes, modifiable, coche = false, sortante = false, dossier, sansDate = false, sansPersonne = false, suspendue = false, complement, action, onCocher, onAnnuler, onOuvrir,
 }: PropsLigneTache) {
   const date = sansDate ? null : dateTache(t, jour, suspendue)
   const assigne = comptes.find((c) => c.id === t.assigneId && c.actif) ?? null
@@ -72,9 +74,10 @@ export function LigneTache({
             <button type="button" className="cs-btn !h-8 shrink-0" onClick={onAnnuler} aria-label={`Annuler : ${t.titre}`}>Annuler</button>
           </div>
         ) : (
+          <div className="min-w-0 flex-1">
           <button
             type="button" aria-haspopup="dialog" onClick={onOuvrir}
-            className="group flex min-w-0 flex-1 items-start gap-3 rounded-md py-[11px] text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--cs-navy)] pointer-coarse:py-3"
+            className="group flex w-full items-start gap-3 rounded-md py-[11px] text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--cs-navy)] pointer-coarse:py-3"
           >
             <span className="min-w-0 flex-1">
               <span className="block text-[14.5px] font-semibold leading-snug [overflow-wrap:anywhere] group-hover:underline underline-offset-2 pointer-coarse:text-[15px]" style={{ color: 'var(--cs-navy)' }}>{t.titre}</span>
@@ -90,6 +93,8 @@ export function LigneTache({
             )}
             {date && <span className={`shrink-0 whitespace-nowrap pt-px text-[13.5px] leading-snug tabular-nums ${dossier ? '' : 'hidden @min-[33rem]:block'}`} style={styleDate}>{date.texte}</span>}
           </button>
+          {action && <div className="relative -mt-2 pb-2 empty:hidden pointer-coarse:-mt-3 pointer-coarse:pb-0.5">{action}</div>}
+          </div>
         )}
       </div>
     </li>

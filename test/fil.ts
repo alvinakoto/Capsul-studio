@@ -2,7 +2,7 @@
 //   1. Mentions : nom affiché, saisie ↔ jetons <@uuid> (accents, casse, noms les plus longs, adresses mail),
 //      mention en cours de frappe, comptes proposés, insertion.
 //   2. Affichage d'un commentaire : mentions au nom actuel, liens (ponctuation de fin, www., parenthèses).
-//   3. Fusion du fil : première page relue, ligne reçue en temps réel.
+//   3. Fusion du fil : première page relue, ligne reçue en temps réel ; documents ajoutés ensemble, en une ligne.
 //   4. Cohérence avec la migration v2_fil_notifications et le squelette : longueur maximale, motif des jetons,
 //      types de notification, adresse ?activite= des liens.
 //   5. Dates comme on les dit (« il y a 20 min », « hier à 15 h 54 »), à l'heure de Paris.
@@ -15,7 +15,7 @@ import {
   MAX_COMMENTAIRE, MODELE_POINT_CHANTIER, comptesProposes, contenuAvecJetons, extraitCommentaire, idActivite, idsMentionnes,
   insererMention, mentionEnCours, morceauxCommentaire, nomMention, texteDeSaisie, type CompteMention,
 } from '../lib/data/mentions'
-import { PAGE_FIL, fusionnerPage, integrer, ordreFil } from '../lib/data/fil'
+import { PAGE_FIL, fusionnerPage, integrer, ordreFil, regrouperDocuments } from '../lib/data/fil'
 import { quand } from '../lib/utils/dates'
 
 let echecs = 0
@@ -119,6 +119,26 @@ verifier('Ligne reçue : modifiée, remplacée sur place',
 verifier('Ligne plus ancienne que la dernière lue, fil incomplet : attend la page suivante',
   integrer(page2, ligne(5, 1), false).length, page2.length)
 verifier('Même ligne, fil complet : à sa place', integrer(page2, ligne(5, 1), true).map((x) => x.id).at(-1), 5)
+
+{
+  const a = (idLigne: number, hhmm: string, m: Partial<{ evenement: string; auteurId: string; operationId: string | null; donnees: Record<string, unknown> }> = {}) =>
+    ({ id: idLigne, creeLe: `2026-12-28T${hhmm}:00Z`, evenement: 'document_ajoute', auteurId: 'q', operationId: 'o1', donnees: { document_id: `d${idLigne}` }, ...m })
+  const groupes = (l: ReturnType<typeof a>[]) => regrouperDocuments(l).map((g) => g.map((x) => x.id).join(','))
+  verifier('Ajoutés ensemble : une ligne, du premier au dernier', groupes([a(4, '10:03'), a(3, '10:02'), a(2, '10:02'), a(1, '09:00', { evenement: 'etape' })]), ['2,3,4', '1'])
+  verifier('… pas par une autre personne, ni sur une autre opération', groupes([a(3, '10:02'), a(2, '10:01', { auteurId: 'e' }), a(1, '10:00', { auteurId: 'e', operationId: null })]), ['3', '2', '1'])
+  verifier('… pas au-delà de dix minutes, ni séparés par autre chose', groupes([a(5, '10:20'), a(4, '10:12'), a(3, '10:09'), a(2, '10:08', { evenement: 'commentaire' }), a(1, '10:07')]), ['4,5', '3', '2', '1'])
+  verifier('… et seulement des ajouts', groupes([a(2, '10:01', { evenement: 'document_supprime' }), a(1, '10:00', { evenement: 'document_supprime' })]), ['2', '1'])
+  const du = (doc: string, evenement: string, auteurId = 'q') => ({ evenement, auteurId, donnees: { document_id: doc } })
+  verifier('Supprimé puis repris aussitôt par la même personne : rien, deux fois de suite comprises', groupes([
+    a(6, '10:05', du('d1', 'document_retabli')), a(5, '10:04', du('d1', 'document_supprime')), a(4, '10:03', du('d1', 'document_retabli')), a(3, '10:02', du('d1', 'document_supprime')),
+    a(2, '10:01', { evenement: 'commentaire' }), a(1, '10:00')]), ['2', '1'])
+  verifier('… et les ajouts autour restent ensemble', groupes([a(4, '10:03'), a(3, '10:02', du('d1', 'document_retabli')), a(2, '10:02', du('d1', 'document_supprime')), a(1, '10:00')]), ['1,4'])
+  verifier('Repris par quelqu’un d’autre, plus tard, ou un autre document : le fil le dit', [
+    groupes([a(2, '10:01', du('d1', 'document_retabli', 'e')), a(1, '10:00', du('d1', 'document_supprime'))]),
+    groupes([a(2, '10:10', du('d1', 'document_retabli')), a(1, '10:00', du('d1', 'document_supprime'))]),
+    groupes([a(2, '10:01', du('d2', 'document_retabli')), a(1, '10:00', du('d1', 'document_supprime'))]),
+  ], [['2', '1'], ['2', '1'], ['2', '1']])
+}
 verifier('Même heure : identifiant décroissant', [ligne(1, 0), ligne(2, 0)].sort(ordreFil).map((x) => x.id), [2, 1])
 
 // 4. Cohérence avec les migrations ---------------------------------------------------------------------------

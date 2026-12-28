@@ -6,7 +6,7 @@ import { useParams, useSearchParams } from 'next/navigation'
 import FicheOperation from '@/components/operations/FicheOperation'
 import type { Bareme } from '@/components/operations/InfosOperation'
 import { Alerte } from '@/components/clients/champs'
-import { LARGEUR_FICHE, SqueletteFiche } from '@/components/suivi/fiche'
+import { LARGEUR_FICHE, SqueletteFiche, type OngletFiche } from '@/components/suivi/fiche'
 import { calculerDetailHonorairesCapsul } from '@/lib/calculs/communs'
 import { donneesProjet } from '@/lib/calculs/depuisProjet'
 import { createClient } from '@/lib/supabase/client'
@@ -18,7 +18,9 @@ import {
   type Evenement, type FicheResume, type OperationComplete,
 } from '@/lib/supabase/operations'
 import { listerTachesOperation } from '@/lib/supabase/taches'
+import { lireDocumentsPage } from '@/lib/hooks/documentsDossier'
 import { listerVilles } from '@/lib/supabase/villes'
+import type { DocumentDossier } from '@/lib/data/documents'
 import { idActivite } from '@/lib/data/mentions'
 import type { Tache } from '@/lib/data/taches'
 import type { Ville } from '@/lib/data/villes'
@@ -38,6 +40,7 @@ interface Donnees {
   fiches: FicheResume[]
   fil: Evenement[]
   taches: Tache[]
+  documents: DocumentDossier[] | null
   bareme: Bareme | null
 }
 
@@ -65,8 +68,8 @@ export default function OperationPage() {
   const [creee] = useState(() => parametres.has('creee'))
   // Arrivée depuis une notification (?activite=<id>) : le commentaire est montré dans le fil
   const [activiteCiblee] = useState(() => idActivite(parametres.get('activite')))
-  // … ou des tâches (?onglet=a-faire, ?tache=<id>) : l'onglet « À faire » sur téléphone, le panneau de la tâche
-  const [versTaches] = useState(() => parametres.get('onglet') === 'a-faire')
+  // … ou sur un onglet, sur téléphone : tâches (?onglet=a-faire), documents (?onglet=documents) ; ?tache=<id> ouvre son panneau
+  const [versOnglet] = useState<OngletFiche | null>(() => (parametres.get('onglet') === 'a-faire' ? 'taches' : parametres.get('onglet') === 'documents' ? 'documents' : null))
 
   useEffect(() => {
     if (creee) window.history.replaceState(null, '', `/operations/${id}`)
@@ -80,17 +83,18 @@ export default function OperationPage() {
       ])
       if (equipe.moi && !equipe.moi.actif) return 'inactif' as const
       if (!operation) return 'introuvable' as const
-      const [client, intervient, fiches, fil, taches, fiche] = await Promise.all([
+      const [client, intervient, fiches, fil, taches, documents, fiche] = await Promise.all([
         chargerClient(operation.operation.clientId),
         equipe.moi ? intervientSurClient(operation.operation.clientId, equipe.moi.id) : Promise.resolve(false),
         listerFichesClient(operation.operation.clientId),
         listerFil({ operationId: id }),
         listerTachesOperation(id),
+        lireDocumentsPage({ clientId: operation.operation.clientId, operationId: id }),
         operation.operation.ficheId ? chargerFichePourBareme(operation.operation.ficheId) : Promise.resolve(null),
       ])
       if (!client) return 'introuvable' as const
       return {
-        operation, client, ...equipe, villes, partenaires, intervient, fiches, fil, taches,
+        operation, client, ...equipe, villes, partenaires, intervient, fiches, fil, taches, documents,
         bareme: bareme(fiche, operation.operation, client),
       }
     }
@@ -149,10 +153,11 @@ export default function OperationPage() {
       fichesClient={donnees.fiches}
       filInitial={donnees.fil}
       tachesInitiales={donnees.taches}
+      documentsInitiaux={donnees.documents}
       bareme={donnees.bareme}
       creee={creee}
       activiteCiblee={activiteCiblee}
-      versTaches={versTaches}
+      versOnglet={versOnglet}
       tacheCiblee={parametres.get('tache')}
       onTitre={setTitre}
     />

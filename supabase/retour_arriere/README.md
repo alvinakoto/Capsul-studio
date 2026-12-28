@@ -875,3 +875,18 @@ Migration sur la recette depuis le 25 décembre 2026 (version `20261225172355`),
 
 - **Ce qui est perdu** : rien. **Application d'abord** : l'écran ne doit plus proposer LinkedIn.
 - **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois ou tant qu'un client a cette origine.
+
+## 20. Annulation des documents (28 décembre 2026)
+
+| Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
+|---|---|---|---|
+| `*_v2_documents.sql` | `annulation_documents` | le dépôt et la lecture des documents, leur corbeille, leurs lignes dans le fil et leur effacement de nuit (sprint 5) | avant `annulation_fil_notifications` ; avant ou après `annulation_planification` |
+
+Mêmes étapes que les autres (sections 2 à 5), même renommage par `git mv`.
+
+- **Ce qui est perdu** : aucune donnée. Les lignes et les fichiers restent, mais ne se lisent plus par l'application (RLS sans policy, bucket privé sans policy). Le bucket `documents` reste en place : la plateforme interdit de le supprimer en SQL, et la migration réappliquée le retrouve. Dans le fil, « document rétabli » devient « document ajouté », avec `retabli = true` dans ses données. Un document de plus de 25 Mo reste ; la contrainte d'avant revient sans le contrôler (`not valid`). Se nommer soi-même référent chez le client d'un collègue redevient possible (`private.operations_avant` dans sa version de `v2_operations`) : sans documents, cela n'ouvre rien de confidentiel.
+- **Application d'abord** : une version sans documents (`SUIVI_ACTIF` éteint), sinon la carte Documents dit qu'elle ne se charge pas et tout dépôt échoue (42501).
+- **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois ; si des documents sont à la corbeille (ils redeviendraient des documents comme les autres : les reprendre ou les effacer d'abord) ; si une autre fonction de `public` ou de `private`, un trigger d'une autre table, un index, une vue, une contrainte ou une statistique se sert de ce qu'elle retire ; si une colonne stocke une ligne entière de `documents`. Ce qu'elle ne voit pas : une fonction d'un autre schéma, une policy ajoutée à la main sur `storage.objects`.
+- **Verrous** : les `drop policy` verrouillent aussi auth, storage et realtime (supautils 3.4.0) ; `documents` et `activites` un instant. Heure creuse.
+
+Essais sur le banc local, le 28 décembre 2026 : refus dans le mauvais ordre et sur 7 objets ou données inattendus (schéma inchangé) ; annulation avec un document de 40 Mo (gardé, ligne du fil convertie) ; empreintes identiques à la même base sans la migration, au bucket près ; refus la seconde fois ; réapplication à l'identique ; les onze annulations dans l'ordre, puis de nouveau avec celle de la planification jouée avant. 0 échec. Rejouée le même jour après les corrections de la relecture indépendante (`private.operations_avant` rendue à sa version d'avant) : même schéma que la base sans la migration, refus la seconde fois, réapplication.

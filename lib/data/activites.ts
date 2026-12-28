@@ -11,22 +11,32 @@ import {
   LIBELLES_NATURE, LIBELLES_ROLE_INTERVENANT, LIBELLES_ROLE_PARTENAIRE, LIBELLES_STATUT_CLIENT, LIBELLES_STATUT_OPERATION,
   type DateOperation, type MontantOperation,
 } from './suivi'
+import { CATEGORIES_CONFIDENTIELLES, estEvenementDocument, titreEvenementDocument, type DocumentDossier } from './documents'
 import { libelleTypeBien } from './typesBien'
 import { heure } from '@/lib/utils/dates'
 import { euros } from '@/lib/utils/format'
 
-/** Noms à afficher, résolus par l'écran (comptes, partenaires, villes, fiches, clients). */
+/** Document cité par le fil. */
+export type DocumentFil = Pick<DocumentDossier, 'id' | 'nom' | 'mime' | 'supprimeLe'>
+
+/** Noms à afficher, résolus par l'écran (comptes, partenaires, villes, fiches, clients, documents). */
 export interface ContexteFil {
   nomCompte: (id: string) => string | null
   nomPartenaire: (id: string) => string | null
   nomVille: (id: string) => string | null
   nomFiche: (id: string) => string | null
   nomClient: (id: string) => string | null
+  /** null : document que la personne n'a pas le droit de voir, ou effacé depuis. L'événement ne porte que son type. */
+  document: (id: string) => DocumentFil | null
 }
 
 export interface TexteFil {
   titre: string
   details: string[]
+  /** « Devis ajouté : <nom> », en lien. */
+  documents?: DocumentFil[]
+  /** Parmi plusieurs documents ajoutés ensemble, ceux que la personne n'a pas le droit de voir. */
+  caches?: number
 }
 
 /** Champs d'une ligne « modification », dans l'ordre du trigger c_operations_apres (test/operations.ts les compare). */
@@ -105,6 +115,7 @@ export function texteEvenement(
   ctx: ContexteFil,
 ): TexteFil {
   const d = ev.donnees ?? {}
+  if (estEvenementDocument(ev.evenement)) return texteDocuments([ev], ctx)
   switch (ev.evenement) {
     case 'operation_creee': {
       const details = typeof d.charge === 'string' ? [`Référent : ${nomOuVide(d.charge, ctx)}`] : []
@@ -175,8 +186,6 @@ export function texteEvenement(
       const pour = typeof d.assigne !== 'string' ? ', à attribuer' : d.assigne === ev.auteurId ? '' : ` pour ${nomOuVide(d.assigne, ctx)}`
       return { titre: `Tâche créée${pour}${typeof d.titre === 'string' ? ` : ${d.titre}` : ''}`, details: [] }
     }
-    case 'document_ajoute': return { titre: 'Document ajouté', details: [] }
-    case 'document_supprime': return { titre: 'Document supprimé', details: [] }
     case 'email_envoye': return { titre: 'Mail envoyé', details: [] }
     case 'import_notion': {
       // Interaction client reprise : son type, son texte et qui l'a saisie dans Notion. Une opération reprise n'a
@@ -187,4 +196,15 @@ export function texteEvenement(
     }
   }
   return { titre: 'Événement', details: [] }
+}
+
+/** Un document ajouté, supprimé ou rétabli ; plusieurs ajoutés ensemble (regrouperDocuments) tiennent en une ligne. */
+export function texteDocuments(evenements: { evenement: string | null; donnees: Record<string, unknown> }[], ctx: ContexteFil): TexteFil {
+  const [premier] = evenements
+  const document = (e: { donnees: Record<string, unknown> }) => (typeof e.donnees?.document_id === 'string' ? ctx.document(e.donnees.document_id) : null)
+  return {
+    titre: titreEvenementDocument(estEvenementDocument(premier.evenement) ? premier.evenement : 'document_ajoute', evenements.map((e) => e.donnees?.categorie)),
+    details: [], documents: evenements.map(document).filter((x) => x !== null),
+    caches: evenements.length > 1 ? evenements.filter((e) => !document(e) && CATEGORIES_CONFIDENTIELLES.some((c) => c === e.donnees?.categorie)).length : 0,
+  }
 }

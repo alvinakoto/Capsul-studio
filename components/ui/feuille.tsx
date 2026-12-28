@@ -22,7 +22,7 @@ function Origine({ retenir }: { retenir: (el: Element | null) => void }) {
   return null
 }
 
-function FeuilleContenu({ titre, surtitre, description, pied, children, large = false }: {
+function FeuilleContenu({ titre, surtitre, description, pied, children, large = false, retenue = false }: {
   titre: string
   /** Au-dessus du titre : « Dossier 1 sur 8 ». */
   surtitre?: string
@@ -32,6 +32,8 @@ function FeuilleContenu({ titre, surtitre, description, pied, children, large = 
   children?: React.ReactNode
   /** Plus large à partir de 640 px (listes à cocher, association en lot des partenaires). */
   large?: boolean
+  /** Un clic à côté ne ferme pas : il perdrait ce qui est en cours (fichiers en cours d'envoi). */
+  retenue?: boolean
 }) {
   const origine = React.useRef<Element | null>(null)
   const retenir = React.useCallback((el: Element | null) => { origine.current = el }, [])
@@ -39,6 +41,7 @@ function FeuilleContenu({ titre, surtitre, description, pied, children, large = 
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgba(14,34,64,0.45)] duration-200 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
       <DialogPrimitive.Content
+        onInteractOutside={retenue ? (e) => e.preventDefault() : undefined}
         onCloseAutoFocus={(e) => {
           const el = origine.current
           if (!(el instanceof HTMLElement) || !el.isConnected || el === document.body) return

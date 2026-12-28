@@ -12,11 +12,14 @@ import { Initiales } from '@/components/ui/initiales'
 import { ElementMenu, MenuActions } from '@/components/ui/menu'
 import { Quand } from '@/components/ui/quand'
 import CompositeurCommentaire from './CompositeurCommentaire'
-import { texteEvenement, type ContexteFil } from '@/lib/data/activites'
-import { fusionnerPage, integrer, ordreFil } from '@/lib/data/fil'
+import { LienDocument } from '@/components/documents/LienDocument'
+import { texteDocuments, texteEvenement, type ContexteFil, type DocumentFil } from '@/lib/data/activites'
+import { estEvenementDocument } from '@/lib/data/documents'
+import { fusionnerPage, integrer, ordreFil, regrouperDocuments } from '@/lib/data/fil'
 import { contenuAvecJetons, morceauxCommentaire, texteDeSaisie, type CompteMention } from '@/lib/data/mentions'
 import { tacheDepuisCommentaire } from '@/lib/data/taches'
 import { useFilTempsReel } from '@/lib/hooks/filTempsReel'
+import { prevenirDocuments, surDocumentsModifies } from '@/lib/supabase/documents'
 import { messageErreurCommentaire, modifierCommentaire, publierCommentaire, retirerCommentaire } from '@/lib/supabase/fil'
 import { PAGE_FIL, listerFil, messageErreurOperation, type Evenement } from '@/lib/supabase/operations'
 
@@ -73,7 +76,7 @@ function ActionsMessage({ onTache, onModifier, onSupprimer }: { onTache?: () => 
 const ICONES: Record<string, LucideIcon> = {
   operation_creee: PlusIcon, client_cree: PlusIcon, etape: MilestoneIcon, statut: FlagIcon, statut_client: FlagIcon,
   charge: UserIcon, client_charge: UserIcon, membre_ajoute: UserPlusIcon, membre_retire: UserMinusIcon,
-  partenaire_ajoute: HandshakeIcon, fiche_liee: LinkIcon, document_ajoute: FileTextIcon, document_supprime: FileTextIcon,
+  partenaire_ajoute: HandshakeIcon, fiche_liee: LinkIcon, document_ajoute: FileTextIcon, document_supprime: FileTextIcon, document_retabli: FileTextIcon,
   tache_creee: ListTodoIcon, email_envoye: MailIcon, import_notion: HistoryIcon,
 }
 function iconeEvenement(ev: Evenement): LucideIcon {
@@ -121,6 +124,7 @@ export default function FilActivite({
   const derniereLecture = useRef(0)
   const cibleMontree = useRef<{ id: number } | null>(null)
   const cibleCherchee = useRef<{ id: number } | null>(null)
+  const recu = useRef(false)
   const ouvrirTache = useNouvelleTache()
   const operationId = 'operationId' in filtre ? filtre.operationId : null
   const cle = 'operationId' in filtre ? `o:${filtre.operationId}` : `c:${filtre.clientId}`
@@ -152,9 +156,18 @@ export default function FilActivite({
   useFilTempsReel(filtre, {
     onLigne: (e) => {
       if (convient(e, vue)) setElements((liste) => integrer(liste, e, complet))
+      if (!estEvenementDocument(e.evenement)) return
+      // La carte Documents, et les noms cités ici : le fil, lui, a déjà la ligne
+      recu.current = true
+      prevenirDocuments()
+      recu.current = false
     },
     relire: () => lirePremierePage(vue, false),
   })
+
+  // Document ajouté, supprimé ou rétabli ici : sa ligne s'inscrit sans attendre le temps réel
+  const relireApresDocument = useEffectEvent(() => { if (!recu.current) lirePremierePage(vue, false) })
+  useEffect(() => surDocumentsModifies(() => relireApresDocument()), [])
 
   // Commentaire demandé : montré et brièvement mis en valeur. Plus ancien que les pages lues, il est cherché plus loin
   const chercher = useEffectEvent(async (id: number) => {
@@ -291,7 +304,8 @@ export default function FilActivite({
         <p className="cs-hint">{vide}</p>
       ) : (
         <ol>
-          {elements.map((ev) => {
+          {regrouperDocuments(elements).map((ensemble) => {
+            const ev = ensemble[ensemble.length - 1]
             const operation = nomOperation && ev.operationId ? nomOperation(ev.operationId) : null
             const lienOperation = operation && ev.operationId && (
               <Link href={`/operations/${ev.operationId}`} className="font-medium text-[var(--cs-navy)] hover:underline">{operation}</Link>
@@ -347,14 +361,14 @@ export default function FilActivite({
                 </li>
               )
             }
-            const { titre, details } = texteEvenement(ev, ctx)
+            const { titre, details, documents = [], caches = 0 } = ensemble.length > 1 ? texteDocuments(ensemble, ctx) : texteEvenement(ev, ctx)
             const Icone = iconeEvenement(ev)
             return (
               <li key={ev.id} id={`activite-${ev.id}`} className="-mx-2 flex gap-3 rounded-[10px] px-2 py-1 text-[13px] leading-normal" style={{ color: 'var(--cs-mist)' }}>
                 <span className="flex w-8 shrink-0 justify-center pt-[2.5px]"><Icone size={15} strokeWidth={1.9} aria-hidden="true" /></span>
                 <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <p>
-                    {titre} · {moi && ev.auteurId === moi.id ? 'vous' : nom ?? 'automatique'} · <Quand iso={ev.creeLe} />
+                    {titre}{documents.length > 0 && <> : <NomsDocuments documents={documents} caches={caches} /></>} · {moi && ev.auteurId === moi.id ? 'vous' : nom ?? 'automatique'} · <Quand iso={ev.creeLe} />
                     {lienOperation && <> · {lienOperation}</>}
                   </p>
                   {details.length > 0 && (
@@ -376,6 +390,29 @@ export default function FilActivite({
       )}
       </div>
     </section>
+  )
+}
+
+/** Documents nommés avant « et 7 autres ». */
+const NOMMES = 4
+
+/** Noms des documents d'une ligne, en lien ; à la corbeille, le nom seul. `caches` : ceux qu'on n'a pas le droit de voir. */
+function NomsDocuments({ documents, caches }: { documents: DocumentFil[]; caches: number }) {
+  const montres = documents.length > NOMMES + 1 ? documents.slice(0, NOMMES) : documents
+  const reste = documents.length - montres.length
+  const fin = reste > 0 ? `${reste + caches} autres` : caches > 0 ? `${caches} confidentiel${caches > 1 ? 's' : ''}` : ''
+  return (
+    <>
+      {montres.map((d, i) => (
+        <span key={d.id}>
+          {i > 0 && (i === montres.length - 1 && !fin ? ' et ' : ', ')}
+          {d.supprimeLe
+            ? <span className="font-medium">{d.nom}</span>
+            : <LienDocument d={d} className="font-semibold text-[var(--cs-navy)] underline-offset-2 hover:underline">{d.nom}</LienDocument>}
+        </span>
+      ))}
+      {fin && ` et ${fin}`}
+    </>
   )
 }
 

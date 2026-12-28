@@ -950,6 +950,8 @@ Au passage en Compromis, une opération locative ou RP financée reçoit donc 8 
 
 ## 5. Documents
 
+> **Mise en œuvre, 28 décembre 2026** : `docs/v2/sprint-5/README.md` et la migration `v2_documents` font foi. Ce qui change par rapport à ce texte : 50 Mo par fichier au lieu de 25 ; une suppression passe par une corbeille de 30 jours ; un document s'ouvre par `/documents/<id>`, qui revérifie les droits et relaie le fichier, sans lien de 60 secondes ; la personne qui a ajouté un document peut aussi le déclasser ; on ne se nomme pas soi-même référent chez un client qui a un chargé actif (`referent_reserve`) ; les photos dans le fil viendront plus tard.
+
 - **Stockage.**
   - Table `documents` et bucket privé `documents` : 25 Mo par fichier ; PDF, JPEG, PNG, WebP, Word, Excel.
   - Chemin `<document_id>/<nom-normalise.ext>`, imposé par une contrainte. L'accès se décide par la ligne, et corriger un rattachement ne déplace aucun fichier.
@@ -1666,7 +1668,7 @@ Sprints de 2 semaines, Alvin à 80 %. Recette sur iPhone à 375 px et sur ordina
   - une tâche échue ne produit qu'un rappel par jour, alors que la fonction tourne toutes les heures ;
   - le premier passage du résumé échoue volontairement : le suivant l'envoie, une seule fois. Le résumé arrive vers 7 h 30, et pas à quelqu'un qui n'a rien.
 
-**S5. Documents et Outlook (semaines 9 et 10)**
+**S5. Documents et Outlook (semaines 9 et 10)**, en trois étapes depuis le plan du 28 décembre 2026 (`docs/v2/sprint-5/README.md`) : documents, fichiers de Notion et répétition générale, mails
 - **1re semaine** :
   - bucket privé et policies ;
   - dépôt en 3 temps depuis le téléphone (photo, PDF, HEIC), route de lecture, suppression par la route, photos dans le fil ;

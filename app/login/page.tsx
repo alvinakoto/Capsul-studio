@@ -8,6 +8,23 @@ import AuthLayout, { AUTH_INPUT } from '@/components/layout/AuthLayout'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { cheminInterne } from '@/lib/utils/suite'
 
+/**
+ * Un document est un fichier, pas une page de l'application : le navigateur l'ouvre à la place de celle-ci, et la fonction
+ * rend vrai. Un Word ou un Excel s'enregistre sans rien ouvrir : elle rend faux, et Studio s'ouvre.
+ */
+async function ouvrirDocument(adresse: string): Promise<boolean> {
+  const debut = await fetch(adresse, { headers: { range: 'bytes=0-0' } }).catch(() => null)
+  if (!debut?.headers.get('content-disposition')?.startsWith('attachment')) {
+    window.location.assign(adresse)
+    return true
+  }
+  const lien = document.createElement('a')
+  lien.href = adresse
+  lien.download = ''   // sans lui, l'arrivée dans Studio couperait le téléchargement
+  lien.click()
+  return false
+}
+
 export default function LoginPage() {
   return (
     <Suspense fallback={null}>
@@ -50,7 +67,12 @@ function LoginForm() {
       return
     }
 
-    router.push(cheminInterne(searchParams.get('suite')) ?? '/')
+    let suite = cheminInterne(searchParams.get('suite')) ?? '/'
+    if (suite.startsWith('/documents/')) {
+      if (await ouvrirDocument(suite)) return
+      suite = '/'
+    }
+    router.push(suite)
     router.refresh()
   }
 

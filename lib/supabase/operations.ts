@@ -1054,6 +1054,7 @@ const ERREURS_NOMMEES: Record<string, string> = {
   changement_client_reserve: 'Seuls les admins rattachent une opération à un autre client.',
   compte_inactif: 'Ce référent n’a plus de compte actif : choisissez quelqu’un d’autre.',
   reattribution_reservee: 'Seuls le référent en place et les admins confient cette opération à quelqu’un d’autre.',
+  referent_reserve: 'Un collègue suit déjà ce client : demandez-lui, ou à un admin, de vous nommer référent.',
   client_invisible: 'Ce client ne vous est pas visible : la fiche n’a pas été rattachée.',
   fusion_invalide: 'Choisissez deux clients différents.',
   client_introuvable: 'Un des deux clients n’existe plus. Rechargez la page.',

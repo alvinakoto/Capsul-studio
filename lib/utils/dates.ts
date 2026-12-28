@@ -46,9 +46,26 @@ export function heure(d: Date): string {
 const JOURS_SEMAINE = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
 
 /**
+ * Le jour d'un moment, comme on le dit : « aujourd'hui », « hier », « lundi » (moins d'une semaine), puis « 5 déc. »,
+ * avec l'année si elle a changé.
+ */
+export function jourDit(iso: string, maintenant: Date = new Date()): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const jour = PARIS.format(d)
+  const aujourdhui = PARIS.format(maintenant)
+  const jours = Math.round((Date.parse(`${aujourdhui}T12:00:00Z`) - Date.parse(`${jour}T12:00:00Z`)) / 86_400_000)
+  if (jours === 0) return 'aujourd’hui'
+  if (jours === 1) return 'hier'
+  if (jours > 1 && jours < 7) return JOURS_SEMAINE[new Date(`${jour}T12:00:00Z`).getUTCDay()]
+  return premierDuMois(d.toLocaleDateString('fr-FR', {
+    day: 'numeric', month: 'short', timeZone: 'Europe/Paris', ...(jour.slice(0, 4) === aujourdhui.slice(0, 4) ? {} : { year: 'numeric' }),
+  }))
+}
+
+/**
  * Un moment comme on le dit : « à l'instant », « il y a 20 min », « aujourd'hui à 9 h 05 », « hier à 15 h 54 »,
- * « lundi à 10 h 12 » (moins d'une semaine), puis « 5 déc. à 10 h 12 », avec l'année si elle a changé. La date
- * complète reste au survol (components/ui/quand.tsx).
+ * « lundi à 10 h 12 », puis « 5 déc. à 10 h 12 ». La date complète reste au survol (components/ui/quand.tsx).
  */
 export function quand(iso: string, maintenant: Date = new Date()): string {
   const d = new Date(iso)
@@ -56,13 +73,5 @@ export function quand(iso: string, maintenant: Date = new Date()): string {
   const minutes = Math.floor((maintenant.getTime() - d.getTime()) / 60_000)
   if (minutes < 1 && minutes > -5) return 'à l’instant'
   if (minutes >= 1 && minutes < 60) return `il y a ${minutes}\u00a0min`
-  const jour = PARIS.format(d)
-  const aujourdhui = PARIS.format(maintenant)
-  const jours = Math.round((Date.parse(`${aujourdhui}T12:00:00Z`) - Date.parse(`${jour}T12:00:00Z`)) / 86_400_000)
-  const nom = jours === 0 ? 'aujourd’hui' : jours === 1 ? 'hier' : jours > 1 && jours < 7
-    ? JOURS_SEMAINE[new Date(`${jour}T12:00:00Z`).getUTCDay()]
-    : premierDuMois(d.toLocaleDateString('fr-FR', {
-      day: 'numeric', month: 'short', timeZone: 'Europe/Paris', ...(jour.slice(0, 4) === aujourdhui.slice(0, 4) ? {} : { year: 'numeric' }),
-    }))
-  return `${nom} à\u00a0${heure(d)}`   // l'heure ne se sépare pas de son « à »
+  return `${jourDit(iso, maintenant)} à\u00a0${heure(d)}`   // l'heure ne se sépare pas de son « à »
 }

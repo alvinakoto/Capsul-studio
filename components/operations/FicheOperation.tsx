@@ -9,6 +9,8 @@ import AvancementOperation from './AvancementOperation'
 import FilActivite from './FilActivite'
 import InfosOperation, { type Bareme } from './InfosOperation'
 import { ChoixReferent } from './EquipeOperation'
+import CarteDocuments from '@/components/documents/CarteDocuments'
+import ZoneDepot from '@/components/documents/ZoneDepot'
 import { EditeurAdresse, EditeurProjetSupp, EditeurTypeBien, EditeurVille } from './editeurs'
 import TachesOperation from '@/components/taches/TachesOperation'
 import { FeuilleAbandon, FeuilleEtape, FeuilleFinancement, FeuilleFinDossier, FeuilleRattachement } from './FeuillesOperation'
@@ -20,6 +22,7 @@ import { ChampModifiable, EnteteEditeur, InscriptionsDeLaPage, useEdition } from
 import { CorpsFiche, EnTeteFiche, LARGEUR_FICHE, OngletsFiche, TexteAjout, type OngletFiche } from '@/components/suivi/fiche'
 import { ElementMenu, LienMenu, MenuActions, SeparateurMenu } from '@/components/ui/menu'
 import type { ContexteFil } from '@/lib/data/activites'
+import { rangerDocuments, type DocumentDossier } from '@/lib/data/documents'
 import { situationEtape } from '@/lib/data/ficheOperation'
 import { tachesOperation, type Tache } from '@/lib/data/taches'
 import { LIBELLES_ETAPE, LIBELLES_ETAPE_COURTS, etapeSuivante, type Etape } from '@/lib/data/suivi'
@@ -36,16 +39,17 @@ import {
   type ColonnesOperation, type Evenement, type FicheResume, type Operation, type OperationComplete,
 } from '@/lib/supabase/operations'
 import { afficherTelephone, lienTel } from '@/lib/utils/telephone'
+import { useDocumentsDossier } from '@/lib/hooks/documentsDossier'
 import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
 import { useTachesDossier } from '@/lib/hooks/tachesDossier'
 import { Nom } from '@/components/ui/nom'
 
 // Fiche d'une opération (spécification v2, section 9, écran 3 ; lot 2 de la reprise de l'interface, docs/v2/interface) :
-// où en est l'opération et ce qui presse, les tâches puis le fil au centre, les infos à droite, en lecture. Un seul bouton
-// principal (« Passer à : … », « Reprendre », « Rouvrir », ou « Rejoindre » sans droit de modification) ; le reste est
-// dans le menu « … ». Une info se modifie d'un clic et s'enregistre seule ; les actions (étape, statut, équipe, fiche
+// où en est l'opération et ce qui presse, les tâches puis le fil au centre, les documents (sprint 5) puis les infos à
+// droite, en lecture. Un seul bouton principal (« Passer à : … », « Reprendre », « Rouvrir », ou « Rejoindre » sans droit
+// de modification) ; le reste est dans le menu « … ». Une info se modifie d'un clic et s'enregistre seule ; les actions (étape, statut, équipe, fiche
 // retenue) enregistrent d'abord ce qui est en attente, écrivent, puis relisent l'opération et le fil.
-// Sous 1 120 px, les tâches, le fil et les infos sont en onglets, les tâches d'abord (sprint 4).
+// Sous 1 120 px, les tâches, le fil, les documents et les infos sont en onglets, les tâches d'abord (sprint 4).
 
 interface Props {
   initiale: OperationComplete
@@ -58,13 +62,16 @@ interface Props {
   fichesClient: FicheResume[]
   filInitial: Evenement[]
   tachesInitiales: Tache[]
+  /** null : leur lecture a échoué. */
+  documentsInitiaux: DocumentDossier[] | null
   bareme: Bareme | null
   /** Arrivée depuis « Nouvelle opération ». */
   creee: boolean
   /** Arrivée depuis une notification : commentaire à montrer dans le fil (onglet Fil sur téléphone). */
   activiteCiblee?: number | null
-  /** Arrivée depuis une notification de tâches (?onglet=a-faire), ou vers une tâche précise (?tache=<id>). */
-  versTaches?: boolean
+  /** Arrivée sur un onglet précis : tâches (?onglet=a-faire, lien d'une notification), documents (depuis la fiche du client). */
+  versOnglet?: OngletFiche | null
+  /** … ou vers une tâche précise (?tache=<id>). */
   tacheCiblee?: string | null
   /** Adresse modifiée : l'onglet du navigateur suit. */
   onTitre?: (titre: string) => void
@@ -72,13 +79,13 @@ interface Props {
 
 type FeuilleOuverte = 'etape' | 'financement' | 'abandon' | 'fin' | 'rattacher' | 'ecrire' | null
 
-// Onglet À faire | Fil | Infos (petit écran), gardé pour l'onglet du navigateur (lib/hooks/etatGarde.ts)
-const ONGLETS: OngletFiche[] = ['taches', 'fil', 'infos']
+// Onglet À faire | Fil | Documents | Infos (petit écran), gardé pour l'onglet du navigateur (lib/hooks/etatGarde.ts)
+const ONGLETS: OngletFiche[] = ['taches', 'fil', 'documents', 'infos']
 const validerOnglet = parmi<OngletFiche>(ONGLETS)
 
 export default function FicheOperation({
-  initiale, client: clientInitial, moi, comptes, villes, partenaires, intervientSurLeClient, fichesClient, filInitial, tachesInitiales, bareme, creee,
-  activiteCiblee = null, versTaches = false, tacheCiblee = null, onTitre,
+  initiale, client: clientInitial, moi, comptes, villes, partenaires, intervientSurLeClient, fichesClient, filInitial, tachesInitiales, documentsInitiaux, bareme, creee,
+  activiteCiblee = null, versOnglet = null, tacheCiblee = null, onTitre,
 }: Props) {
   const [operation, setOperation] = useState<Operation>(initiale.operation)
   const [intervenants, setIntervenants] = useState(initiale.intervenants)
@@ -92,12 +99,17 @@ export default function FicheOperation({
   const [ongletGarde, setOnglet] = useEtatGarde<OngletFiche | null>('capsul.operation.onglet-mobile', null, { portee: 'onglet', valider: validerOnglet })
   const { taches, relire: relireTaches, remplacer: remplacerTaches } = useTachesDossier({ operationId: operation.id }, tachesInitiales)
   const { aFaire } = tachesOperation(taches, operation.etape)
+  const { documents, relire: relireDocuments, remplacer: remplacerDocument } = useDocumentsDossier({ clientId: operation.clientId, operationId: operation.id }, documentsInitiaux)
+  const nomsDocuments = useMemo(() => {
+    const { dossier: siens, client: duClient } = rangerDocuments(documents ?? [], operation.id)
+    return [...siens, ...duClient].map((d) => d.nom)
+  }, [documents, operation.id])
   const ouverte = operation.statut === 'en_cours' || operation.statut === 'standby'
   // Arrivée depuis une notification : son onglet, tant qu'aucun n'a été choisi. Sinon les tâches, ou le fil d'un dossier
   // fermé qui n'en a plus
   const [ongletChoisi, setOngletChoisi] = useState(false)
-  const onglet = !ongletChoisi && activiteCiblee ? 'fil' : !ongletChoisi && (versTaches || tacheCiblee) ? 'taches'
-    : ongletGarde ?? (ouverte || aFaire.length > 0 ? 'taches' : 'fil')
+  const vise = ongletChoisi ? null : activiteCiblee ? 'fil' : tacheCiblee ? 'taches' : versOnglet
+  const onglet = vise ?? ongletGarde ?? (ouverte || aFaire.length > 0 ? 'taches' : 'fil')
   // Tâche ouverte dans son panneau ; celle d'un lien s'ouvre à l'arrivée, et de nouveau si un autre lien en vise une autre
   const [tacheOuverte, setTacheOuverte] = useState<string | null>(tacheCiblee)
   const [cibleVue, setCibleVue] = useState(tacheCiblee)
@@ -124,7 +136,8 @@ export default function FicheOperation({
     nomVille: (id) => villes.find((v) => v.id === id)?.nom ?? null,
     nomFiche: (id) => fichesClient.find((f) => f.id === id)?.nom ?? null,
     nomClient: (id) => (id === client.id ? client.nom : null),
-  }), [comptes, partenaires, villes, fichesClient, client.id, client.nom])
+    document: (id) => documents?.find((d) => d.id === id) ?? null,
+  }), [comptes, partenaires, villes, fichesClient, client.id, client.nom, documents])
 
   /** Écriture d'un éditeur : la base, puis l'écran, et le fil qui en garde la trace. */
   const enregistrer = useCallback(async (colonnes: ColonnesOperation) => {
@@ -136,7 +149,8 @@ export default function FicheOperation({
   }, [operation.id, onTitre, relireTaches])
 
   const recharger = useCallback(async () => {
-    const [frais] = await Promise.all([chargerOperation(operation.id), relireTaches()])
+    // Les documents aussi : un nouveau référent voit les pièces confidentielles, l'ancien ne les voit plus
+    const [frais] = await Promise.all([chargerOperation(operation.id), relireTaches(), relireDocuments()])
     if (frais) {
       setOperation(frais.operation)
       setIntervenants(frais.intervenants)
@@ -144,7 +158,7 @@ export default function FicheOperation({
     }
     setVersion((v) => v + 1)
     setVersionFil((v) => v + 1)
-  }, [operation.id, relireTaches])
+  }, [operation.id, relireTaches, relireDocuments])
 
   /** Action explicite : blocs vidés, écriture, relecture. Rend vrai si tout a réussi. */
   const agir = useCallback(async (action: () => Promise<unknown>): Promise<boolean> => {
@@ -178,6 +192,7 @@ export default function FicheOperation({
 
   const choisirOnglet = (o: OngletFiche) => { setOnglet(o); setOngletChoisi(true) }
   const nomDossier = `${operation.adresse} · ${client.nom}`
+  const dossier = { clientId: client.id, operationId: operation.id, nom: nomDossier }
   const ouvrirEtape = (e: Etape | null) => { setCible(e); setFeuille('etape') }
   // Fermer la tâche d'un lien le retire de l'adresse : la page rechargée ne la rouvre pas
   const ouvrirTache = (id: string | null) => {
@@ -330,14 +345,14 @@ export default function FicheOperation({
         </div>
 
         <div className="mt-3 sm:mt-5">
-          <OngletsFiche onglets={ONGLETS} actif={onglet} onChange={choisirOnglet} libelle="Contenu de l’opération" aFaire={aFaire.length} />
+          <OngletsFiche onglets={ONGLETS} actif={onglet} onChange={choisirOnglet} libelle="Contenu de l’opération" aFaire={aFaire.length} documents={nomsDocuments.length} />
         </div>
         <CorpsFiche
           onglet={onglet}
           taches={(
             <TachesOperation
               taches={taches} etape={operation.etape} moi={moi} comptes={comptes} peutModifier={peutModifier} suspendue={operation.statut === 'standby'}
-              dossier={{ clientId: client.id, operationId: operation.id, nom: nomDossier }}
+              dossier={dossier} nomsDocuments={nomsDocuments}
               // Dossier ouvert avant les tâches (repris de Notion) : l'étape en cours n'a encore aucune tâche de la liste
               aPreparer={ouverte && !taches.some((t) => t.modeleId && t.etape === operation.etape) ? { operationId: operation.id, adresse: operation.adresse, situation: situationEtape(operation, (cle) => operation.dates[cle]) } : null}
               onEcrites={remplacerTaches} onRelire={() => void relireTaches()} onPartenaire={() => void recharger()}
@@ -349,6 +364,12 @@ export default function FicheOperation({
               filtre={{ operationId: operation.id }} clientId={client.id} nomDossier={() => nomDossier} initial={filInitial} version={versionFil} ctx={ctx}
               comptes={comptes} moi={moi} cible={commentaire}
               pointChantier={operation.etape === 'travaux' || operation.etape === 'decoration' || operation.etape === 'terminee'}
+            />
+          )}
+          documents={(
+            <CarteDocuments
+              documents={documents} dossier={dossier} moi={moi} comptes={comptes} peutModifier={peutModifier} operations={[{ id: operation.id, adresse: operation.adresse }]}
+              onEcrit={remplacerDocument} onRelire={() => void relireDocuments()}
             />
           )}
           infos={(
@@ -369,6 +390,7 @@ export default function FicheOperation({
           )}
         />
 
+        <ZoneDepot dossier={dossier} noms={nomsDocuments} />
         <FeuilleEcrire
           ouverte={feuille === 'ecrire'} onOuverte={(o) => setFeuille(o ? 'ecrire' : null)} personnes={client.personnes}
           objet={[operation.adresse, ville].filter(Boolean).join(', ')}
