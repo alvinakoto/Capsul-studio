@@ -14,6 +14,12 @@ export interface FichierLu {
   url?: string
 }
 
+/**
+ * Reçoit chaque fichier au moment où il est lu, avec son lien : signé et valable une heure pour un fichier hébergé
+ * par Notion. Le lien n'est jamais gardé dans la page (fichiers.ts s'en sert pour télécharger aussitôt).
+ */
+export type SurLien = (fichier: FichierLu, lien: string | null) => void
+
 export interface PageLue {
   base: CodeBase
   page_id: string
@@ -78,11 +84,13 @@ export function nomDepuisLien(lien: unknown): string {
   }
 }
 
-function fichierDepuis(corps: Record<string, unknown>, propriete: string, rang: number, repli: string): FichierLu {
+function fichierDepuis(corps: Record<string, unknown>, propriete: string, rang: number, repli: string, surLien?: SurLien): FichierLu {
   const type = corps.type === 'external' ? 'external' : 'file'
   const lien = ((corps[type] as Record<string, unknown> | undefined)?.url) as string | undefined
   const nom = (typeof corps.name === 'string' && corps.name) || texte(corps.caption) || nomDepuisLien(lien) || repli
-  return type === 'external' ? { propriete, rang, nom, type, url: lien } : { propriete, rang, nom, type }
+  const fichier: FichierLu = type === 'external' ? { propriete, rang, nom, type, url: lien } : { propriete, rang, nom, type }
+  surLien?.(fichier, lien ?? null)
+  return fichier
 }
 
 /** Page lue par l'API -> ligne de notion_brut. Le texte des blocs n'est lu que si `contenu` est vrai. */
@@ -90,7 +98,7 @@ export async function lirePage(
   client: ClientNotion,
   base: CodeBase,
   page: ObjetNotion,
-  { contenu = true }: { contenu?: boolean } = {},
+  { contenu = true, surLien }: { contenu?: boolean; surLien?: SurLien } = {},
 ): Promise<PageLue> {
   const brutes = (page.properties ?? {}) as Record<string, Propriete>
   const proprietes: Record<string, unknown> = {}
@@ -108,7 +116,7 @@ export async function lirePage(
     }
     if (prop.type === 'title') titre = texte(valeur.title) || null
     if (prop.type === 'files' && Array.isArray(prop.files)) {
-      prop.files.forEach((f, rang) => fichiers.push(fichierDepuis(f as Record<string, unknown>, nom, rang, `fichier ${rang + 1}`)))
+      prop.files.forEach((f, rang) => fichiers.push(fichierDepuis(f as Record<string, unknown>, nom, rang, `fichier ${rang + 1}`, surLien)))
     }
     proprietes[nom] = sansVolatil(valeur)
   }
@@ -116,7 +124,7 @@ export async function lirePage(
   let texteDesBlocs: string | null = null
   if (contenu) {
     const lignes: string[] = []
-    await lireBlocs(client, page.id, 0, '(contenu)', lignes, fichiers)
+    await lireBlocs(client, page.id, 0, '(contenu)', lignes, fichiers, surLien)
     texteDesBlocs = lignes.length ? lignes.join('\n') : null
   }
 
@@ -141,7 +149,7 @@ const PREFIXES: Record<string, string> = {
 }
 
 async function lireBlocs(
-  client: ClientNotion, parent: string, profondeur: number, source: string, lignes: string[], fichiers: FichierLu[],
+  client: ClientNotion, parent: string, profondeur: number, source: string, lignes: string[], fichiers: FichierLu[], surLien?: SurLien,
 ): Promise<void> {
   if (profondeur > PROFONDEUR_MAX) {
     lignes.push('[contenu plus profond non lu]')
@@ -153,13 +161,13 @@ async function lireBlocs(
     const corps = (bloc[type] ?? {}) as Record<string, unknown>
     if (BLOCS_FICHIERS.has(type)) {
       const rang = fichiers.filter((f) => f.propriete === source).length
-      const fichier = fichierDepuis(corps, source, rang, type)
+      const fichier = fichierDepuis(corps, source, rang, type, surLien)
       fichiers.push(fichier)
       lignes.push(`[${type} : ${fichier.nom}]`)
     } else if (type === 'child_page') {
       const titreSousPage = String(corps.title ?? 'Sous-page')
       lignes.push(`## ${titreSousPage}`)
-      await lireBlocs(client, bloc.id, profondeur + 1, `(sous-page) ${titreSousPage}`, lignes, fichiers)
+      await lireBlocs(client, bloc.id, profondeur + 1, `(sous-page) ${titreSousPage}`, lignes, fichiers, surLien)
     } else if (type === 'child_database') {
       lignes.push(`[base de données incluse : ${String(corps.title ?? bloc.id)}, non lue]`)
     } else {
@@ -168,7 +176,7 @@ async function lireBlocs(
       else if (type === 'table_row' && Array.isArray(corps.cells)) ligne = corps.cells.map((c) => texte(c)).join(' | ')
       else if ('rich_text' in corps) ligne = (PREFIXES[type] ?? '') + texte(corps.rich_text)
       if (ligne.trim()) lignes.push(ligne)
-      if (bloc.has_children) await lireBlocs(client, bloc.id, profondeur + 1, source, lignes, fichiers)
+      if (bloc.has_children) await lireBlocs(client, bloc.id, profondeur + 1, source, lignes, fichiers, surLien)
     }
   }
 }

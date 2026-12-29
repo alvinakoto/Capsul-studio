@@ -9,7 +9,7 @@ import {
   dossierNotification, mailNotifications, texteNotification, type NotificationATexte,
 } from '../lib/data/notifications'
 import { secretValide, type MailAEnvoyer } from '../lib/serveur/envoi'
-import { cleLot, dansLaPlage, traiterMailsRapides, type DependancesMails, type LigneReservee } from '../lib/serveur/mailsRapides'
+import { cleLot, dansLaPlage, dispenseMailsRapides, traiterMailsRapides, type DependancesMails, type LigneReservee } from '../lib/serveur/mailsRapides'
 import { incidentsRecents, mailsReels } from '../lib/supabase/notifications'
 
 let echecs = 0
@@ -84,6 +84,9 @@ verifier('Secret : mauvais, absent, sans Bearer, vide', [secretValide('Bearer au
 // 22 décembre 2026 : heure d'hiver, Paris = UTC + 1
 verifier('Plage horaire de Paris (hiver)', [5, 6, 18, 19].map((h) => dansLaPlage(new Date(Date.UTC(2026, 11, 22, h, 30)))), [false, true, true, false])
 // 22 juin 2026 : heure d'été, Paris = UTC + 2
+verifier('Mails rapides : aucun tant que le suivi est éteint, même en pleine journée', [
+  dispenseMailsRapides(false, new Date(Date.UTC(2026, 11, 22, 10))), dispenseMailsRapides(true, new Date(Date.UTC(2026, 11, 22, 10))), dispenseMailsRapides(true, new Date(Date.UTC(2026, 11, 22, 22))),
+], ['suivi éteint', null, 'hors de 7 h à 20 h'])
 verifier('Plage horaire de Paris (été)', [4, 5, 17, 18].map((h) => dansLaPlage(new Date(Date.UTC(2026, 5, 22, h, 30)))), [false, true, true, false])
 verifier('Clé d’idempotence : stable, indépendante de l’ordre', cleLot([3, 1, 2]) === cleLot([1, 2, 3]) && cleLot([1, 2]) !== cleLot([1, 2, 3]), true)
 

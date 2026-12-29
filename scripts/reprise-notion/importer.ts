@@ -3,12 +3,14 @@
 //   - reprise à blanc n°1 : clients, personnes (contacts) et villes recherchées ;
 //   - reprise à blanc n°2 : opérations, intervenants, et un événement « Repris de Notion » par opération et par
 //     interaction client dans le fil.
-// Rien d'autre : ni fichier (répétition générale), ni tâche, notification ou mail (mode reprise, contrôlé).
+// Rien d'autre : ni fichier (fichiers.ts, après l'import), ni tâche, notification ou mail (mode reprise, contrôlé).
 //
 //   npx tsx scripts/reprise-notion/importer.ts --cible recette                    simulation, dernière lecture
 //   npx tsx scripts/reprise-notion/importer.ts <dossier de lecture> --cible recette
 //   npx tsx scripts/reprise-notion/importer.ts ... --appliquer                    écrit pour de vrai
-//   options : --decisions <decisions.csv>  (défaut : decisions.csv du dossier de la lecture)
+//   options : --decisions <decisions.csv>  (défaut : celui du dossier de la lecture, sinon de la lecture la plus récente
+//                                          qui en a un, copié alors dans ce dossier)
+//             --sans-decisions             (toute première lecture seulement : sans aucune décision, l'import s'arrête)
 //             --membres <membres.json>     (défaut : scripts/reprise-notion/donnees/membres.json)
 //             --charge-a-completer operation_recente | aucun   (défaut : operation_recente)
 //             --clients-seuls              (sans les opérations : reprise à blanc n°1)
@@ -29,11 +31,11 @@
 // Rapports dans le dossier de la lecture (ignoré par git : noms de clients) : import.md et import.json, et
 // corrections.md, les colonnes où Studio garde une autre valeur que Notion, avec leur dernier auteur connu.
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import postgres from 'postgres'
 import { BASES, type CodeBase } from './bases'
-import { canonique, chargerEnv, derniereLecture, DONNEES, ecrireJson, lireJson, lireJsonl, RACINE, sha256, variable } from './commun'
+import { canonique, chargerEnv, connexionSuspecte, derniereLecture, DONNEES, ecrireJson, erreurDeBase, INSTANTANE, lireJson, lireJsonl, OUVERTE_AU_PLUS, RACINE, sha256, trouverDecisions, variable } from './commun'
 import { AVANCEMENT, cleAdresse, clePersonne, egal, fusionner, LIEU, NOM_PERSONNE, type Fusion, type Issue, type Valeurs } from './fusion'
 import { planifierClients, type AnomaliePrevue, type ClientPrevu, type LigneClient, type LigneContact, type OptionsPlan, type PlanClients } from './import-clients'
 import { COLONNES_SOMMEES, planifierOperations, type LigneOperation, type OperationPrevue, type PlanOperations } from './import-operations'
@@ -276,9 +278,10 @@ export async function importerClients(url: string, entree: {
   const signaler = (a: AnomaliePrevue) => { bilan.anomalies.push(a) }
   const page = (p: { base: CodeBase; page_id: string } | null | undefined) => ({ base: p?.base ?? null, page_id: p?.page_id ?? null })
   try {
-    await sql.begin(async (tx) => {
+    await sql.begin(INSTANTANE, async (tx) => {
       await tx`set local capsul.reprise = 'on'`   // coupe événements, tâches, notifications et mails
       await tx`set local lock_timeout = '5s'`
+      await tx.unsafe(`set local idle_in_transaction_session_timeout = '${OUVERTE_AU_PLUS}'`)
       await tx`set local statement_timeout = '120s'`
       await exigerValeurs(tx)
 
@@ -948,7 +951,7 @@ export async function importerClients(url: string, entree: {
                    case when o.fiche_id is not null then 'fiche' end,
                    case when exists (select 1 from public.activites a where a.operation_id = o.id and a.evenement is distinct from 'import_notion') then 'fil' end,
                    case when exists (select 1 from public.taches t where t.operation_id = o.id) then 'tâches' end,
-                   case when exists (select 1 from public.documents d where d.operation_id = o.id) then 'documents' end,
+                   (select case when count(*) = 0 then null when bool_and(d.notion_ref is not null) then 'documents repris de Notion' else 'documents' end from public.documents d where d.operation_id = o.id),
                    case when exists (select 1 from public.emails m where m.operation_id = o.id) then 'mails' end,
                    case when exists (select 1 from public.operation_partenaires p where p.operation_id = o.id) then 'partenaires' end], null) as raisons
             from public.operations o where o.id = any(${opsHorsPlan.map((c) => c.cible_id)}::uuid[]) or o.client_id = any(${clientsHorsPlan}::uuid[])
@@ -957,7 +960,7 @@ export async function importerClients(url: string, entree: {
                    case when c.created_by is not null then 'créé dans Studio' end,
                    case when exists (select 1 from public.activites a where a.client_id = c.id and a.evenement is distinct from 'import_notion') then 'fil' end,
                    case when exists (select 1 from public.taches t where t.client_id = c.id) then 'tâches' end,
-                   case when exists (select 1 from public.documents d where d.client_id = c.id) then 'documents' end,
+                   (select case when count(*) = 0 then null when bool_and(d.notion_ref is not null) then 'documents repris de Notion' else 'documents' end from public.documents d where d.client_id = c.id),
                    case when exists (select 1 from public.emails m where m.client_id = c.id) then 'mails' end,
                    case when exists (select 1 from public.projects p where p.client_id = c.id) then 'fiche' end,
                    case when exists (select 1 from public.clients x where x.parrain_client_id = c.id) then 'parrainage' end,
@@ -1012,7 +1015,7 @@ export async function importerClients(url: string, entree: {
             gardees.clients.add(id)
             for (const o of opsDuClient.get(id) ?? []) if (opDeLId.has(o)) gardees.operations.add(o)
             const pourquoi = [...new Set([...(raisons.get(`clients:${id}`) ?? []), ...(opsDuClient.get(id) ?? []).flatMap((o) => raisons.get(`operations:${o}`) ?? [])])]
-            signaler({ base: premiere.base as CodeBase, page_id: premiere.page_id, gravite: 'a_verifier', code: 'client_hors_notion_garde', message: `Client dont les pages ne sont plus dans Notion, gardé : modifié dans Studio${pourquoi.length ? ` (${pourquoi.join(', ')})` : ''} (${nom})`, donnees: { client: id } })
+            signaler({ base: premiere.base as CodeBase, page_id: premiere.page_id, gravite: 'a_verifier', code: 'client_hors_notion_garde', message: `Client dont les pages ne sont plus dans Notion, gardé${pourquoi.length ? ` pour ce qu'il a dans Studio : ${pourquoi.join(', ')}` : ', modifié dans Studio'} (${nom})`, donnees: { client: id } })
           }
         }
         for (const co of opsHorsPlan) {
@@ -1025,7 +1028,7 @@ export async function importerClients(url: string, entree: {
           } else {
             gardees.operations.add(l.id)
             const pourquoi = raisons.get(`operations:${l.id}`) ?? []
-            signaler({ base: 'suivi_projets', page_id: co.page_id, gravite: 'a_verifier', code: 'operation_hors_notion_gardee', message: `Opération qui n'est plus dans Notion, gardée : modifiée dans Studio${pourquoi.length ? ` (${pourquoi.join(', ')})` : ''} (${l.adresse})`, donnees: { operation: l.id } })
+            signaler({ base: 'suivi_projets', page_id: co.page_id, gravite: 'a_verifier', code: 'operation_hors_notion_gardee', message: `Opération qui n'est plus dans Notion, gardée${pourquoi.length ? ` pour ce qu'elle a dans Studio : ${pourquoi.join(', ')}` : ', modifiée dans Studio'} (${l.adresse})`, donnees: { operation: l.id } })
           }
         }
         if (bloquer()) throw new Annulation()
@@ -1178,7 +1181,7 @@ export async function importerClients(url: string, entree: {
       bilan.applique = true
     })
   } catch (e) {
-    if (!(e instanceof Annulation)) throw e
+    if (!(e instanceof Annulation)) throw erreurDeBase(e)
   } finally {
     await sql.end({ timeout: 5 })
   }
@@ -1226,10 +1229,10 @@ async function attribuerAuteurs(tx: postgres.TransactionSql, bilan: BilanImport,
 /**
  * Ce qui a été fait dans Studio sur les lignes reprises : colonnes corrigées (valeur différente de celle importée),
  * personnes retirées, lignes créées dans Studio et reliées à une page, personnes ajoutées à un client repris, tâches
- * (l'import n'en crée aucune) et fil (commentaires et événements écrits dans Studio). Le retrait complet de l'import
- * les perdrait.
+ * (l'import n'en crée aucune), fil (commentaires et événements écrits dans Studio) et documents (ceux de Notion se
+ * retirent d'abord par fichiers.ts --retirer). Le retrait complet de l'import les perdrait.
  */
-export async function etatDesCorrections(tx: postgres.TransactionSql): Promise<{ corrigees: number; retirees: number; creeesDansStudio: number; ajoutees: number; taches: number; fil: number }> {
+export async function etatDesCorrections(tx: postgres.TransactionSql): Promise<{ corrigees: number; retirees: number; creeesDansStudio: number; ajoutees: number; taches: number; fil: number; documents: number }> {
   const corr = await tx<{ table_cible: string; cible_id: string; empreinte: string; valeurs: Valeurs | null }[]>`
     select table_cible, cible_id, empreinte, valeurs from reprise.correspondances where table_cible in ('clients', 'contacts', 'operations')`
   const ids = (t: string) => [...new Set(corr.filter((c) => c.table_cible === t).map((c) => c.cible_id))]
@@ -1257,7 +1260,7 @@ export async function etatDesCorrections(tx: postgres.TransactionSql): Promise<{
     }
     if (studio && empreinteDe(studio) !== ref) corrigees.add(`${c.table_cible}:${c.cible_id}`)
   }
-  const autres = (await tx<{ ajoutees: number; taches: number; fil: number }[]>`
+  const autres = (await tx<{ ajoutees: number; taches: number; fil: number; documents: number }[]>`
     with importes as (select distinct cible_id::uuid as id from reprise.correspondances where table_cible = 'clients'),
          dossiers as (select distinct cible_id::uuid as id from reprise.correspondances where table_cible = 'operations')
     select (select count(*) from public.contacts k join importes i on i.id = k.client_id
@@ -1265,21 +1268,22 @@ export async function etatDesCorrections(tx: postgres.TransactionSql): Promise<{
            (select count(*) from public.taches t
              where t.client_id in (select id from importes) or t.operation_id in (select id from dossiers))::int as taches,
            (select count(*) from public.activites a join importes i on i.id = a.client_id
-             where a.evenement is distinct from 'import_notion')::int as fil`)[0]
-  return { corrigees: corrigees.size, retirees: retirees.size, creeesDansStudio: creees.size, ajoutees: autres.ajoutees, taches: autres.taches, fil: autres.fil }
+             where a.evenement is distinct from 'import_notion')::int as fil,
+           (select count(*) from public.documents d where d.client_id in (select id from importes))::int as documents`)[0]
+  return { corrigees: corrigees.size, retirees: retirees.size, creeesDansStudio: creees.size, ajoutees: autres.ajoutees, taches: autres.taches, fil: autres.fil, documents: autres.documents }
 }
 
 /**
  * Retire l'import des clients : les clients pointés par reprise.correspondances (personnes et villes recherchées
  * partent avec eux), ces correspondances et les anomalies de l'import. Refusé dès que Studio a fait quelque chose sur
- * les lignes reprises (correction, personne retirée ou ajoutée, ligne créée dans Studio et reliée, tâche, fil) : la
+ * les lignes reprises (correction, personne retirée ou ajoutée, ligne créée dans Studio et reliée, tâche, fil, document) : la
  * recette fait foi, le retrait le perdrait. Rien d'autre : un client créé dans Studio n'a pas de correspondance.
  */
 export async function retirerImport(url: string, { appliquer }: { appliquer: boolean }): Promise<{ clients: number; contacts: number; villes: number; operations: number; evenements: number; correspondances: number; applique: boolean }> {
   const sql = postgres(url, { max: 1, onnotice: () => {}, connection: { application_name: 'reprise-notion-retrait' } })
   let resultat = { clients: 0, contacts: 0, villes: 0, operations: 0, evenements: 0, correspondances: 0, applique: false }
   try {
-    await sql.begin(async (tx) => {
+    await sql.begin(INSTANTANE, async (tx) => {
       await tx`set local capsul.reprise = 'on'`
       await tx`set local lock_timeout = '5s'`
       await exigerValeurs(tx)
@@ -1287,7 +1291,7 @@ export async function retirerImport(url: string, { appliquer }: { appliquer: boo
       const faits = [
         etat.corrigees && `${etat.corrigees} ligne(s) corrigée(s)`, etat.retirees && `${etat.retirees} personne(s) retirée(s)`,
         etat.ajoutees && `${etat.ajoutees} personne(s) ajoutée(s)`, etat.creeesDansStudio && `${etat.creeesDansStudio} ligne(s) créée(s) dans Studio et reliée(s)`,
-        etat.taches && `${etat.taches} tâche(s)`, etat.fil && `${etat.fil} commentaire(s) ou événement(s) du fil`,
+        etat.taches && `${etat.taches} tâche(s)`, etat.fil && `${etat.fil} commentaire(s) ou événement(s) du fil`, etat.documents && `${etat.documents} document(s)`,
       ].filter(Boolean)
       if (faits.length) {
         const e = new Error(`Retrait refusé : Studio a fait foi sur les lignes reprises (${faits.join(', ')}), le retrait les perdrait. Rien n'est retiré.`) as Error & { code: string }
@@ -1313,7 +1317,7 @@ export async function retirerImport(url: string, { appliquer }: { appliquer: boo
       resultat.applique = true
     })
   } catch (e) {
-    if (!(e instanceof Annulation)) throw e
+    if (!(e instanceof Annulation)) throw erreurDeBase(e)
   } finally {
     await sql.end({ timeout: 5 })
   }
@@ -1381,7 +1385,7 @@ export function rapportImport(b: BilanImport, { cible, lecture, decisions }: { c
     l.push('')
     const parDefaut = b.anomalies.filter((a) => a.code === 'referent_par_defaut').length
     if (parDefaut) l.push(`Référent par défaut (direction, à réattribuer) : ${parDefaut} opération${parDefaut > 1 ? 's' : ''}.`)
-    l.push(`Fichiers listés dans Notion, laissés à la répétition générale (stockage privé) : ${po.fichiersNonRepris}.`)
+    l.push(`Fichiers listés dans ces pages : ${po.fichiersNonRepris}, repris à part (fichiers.ts).`)
     if (po.interactionsEcartees.length) {
       l.push(`Interactions non reprises : ${po.interactionsEcartees.map((i) => `${i.titre || i.page_id} (${i.motif === 'sans_client' ? 'sans client' : 'client non repris'})`).join(', ')}.`)
     }
@@ -1453,6 +1457,7 @@ async function principal() {
   const args = process.argv.slice(2)
   let dossier: string | null = null
   let fichierDecisions: string | null = null
+  let sansDecisions = false
   let fichierMembres = join(DONNEES, 'membres.json')
   let cible: string | null = null
   let appliquer = false
@@ -1462,6 +1467,7 @@ async function principal() {
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
     if (a === '--decisions') fichierDecisions = args[++i] ?? null
+    else if (a === '--sans-decisions') sansDecisions = true
     else if (a === '--membres') fichierMembres = args[++i] ?? fichierMembres
     else if (a === '--cible') cible = args[++i] ?? null
     else if (a === '--appliquer') appliquer = true
@@ -1482,10 +1488,23 @@ async function principal() {
   }
   chargerEnv()
   const url = variable('DATABASE_URL', 'connexion Postgres de la base visée, dans .env.local')
-  if (!url.includes(PROJETS[cible])) { console.error(`DATABASE_URL ne vise pas la base « ${cible} » (projet ${PROJETS[cible]}) : import refusé.`); process.exit(2) }
+  const souci = connexionSuspecte(url, PROJETS[cible])
+  if (souci) { console.error(`DATABASE_URL (« ${cible} ») : ${souci}. Import refusé.`); process.exit(2) }
   dossier ??= derniereLecture()
   if (!dossier || !existsSync(join(dossier, 'pages.jsonl'))) { console.error('Aucune lecture : donner le dossier d\'une lecture enregistrée.'); process.exit(2) }
-  fichierDecisions ??= existsSync(join(dossier, 'decisions.csv')) ? join(dossier, 'decisions.csv') : null
+  if (sansDecisions) fichierDecisions = null
+  else {
+    const trouvees = fichierDecisions ? { fichier: fichierDecisions, autreLecture: null } : trouverDecisions(dossier)
+    if (!trouvees) {
+      console.error('Aucun decisions.csv, ni dans cette lecture ni dans une autre : l\'import oublierait ce que Lucas et Alvin ont tranché. Le reprendre de SharePoint (--decisions <fichier>), ou --sans-decisions pour une toute première lecture.')
+      process.exit(2)
+    }
+    if (trouvees.autreLecture) console.log(`Décisions reprises de la lecture ${trouvees.autreLecture}.`)
+    fichierDecisions = trouvees.fichier
+    // La lecture garde les décisions qui l'ont planifiée : elle peut alors servir de lecture précédente
+    const sien = join(dossier, 'decisions.csv')
+    if (!existsSync(sien)) copyFileSync(fichierDecisions, sien)
+  }
   if (!existsSync(fichierMembres)) { console.error(`membres.json introuvable : ${fichierMembres} (voir l'en-tête de membres.ts)`); process.exit(2) }
   const lecturesPrecedentes: LecturePrecedente[] = []
   for (const d of precedentes) {

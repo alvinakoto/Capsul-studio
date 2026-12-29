@@ -4,7 +4,7 @@
 //
 // Choix d'Alvin du 14 décembre 2026 : le chargé historique est le premier nom de la colonne qui n'est pas la
 // déco (anciens collaborateurs compris) ; les partenaires ne viennent pas de Notion (aucune relation) ; la fiche
-// liée est reportée à la répétition générale. Les fichiers (devis, fiche projet) viendront avec le stockage privé.
+// liée est reportée à la répétition générale. Les fichiers (devis, fiche projet) se reprennent à part (fichiers.ts).
 import type { CodeBase } from './bases'
 import type { AnomaliePrevue } from './import-clients'
 import type { PersonneNotion } from './membres'
@@ -83,7 +83,7 @@ export interface PlanOperations {
   croise: Record<string, number>
   /** Sommes attendues par année de création : colonnes Studio, prix obtenu et valeurs brutes de Notion. */
   sommes: Record<string, Record<string, number>>
-  /** Fichiers listés dans les pages reprises, laissés à la répétition générale. */
+  /** Fichiers listés dans les pages reprises : repris à part (fichiers.ts). */
   fichiersNonRepris: number
   /** Interactions sans client repris : listées, non reprises. */
   interactionsEcartees: { page_id: string; titre: string; motif: 'sans_client' | 'client_non_repris' }[]

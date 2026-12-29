@@ -39,6 +39,8 @@ export interface ClientNotion {
   appels(): number
   sourceDeDonnees(id: string): Promise<ObjetNotion>
   pagesDeLaSource(id: string): Promise<ObjetNotion[]>
+  /** Une page, avec ses propriétés du moment : les liens signés de ses fichiers valent une heure. */
+  page(id: string): Promise<ObjetNotion>
   blocsEnfants(id: string): Promise<ObjetNotion[]>
   /** Propriété relue en entier (titre, texte, personnes, relation tronqués à 25 éléments dans la page). */
   elementsDePropriete(pageId: string, proprieteId: string): Promise<ObjetNotion[]>
@@ -121,6 +123,7 @@ export function clientNotion({
     pagesDeLaSource: (id) =>
       tout((curseur) => appeler<Liste<ObjetNotion>>('POST', `/data_sources/${id}/query`,
         curseur ? { page_size: 100, start_cursor: curseur } : { page_size: 100 })),
+    page: (id) => appeler<ObjetNotion>('GET', `/pages/${id}`),
     blocsEnfants: (id) =>
       tout((curseur) => appeler<Liste<ObjetNotion>>('GET', `/blocks/${id}/children?page_size=100${parametre(curseur)}`)),
     async elementsDePropriete(pageId, proprieteId) {

@@ -90,6 +90,31 @@ export function cleAdresse(adresse: string | null | undefined): string {
     .split(/[^a-z0-9]+/).filter(Boolean).map((m) => ABREVIATIONS[m] ?? m).join(' ')
 }
 
+/** Mots qui ne distinguent pas un bien d'un autre : types de voie, mots de liaison, précisions de lot. */
+const MOTS_COURANTS = new Set(('rue avenue boulevard place chemin impasse route faubourg allee quai cours square passage de du des la le les l d et en au aux a sur '
+  + 'bis ter france appartement appt apt lot immeuble maison etage eme er').split(' '))
+
+/**
+ * Deux adresses qui peuvent désigner le même bien, pour proposer une fiche à une opération : aucun numéro contraire, et les
+ * mots de la plus courte sont tous dans l'autre (« 12 rue de Vesle » et « 12 rue de Vesle, Reims, T3 »). `ignores` : noms de
+ * ville, qu'une seule des deux porte souvent, sauf quand ils sont le nom de la rue (« 15 avenue de Champagne »). Jamais assez
+ * pour relier d'office.
+ */
+export function adressesProches(a: string | null | undefined, b: string | null | undefined, ignores: string[] = []): boolean {
+  const villes = new Set(ignores.flatMap((v) => cleAdresse(v).split(' ')))
+  const lire = (x: string | null | undefined) => {
+    const mots = cleAdresse(x).split(' ').filter((m) => m && !MOTS_COURANTS.has(m) && !/^\d{5}$/.test(m))
+    const noms = mots.filter((m) => !/^\d+$/.test(m))
+    const sansVille = noms.filter((m) => !villes.has(m))
+    return { numeros: mots.filter((m) => /^\d+$/.test(m)), noms: sansVille.length ? sansVille : noms, villeSeule: !sansVille.length }
+  }
+  const [x, y] = [lire(a), lire(b)]
+  const memeNumero = x.numeros.some((n) => y.numeros.includes(n))
+  if (!memeNumero && ((x.numeros.length && y.numeros.length) || x.villeSeule || y.villeSeule)) return false
+  const [court, long] = x.noms.length <= y.noms.length ? [x.noms, y.noms] : [y.noms, x.noms]
+  return court.length > 0 && court.every((m) => long.includes(m))
+}
+
 /** Clé d'une personne (prénom et nom, dans n'importe quel ordre, sans accents) : vide si elle n'a ni l'un ni l'autre. */
 export const clePersonne = (prenom: string | null | undefined, nom: string | null | undefined) =>
   cleDeNom(`${prenom ?? ''} ${nom ?? ''}`.trim()).cle

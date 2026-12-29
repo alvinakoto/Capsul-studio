@@ -1457,7 +1457,7 @@ Sources : [tarifs Supabase](https://supabase.com/pricing), [facturation des bran
   - Chaque passage produit un rapport des corrections faites dans Studio : colonne par colonne, la valeur gardée, celle de Notion et le dernier auteur connu. Il sert aussi à repérer les essais faits sur des données réelles.
   - Le retrait complet d'un import est refusé dès que Studio a fait quelque chose sur les lignes reprises.
 
-  Après la bascule, seul le script des fichiers peut encore être relancé.
+  Après la bascule, aucun script de la reprise ne se relance vers la production : elle ne reçoit que la copie de la recette, fichiers compris.
 
 ### « Suivi Projets Client » (151) → operations, operation_membres, operation_partenaires, documents
 - Identifiant de page → `notion_id` ; ligne entière → `import_notion` ; date de création → `created_at`.
@@ -1539,9 +1539,9 @@ Pour chaque base, le rapport liste toutes ses colonnes, avec leur destination ou
 
 ### Utilisateurs et fichiers
 - Les 7 comptes sont actifs, avec leurs fonctions, avant l'import (2.1). Les anciens collaborateurs restent du texte.
-- **Fichiers** (quelques centaines) :
-  - empreinte sha256, envoi par l'API Storage sous `<id>/<nom normalisé>`, contrôle de la taille stockée ;
-  - ligne `documents` au statut « disponible », avec `notion_ref = '<page>:<propriété>:<rang>:<nom>'`, sans auteur, datée de Notion.
+- **Fichiers** (300, 481 Mo au 29 décembre 2026 ; mise en œuvre : `docs/v2/sprint-5/README.md`, section 9), rangés dans la recette comme le reste :
+  - empreinte sha256, envoi par l'API Storage sous `<id>/<nom normalisé>`, fichier rangé relu et comparé à son empreinte ;
+  - ligne `documents` au statut « disponible », sans auteur, datée de la page Notion. `notion_ref = '<page>:<sha256>'` : un fichier se reconnaît à son contenu, car son rang et son nom changent dans Notion. Propriété, rang et nom restent dans `reprise.correspondances.valeurs`.
 
   Un fichier listé mais impossible à télécharger est une anomalie bloquante : on relance le script des fichiers.
 
@@ -1566,23 +1566,20 @@ Pour chaque base, le rapport liste toutes ses colonnes, avec leur destination ou
 - **Reprise à blanc n°3, fin du sprint 4** : avec les décisions de Lucas sur le rapprochement.
 - **Répétition générale, fin de la 1re semaine du sprint 5** : reprise complète avec les fichiers, une fois le stockage privé livré.
 - **J-3** : plus aucun changement de structure dans Notion ; date annoncée à l'équipe ; décision NoteForms prise.
-- **J0, vendredi soir de la 11e semaine.** La production est remplie par une copie de la recette, jamais depuis Notion (la recette fait foi, décision du 22 décembre 2026) :
+- **J0, vendredi soir de la 11e semaine** (le déroulé à suivre : `docs/v2/bascule.md`). La production est remplie par une copie de la recette, jamais depuis Notion (la recette fait foi, décision du 22 décembre 2026) :
   1. Pré-contrôle : aucun client, aucune opération et aucun partenaire en production (`select (select count(*) from public.clients) + (select count(*) from public.operations) + (select count(*) from public.partenaires)` doit valoir 0).
-  2. Tâches planifiées suspendues (`cron.alter_job(jobid, active := false)` sur `capsul-%`).
-  3. Notion en lecture seule (« Peut lire », bandeau « Utiliser Capsul Studio »).
-  4. Lecture finale par l'API, export complet archivé, sauvegardes `pg_dump` de la recette et de la production.
-  5. Import final dans la recette, contrôles bloquants au vert, puis relecture du rapport d'import et du rapport des corrections par Alvin et Lucas.
-  6. Recette figée : plus aucune saisie jusqu'à la fin de la copie.
-  7. Copie de la recette vers la production (`copier-vers-production.ts` : simulation, puis écriture, en une transaction) : partenaires, clients, personnes, villes recherchées, opérations, intervenants, partenaires d'opération, fil et schéma `reprise`. Les comptes sont retrouvés par leur nom complet et leur rôle, les villes par leur slug ; les notifications ne sont pas copiées. Contrôles bloquants au vert.
-  8. Fichiers de Notion importés directement en production.
-  9. Tâches planifiées réactivées.
-  10. `SUIVI_ACTIF` activé dans les variables de production de Vercel, puis redéploiement de la production.
-  11. Vérification par Lucas. Les fiches d'analyse, qui n'existent qu'en production, se relient ensuite à leur client.
+  2. Notion en lecture seule (« Peut lire », bandeau « Utiliser Capsul Studio »).
+  3. Lecture finale par l'API, export complet archivé. Sauvegarde quotidienne de la production vérifiée dans Supabase.
+  4. Import final et fichiers de Notion dans la recette, contrôles bloquants au vert, puis relecture des rapports (import, corrections, fichiers) par Alvin et Lucas.
+  5. Recette fermée : ses comptes désactivés, sauf Lucas et Alvin, pour que personne n'y travaille plus, ni ce soir-là ni le lundi. La copie s'arrête si la recette change.
+  6. Copie de la recette vers la production (`copier-vers-production.ts` : simulation, puis écriture) : partenaires, clients, personnes, villes recherchées, opérations, intervenants, partenaires d'opération, fil, documents (lignes et fichiers), tâches et schéma `reprise`. Les comptes sont retrouvés par leur nom complet et leur rôle, les villes par leur slug ; ni les notifications ni les mails simulés ne sont copiés. Contrôles bloquants au vert. Les tâches planifiées ne sont pas suspendues : elles ne voient rien avant la fin de la copie.
+  7. `SUIVI_ACTIF` activé dans les variables de production de Vercel, puis redéploiement de la production.
+  8. Vérification par Lucas. Les fiches d'analyse, qui n'existent qu'en production, se relient ensuite à leur client : la copie propose celles qui sont à la même adresse qu'une opération ouverte.
 - **Lundi** :
   - à 9 h 30, 30 minutes de prise en main sur téléphone ;
   - chaque chargé attribue ses clients, complète les dates manquantes de ses opérations en cours, et lance « Générer les tâches de l'étape en cours » ;
   - dans la semaine : origine des quelque 70 clients actifs, clients « à compléter ».
-- **Retour arrière** possible jusqu'au lundi 9 h, avant la prise en main. Il consiste à rouvrir Notion en écriture, éteindre `SUIVI_ACTIF` et redéployer. Au-delà, les saisies du lundi seraient perdues : on corrige dans Studio.
+- **Retour arrière** possible jusqu'au lundi 9 h, avant la prise en main. Il consiste à rouvrir Notion en écriture, éteindre `SUIVI_ACTIF` et redéployer ; aucun mail ne part plus. `retirer-copie.ts` défait ensuite la copie, avec l'accord d'Alvin, tant que personne ne s'est servi du suivi. Au-delà, les saisies du lundi seraient perdues : on corrige dans Studio.
 - **J+90** : bases Notion archivées, export rangé dans SharePoint.
 
 ## 11. Découpage en sprints avec critères de recette
@@ -1676,7 +1673,7 @@ Sprints de 2 semaines, Alvin à 80 %. Recette sur iPhone à 375 px et sur ordina
 - **2e semaine** :
   - extraction de `genererFichePdf` (R2 rejoué), archivage de la fiche, variante « mail » de la fiche (ou session d'envoi, selon le choix d'Alvin) ;
   - `lib/microsoft/graph.ts`, `POST /api/mails` et les 3 modèles ;
-  - script de copie mensuelle du bucket.
+  - script de copie mensuelle du bucket (`scripts/sauvegarder-documents.ts`, écrit avec l'étape 2).
 - **Recette** :
   - un PDF de 10 Mo déposé depuis un iPhone s'ouvre sur un autre poste ; le lien expire après 60 secondes ; l'adresse publique de l'objet ne fonctionne pas ;
   - la déco rejoint une opération et ne voit toujours pas la fiche de renseignements du client, ni en base ni dans le stockage ;

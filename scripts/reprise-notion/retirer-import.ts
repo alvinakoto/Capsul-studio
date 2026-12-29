@@ -8,7 +8,7 @@
 //   npx tsx scripts/reprise-notion/retirer-import.ts --cible recette --appliquer   retire pour de vrai
 //
 // Jamais en production : refusé si DATABASE_URL ne vise pas la recette.
-import { chargerEnv, variable } from './commun'
+import { chargerEnv, connexionSuspecte, variable } from './commun'
 import { PROJETS, retirerImport } from './importer'
 
 async function principal() {
@@ -22,8 +22,9 @@ async function principal() {
   }
   chargerEnv()
   const url = variable('DATABASE_URL', 'connexion Postgres de la recette, dans .env.local')
-  if (!url.includes(PROJETS.recette)) {
-    console.error(`DATABASE_URL ne vise pas la recette (projet ${PROJETS.recette}) : rien n'est retiré.`)
+  const souci = connexionSuspecte(url, PROJETS.recette)
+  if (souci) {
+    console.error(`DATABASE_URL (la recette) : ${souci}. Rien n'est retiré.`)
     process.exit(2)
   }
   const r = await retirerImport(url, { appliquer })

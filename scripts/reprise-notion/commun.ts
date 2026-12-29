@@ -29,6 +29,39 @@ export function variable(nom: string, aide: string): string {
   return valeur
 }
 
+/**
+ * Ce qui empêche une connexion Postgres de servir au projet Supabase `reference`, ou null. Le mot de passe est dedans :
+ * elle n'est jamais répétée.
+ */
+export function connexionSuspecte(url: string, reference: string): string | null {
+  if (/\[YOUR-PASSWORD\]/i.test(url)) return 'le mot de passe de la base n\'est pas rempli ([YOUR-PASSWORD])'
+  let u: URL
+  try { u = new URL(url) } catch { return 'adresse illisible : un caractère spécial du mot de passe est sans doute à encoder (@ devient %40, # %23, / %2F, ? %3F, % %25)' }
+  if (!/^postgres(ql)?:$/.test(u.protocol)) return 'ce n\'est pas une adresse Postgres (postgresql://…)'
+  if (!`${u.username}@${u.hostname}`.includes(reference)) return `elle ne vise pas le projet ${reference}`
+  // En mode transaction, chaque requête peut changer de connexion : les requêtes préparées s'y perdent
+  if (u.port === '6543') return 'c\'est la connexion « Transaction pooler » : prendre « Direct connection » ou « Session pooler » (port 5432)'
+  return null
+}
+
+/**
+ * Transaction d'un script qui écrit : elle voit la base telle qu'elle était à son début, sans ce que l'équipe y fait pendant
+ * ce temps (les contrôles ne comptent alors que ce que le script a écrit), et une ligne modifiée des deux côtés annule tout.
+ */
+export const INSTANTANE = 'isolation level repeatable read'
+/**
+ * Coupée net (réseau, ordinateur en veille), une écriture laisse sa transaction ouverte sur le serveur, avec ses verrous :
+ * elle s'y éteint au bout de 30 secondes sans nouvelle. À poser en tête (idle_in_transaction_session_timeout).
+ */
+export const OUVERTE_AU_PLUS = '30s'
+/** Erreurs de la base dont le remède est de relancer, dites clairement. */
+export function erreurDeBase(e: unknown): unknown {
+  const code = (e as { code?: string })?.code
+  if (code === '55P03') return new Error('La base est occupée, sans doute par un passage coupé à l\'instant. Rien n\'est écrit : attendre une minute, puis relancer.')
+  if (code === '40001') return new Error('Quelqu\'un a modifié la même ligne dans Studio pendant ce passage. Rien n\'est écrit : relancer.')
+  return e
+}
+
 /** JSON aux clés triées, à toutes les profondeurs : même valeur, même texte. */
 export function canonique(valeur: unknown): string {
   return JSON.stringify(trier(valeur))
@@ -82,4 +115,15 @@ export function derniereLecture(): string | null {
   if (!existsSync(LECTURES)) return null
   const dossiers = readdirSync(LECTURES).filter((d) => /^\d{8}-\d{6}$/.test(d)).sort()
   return dossiers.length ? join(LECTURES, dossiers[dossiers.length - 1]) : null
+}
+
+/**
+ * decisions.csv d'une lecture : le sien, sinon celui de la lecture la plus récente qui en a un. Les décisions visent des
+ * pages de Notion : elles valent d'une lecture à l'autre, et un import qui les oublierait déferait ce qui a été tranché.
+ */
+export function trouverDecisions(dossier: string, lectures: string = LECTURES): { fichier: string; autreLecture: string | null } | null {
+  const sien = join(dossier, 'decisions.csv')
+  if (existsSync(sien)) return { fichier: sien, autreLecture: null }
+  const autre = (existsSync(lectures) ? readdirSync(lectures) : []).filter((d) => /^\d{8}-\d{6}$/.test(d) && existsSync(join(lectures, d, 'decisions.csv'))).sort().at(-1)
+  return autre ? { fichier: join(lectures, autre, 'decisions.csv'), autreLecture: autre } : null
 }

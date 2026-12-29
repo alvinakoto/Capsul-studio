@@ -12,7 +12,8 @@
 import { join } from 'node:path'
 import { BASES, COLONNES, type CodeBase } from './bases'
 import { enregistrerLecture } from './base-postgres'
-import { chargerEnv, creerDossier, ecrireJson, ecrireJsonl, horodatage, LECTURES, variable } from './commun'
+import { chargerEnv, connexionSuspecte, creerDossier, ecrireJson, ecrireJsonl, horodatage, LECTURES, variable } from './commun'
+import { PROJETS } from './importer'
 import { clientNotion, type ObjetNotion } from './notion'
 import { comparerSchema, lirePage, type EcartSchema, type PageLue } from './pages'
 
@@ -45,6 +46,8 @@ async function principal() {
   const { bases, contenu, enBase } = options()
   const jeton = variable('NOTION_TOKEN', 'jeton de l\'intégration Notion de la reprise, dans .env.local (README du dossier).')
   const urlBase = enBase ? process.env.DATABASE_URL?.trim() || null : null
+  const souci = urlBase ? connexionSuspecte(urlBase, PROJETS.recette) : null   // la production n'est jamais remplie depuis Notion
+  if (souci) { console.error(`DATABASE_URL (la recette) : ${souci}. Rien n'est lu.`); process.exit(2) }
   const debut = new Date()
   const dossier = creerDossier(join(LECTURES, horodatage(debut)))
   const client = clientNotion({ jeton, journal: (m) => console.log(`  ${m}`) })

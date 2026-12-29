@@ -5,7 +5,7 @@ Pour Alvin. Plan validé le 28 décembre 2026, avec ses cinq réponses (section 
 | Étape | État |
 |---|---|
 | **1. Documents** : migration `v2_documents`, écrans, fiche gardée en PDF | écrite et vérifiée le 28 décembre, sur une copie locale aux données inventées, avec le vrai service de stockage de Supabase ; migration sur la recette le même jour ; **recette d'Alvin faite le 29 décembre 2026** ; essais 3, 4 et 7 vérifiés en local seulement (section 7.2) |
-| **2. Les 300 fichiers de Notion**, puis la répétition complète de la bascule sur une base jetable | à faire, après la recette de l'étape 1 |
+| **2. Les 300 fichiers de Notion**, puis la répétition complète de la bascule sur une base jetable | scripts écrits et répétés en local le 29 décembre 2026, avec des données inventées (section 9) ; restent les vrais fichiers sur la recette, puis la répétition, avec ton accord |
 | **3. Mails Outlook** depuis Studio | à faire ; la bascule n'attend pas cette étape |
 
 ## 1. Les cinq choix (validés)
@@ -115,4 +115,63 @@ Sur une opération d'essai, retirée ensuite avec ton accord.
 
 `v2_documents` après les migrations des sprints 3 et 4. Aucun secret de plus : la route du ménage utilise ceux du sprint 3.
 
-**La copie de la recette vers la production refuse tant que la recette a des documents** (`copier-vers-production.ts`) : l'étape 2 lui apprend à copier les lignes et les fichiers, empreintes vérifiées. D'ici là, aucun risque d'en perdre un sans le savoir.
+La copie de la recette vers la production emporte les documents et leurs fichiers depuis l'étape 2 (section 9).
+
+## 9. Étape 2 : les fichiers de Notion et la bascule
+
+### 9.1 Ce qui est prêt
+- **`fichiers.ts`** : télécharge les fichiers de Notion et les range dans les documents de la recette.
+- **`copier-vers-production.ts`** : la copie du jour J emporte maintenant les documents, lignes et fichiers.
+- **`retirer-copie.ts`** : défait une copie ratée, tant que personne ne s'est servi du suivi en production.
+- **`sauvegarder-documents.ts`** : la sauvegarde mensuelle, car celles de Supabase ne contiennent pas les fichiers. Elle signale aussi un fichier perdu dans Studio.
+- **Le guide de la bascule** : `docs/v2/bascule.md`, dans l'ordre, avec qui fait quoi.
+
+Aucune migration. Un seul changement dans l'application : tant que le suivi est éteint, aucun mail rapide ne part. Après un retour en arrière, leurs liens ne mèneraient nulle part. Le détail de chaque script : `scripts/reprise-notion/README.md`.
+
+### 9.2 Où va chaque fichier
+
+| Dans Notion | Dans Studio | Qui le voit |
+|---|---|---|
+| « Devis validés » (234) | Documents de l'opération : devis, ou facture, plan, compromis quand son nom le dit (une cinquantaine de factures) | toute l'équipe, sauf une pièce de financement |
+| « Fiche projet » (35) | Documents de l'opération, type « Fiche projet » | toute l'équipe |
+| « Fiche de renseignements » (31) | Documents du client | son chargé, ses référents et les admins |
+
+- Il garde son nom. « scan0012.pdf » devient « Devis.pdf » ; deux fichiers différents du même dossier ne portent jamais le même nom.
+- Un nom de pièce confidentielle (offre de prêt, avis d'imposition…) l'emporte dans toutes les colonnes : le document reste réservé. Aucun fichier n'est dans ce cas dans la dernière lecture.
+- Une colonne de fichiers ajoutée ou renommée dans Notion arrête tout : il faut d'abord dire qui la voit.
+- Le même fichier mis deux fois sur la même page (5 cas) est rangé une seule fois : 300 fichiers, 295 documents.
+- À l'écran : « Devis · reprise de Notion », sans auteur. Rien dans le fil, aucune notification.
+- Relancer ne crée aucun doublon. Ce que l'équipe a renommé, rangé ailleurs ou supprimé dans Studio le reste.
+
+### 9.3 La répétition en local
+Deux bases séparées, chacune avec le vrai service de stockage de Supabase ; un faux Notion ; 300 fichiers inventés aux tailles des vrais (440 Mo) ; une fausse production dans l'état exact de la vraie.
+
+- **Les 8 migrations en attente** passent sur la fausse production, chacune en 100 ms environ.
+- **Fichiers** : 295 documents rangés, 5 doublons reconnus, contrôles au vert. Script tué après 50 fichiers, puis relancé : aucun doublon, aucun fichier oublié.
+- **Copie** : 171 clients, 157 opérations, 305 documents. Script tué au milieu des fichiers : aucune ligne en production ; relancé, il n'envoie que les manquants et finit. Lancé une seconde fois, il dit que la copie est déjà faite. Les deux bases comparées ligne à ligne, sans passer par le script : identiques.
+- **Copie défaite, puis refaite** : plus rien du suivi en fausse production, ses fiches, ses comptes et ses villes intacts.
+- **Refus vérifiés** : compte ou ville inconnus, fichier manquant ou abîmé, recette modifiée jusqu'à la dernière seconde, clé publique, fausse ou mal collée, connexion d'un autre projet, base encore tenue par une copie coupée.
+- **L'application sur la fausse production** (ordinateur et téléphone, cinq comptes) : 17 vérifications sur 17. Une fiche de renseignements n'est lue que par son chargé et les admins ; un fichier de 28 Mo s'ouvre ; les mentions du fil portent les bons noms.
+- **Premier passage des rappels** après la copie : 4 par personne au plus, dans le mail du matin. Seule une condition de prêt à 2 jours part aussitôt, en mail rapide, si le suivi est allumé.
+- **Sauvegarde** : 305 fichiers copiés, rien à la seconde fois, relecture complète conforme ; un fichier retiré du stockage est signalé, sans arrêter les autres.
+- **Sur les vrais liens de Notion** : 40 fichiers, dont le plus gros, téléchargés et vérifiés en mémoire, rien de gardé.
+
+**Relecture indépendante** des scripts et du guide : 21 constats, vérifiés, corrigés, avec un test pour ceux qui se testent. Les deux graves :
+- une nouvelle lecture de Notion n'avait pas `decisions.csv` avec elle : l'import serait parti sans les 18 décisions déjà prises. Elles suivent maintenant d'une lecture à l'autre, et l'import refuse de partir sans elles ;
+- une offre de prêt rangée dans « Fiche projet », ou la colonne « Fiche de renseignements » renommée, auraient été visibles de toute l'équipe. Aucun fichier n'est dans ce cas dans la dernière lecture.
+
+**Au hasard** : 356 suites d'événements (Notion et Studio changent entre les passages), sans doublon, sans document perdu ni ressuscité.
+
+Tests : `test/reprise-fichiers.ts` (72) et `test/reprise-notion.ts` (154).
+
+### 9.4 Quatre écarts à la spécification, validés par Alvin le 29 décembre 2026
+1. **Les fichiers passent par la recette**, puis sont copiés avec le reste. La spécification les importait directement en production le soir de J0 : ici, l'équipe les voit et les corrige avant.
+2. **Dans « Devis validés », une facture devient une facture.** La spécification rangeait tout en devis.
+3. **Les tâches planifiées ne sont pas suspendues pendant la bascule** : elles ne voient rien avant la fin de la copie, et le premier passage reste discret. Une étape de moins le soir.
+4. **Pas de `pg_dump`.** La copie n'écrit que dans des tables vides (et met à jour les modèles de tâches), sans toucher les fiches ni les photos. La sauvegarde quotidienne de Supabase, la recette gardée intacte et la photo du suivi que la copie range sur l'iMac suffisent.
+
+### 9.5 La suite, pas à pas
+1. Tu signes l'accord de protection des données de Supabase, puis tu colles la clé secrète de la recette sur l'iMac (`docs/v2/bascule.md`, section 6).
+2. Je relance la lecture de Notion et l'import sur la recette : nouveaux cas à trancher, simulation, ton accord, écriture.
+3. Même chose pour les fichiers : simulation, ton accord, rangement. Tu ouvres trois documents sur la preview.
+4. Je crée la base jetable, avec ton accord, et je répète la bascule avec les vraies données. Elle est supprimée ensuite.

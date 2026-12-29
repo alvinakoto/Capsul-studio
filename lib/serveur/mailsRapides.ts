@@ -51,6 +51,10 @@ export function dansLaPlage(maintenant: Date): boolean {
   return heure >= 7 && heure < 20
 }
 
+/** Raison de n'envoyer aucun mail rapide maintenant, ou null. Suivi éteint, leurs liens ne mèneraient nulle part. */
+export const dispenseMailsRapides = (suiviActif: boolean, maintenant: Date): string | null =>
+  !suiviActif ? 'suivi éteint' : dansLaPlage(maintenant) ? null : 'hors de 7 h à 20 h'
+
 /** Clé d'idempotence d'un lot : la même pour les mêmes notifications. */
 export function cleLot(ids: number[]): string {
   return 'capsul-mails-' + createHash('sha256').update([...ids].sort((x, y) => x - y).join(',')).digest('hex').slice(0, 40)

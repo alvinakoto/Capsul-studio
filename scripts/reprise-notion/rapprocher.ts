@@ -1,9 +1,11 @@
 // Rapprochement des clients d'une lecture de Notion (spécification v2, section 10 ; reprise à blanc n°1). Aucune
 // écriture en base : le rapprochement se lit dans le rapport, puis l'import (étape suivante) suit ses dossiers.
 //
-//   npx tsx scripts/reprise-notion/rapprocher.ts                                dernière lecture
+//   npx tsx scripts/reprise-notion/rapprocher.ts                                dernière lecture, avec les décisions déjà
+//                                                                              prises (la sienne, sinon la plus récente)
 //   npx tsx scripts/reprise-notion/rapprocher.ts <dossier de lecture>
 //   npx tsx scripts/reprise-notion/rapprocher.ts --decisions <decisions.csv>    décisions de Lucas et Alvin
+//   npx tsx scripts/reprise-notion/rapprocher.ts --sans-decisions               choix par défaut seulement
 //   npx tsx scripts/reprise-notion/rapprocher.ts --public <fichier.md>          résumé chiffré, versionnable
 //
 // Écrit dans le dossier de la lecture (ignoré par git : noms de clients) : rapprochement.md (rapport complet),
@@ -12,7 +14,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { BASES, type CodeBase } from './bases'
-import { derniereLecture, ecrireJson, lireJson, lireJsonl, RACINE } from './commun'
+import { derniereLecture, ecrireJson, lireJson, lireJsonl, RACINE, trouverDecisions } from './commun'
 import type { PageLue } from './pages'
 import { lireDecisions, rapprocher, type Candidat, type PageEcartee, type Rapprochement } from './rapprochement'
 
@@ -185,8 +187,10 @@ function principal() {
   let dossier: string | null = null
   let fichierDecisions: string | null = null
   let fichierPublic: string | null = null
+  let sansDecisions = false
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--decisions') fichierDecisions = args[++i] ?? null
+    else if (args[i] === '--sans-decisions') sansDecisions = true
     else if (args[i] === '--public') fichierPublic = args[++i] ?? null
     else dossier = args[i]
   }
@@ -197,6 +201,11 @@ function principal() {
   }
   const pages = lireJsonl<PageLue>(join(dossier, 'pages.jsonl'))
   const lecture = lireJson<{ debut: string }>(join(dossier, 'lecture.json')).debut.slice(0, 10)
+  if (!fichierDecisions && !sansDecisions) {
+    const trouvees = trouverDecisions(dossier)
+    if (trouvees?.autreLecture) console.log(`Décisions reprises de la lecture ${trouvees.autreLecture}.`)
+    fichierDecisions = trouvees?.fichier ?? null
+  }
   const decisions = fichierDecisions ? lireDecisions(readFileSync(fichierDecisions, 'utf8')) : []
   const r = rapprocher(pages, decisions)
   const b = bilan(r)

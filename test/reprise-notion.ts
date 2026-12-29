@@ -13,6 +13,9 @@
 //   5. Import et fusion à trois (la recette fait foi), sur la même base.
 //   6. Copie de la recette vers la production (si REPRISE_PG_TEST_CIBLE, seconde base du banc préparée de la même
 //      façon : test/rls/lancer.sh --db capsul_reprise_cible --migrations-seules), la première base faisant la recette.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import postgres from 'postgres'
 import { COLONNES } from '../scripts/reprise-notion/bases'
 import { enregistrerLecture } from '../scripts/reprise-notion/base-postgres'
@@ -26,13 +29,16 @@ import {
 } from '../scripts/reprise-notion/regles'
 import { lireDecisions, rapprocher, type Decision, type PageSource } from '../scripts/reprise-notion/rapprochement'
 import { bilan, decisionsARemplir, enMarkdown as rapportRapprochement } from '../scripts/reprise-notion/rapprocher'
-import { canonique, sha256 } from '../scripts/reprise-notion/commun'
+import { canonique, sha256, trouverDecisions } from '../scripts/reprise-notion/commun'
 import { planifierClients } from '../scripts/reprise-notion/import-clients'
 import { planifierOperations } from '../scripts/reprise-notion/import-operations'
 import { importerClients, rapportCorrections, rapportImport, retirerImport, type Compteurs, type LecturePrecedente } from '../scripts/reprise-notion/importer'
-import { AVANCEMENT, cleAdresse, clePersonne, fusionner } from '../scripts/reprise-notion/fusion'
-import { copierVersProduction, remplacerIdentifiants } from '../scripts/reprise-notion/copier-vers-production'
+import { adressesProches, AVANCEMENT, cleAdresse, clePersonne, fusionner } from '../scripts/reprise-notion/fusion'
+import { copierVersProduction, remplacerIdentifiants, type PhotoCopie } from '../scripts/reprise-notion/copier-vers-production'
+import { retirerCopie } from '../scripts/reprise-notion/retirer-copie'
 import { lireMembres, resoudreMembres, type Membres } from '../scripts/reprise-notion/membres'
+import { empreinteFichier } from '../scripts/stockage'
+import { fauxStockage } from './reprise-fichiers'
 
 let echecs = 0
 let verifications = 0
@@ -125,6 +131,7 @@ function fauxClient(blocs: Record<string, ObjetNotion[]>, proprietes: Record<str
     appels: () => appels.blocs + appels.proprietes,
     sourceDeDonnees: async () => { throw new Error('non prévu') },
     pagesDeLaSource: async () => [],
+    page: async () => { throw new Error('non prévu') },
     blocsEnfants: async (id) => { appels.blocs++; return blocs[id] ?? [] },
     elementsDePropriete: async (pageId, proprieteId) => { appels.proprietes++; return proprietes[`${pageId}:${proprieteId}`] ?? [] },
   }
@@ -208,6 +215,22 @@ async function testsPages() {
 }
 
 // ─── Schéma et inventaire ───────────────────────────────────────────────────────────────────────────────────
+
+/** Les décisions de Lucas et Alvin valent d'une lecture à l'autre : la leur, sinon celle de la lecture la plus récente qui en a. */
+function testsDecisions() {
+  const lectures = mkdtempSync(join(tmpdir(), 'lectures-'))
+  try {
+    for (const d of ['20261210-161544', '20261221-141500', '20261221-150000', '20270115-183000', 'brouillon']) mkdirSync(join(lectures, d))
+    const nouvelle = join(lectures, '20270115-183000')
+    const avant = trouverDecisions(nouvelle, lectures)
+    for (const d of ['20261210-161544', '20261221-141500', 'brouillon']) writeFileSync(join(lectures, d, 'decisions.csv'), 'base;page_id;decision\n')
+    const reprises = trouverDecisions(nouvelle, lectures)
+    writeFileSync(join(nouvelle, 'decisions.csv'), 'base;page_id;decision\n')
+    const siennes = trouverDecisions(nouvelle, lectures)
+    verifier('Décisions : celles de la lecture, sinon de la plus récente qui en a ; aucune, c\'est dit', [avant, reprises?.autreLecture, reprises?.fichier === join(lectures, '20261221-141500', 'decisions.csv'), siennes?.autreLecture, trouverDecisions(nouvelle, join(lectures, 'absent'))?.autreLecture],
+      [null, '20261221-141500', true, null, null])
+  } finally { rmSync(lectures, { recursive: true, force: true }) }
+}
 
 function testsInventaire() {
   const schema: ObjetNotion = {
@@ -628,6 +651,16 @@ function testsFusion() {
     cleAdresse('12, Bd de la Paix') === cleAdresse('12 boulevard de la paix'), cleAdresse('3 Rue Émile-Zola'), cleAdresse('3 rue Emile Zola') === cleAdresse('4 rue Emile Zola'),
     clePersonne('Marie', 'Dupont') === clePersonne('DUPONT', 'Marie'), clePersonne(null, null),
   ], [true, '3 rue emile zola', false, true, ''])
+  const proches = (a: string, b: string) => adressesProches(a, b, ['Reims', 'Châlons-en-Champagne'])
+  verifier('Adresses proches, pour proposer une fiche : même numéro et mêmes mots, ville et précisions en plus ou en moins', [
+    proches('12 rue de Vesle', '12, r. de Vesle, 51100 Reims, T3'), proches('12 rue de Vesle', '14 rue de Vesle'), proches('Rue de Vesle', '12 rue de Vesle'), proches('12 rue de Vesle', '12 rue du Barbâtre'),
+    proches('Reims', '12 rue de Vesle, Reims'), proches('', '12 rue de Vesle'), proches('3 av. Jean Jaurès bis', '3 avenue Jean-Jaurès'), proches('8 rue Hugo', '8 rue Victor Hugo'),
+  ], [true, false, true, false, false, false, true, true])
+  const rues = (a: string, b: string) => adressesProches(a, b, ['Reims', 'Paris', 'Amiens', 'Troyes', 'Épernay', 'Châlons-en-Champagne'])
+  verifier('Adresses proches : une rue peut porter le nom d\'une ville, il faut alors le même numéro', [
+    rues('15 avenue de Champagne, Épernay', '15 avenue de Champagne, Épernay'), rues('12 rue de Paris', '12 rue de Paris, Amiens'), rues('3 rue de Reims, Châlons-en-Champagne', '3 rue de Reims'), rues('24 rue du Faubourg de Paris', '24 rue du Faubourg de Paris, Troyes'),
+    rues('12 rue de Paris', '14 rue de Paris'), rues('Reims', 'Reims'), rues('12 rue de Paris, Reims', '12 rue de Vesle, Reims'), rues('rue de Paris', '12 rue de Paris, Amiens'),
+  ], [true, true, true, true, false, false, false, false])
 }
 
 // ─── Enregistrement dans le banc ────────────────────────────────────────────────────────────────────────────
@@ -681,6 +714,7 @@ async function viderSuivi(sql: postgres.Sql) {
   await sql.begin(async (tx) => {
     await tx`set local capsul.reprise = 'on'`
     await tx`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
+    await tx`delete from public.documents`
     await tx`delete from public.taches`
     await tx`delete from public.activites`
     await tx`delete from public.operation_partenaires`
@@ -1012,6 +1046,13 @@ async function testsImportOperationsBase(url: string) {
     try { refus = ''; await retirerImport(url, { appliquer: true }) } catch (e) { refus = (e as { message?: string }).message ?? 'erreur' }
     verifier('Retrait refusé tant qu\'une opération reprise a des tâches (rien n\'est retiré)', [nbTaches > 0, refus.includes(`(${nbTaches} tâche(s))`), (await compter()).operations], [true, true, 4])
     await sql`delete from public.taches`
+    await sql.begin(async (tx) => {
+      await tx`set local capsul.reprise = 'on'`
+      await tx`insert into public.documents (id, client_id, operation_id, categorie, nom, storage_path, type_mime, taille_octets, statut, notion_ref) select ${PAGE(97)}::uuid, client_id, id, 'devis', 'Devis.pdf', ${`${PAGE(97)}/devis.pdf`}, 'application/pdf', 10, 'disponible', 'repris' from public.operations where notion_id = ${PAGE(21)}`
+    })
+    try { refus = ''; await retirerImport(url, { appliquer: true }) } catch (e) { refus = (e as { message?: string }).message ?? 'erreur' }
+    verifier('Retrait refusé tant qu\'une opération reprise a des documents (rien n\'est retiré)', [refus.includes('(1 document(s))'), (await compter()).operations], [true, 4])
+    await sql.begin(async (tx) => { await tx`set local capsul.reprise = 'on'`; await tx`delete from public.documents where id = ${PAGE(97)}::uuid` })
     const retrait = await retirerImport(url, { appliquer: true })
     verifier('Retrait de l\'import : opérations, intervenants et événements repris compris', [retrait.operations, retrait.evenements, retrait.clients, await compter()],
       [4, 5, 5, { operations: 0, membres: 0, reprises: 0, autres: 0, corresp: 0 }])
@@ -1084,6 +1125,16 @@ async function testsImportOperationsBase(url: string) {
     const rejoue = await importer(false, pages)
     verifier('Pages mises à la corbeille, import rejoué : opération gardée toujours signalée, rien d\'autre', [rejoue.arrete, rejoue.horsNotion, rejoue.operations.crees + rejoue.operations.modifies],
       [false, { clientsRetires: 0, clientsGardes: 0, operationsRetirees: 0, operationsGardees: 1 }, 0])
+    // Plus de commentaire, seulement un devis repris de Notion : gardée quand même (ses fichiers sont au stockage), et c'est dit
+    const pourquoi = (b: typeof rejoue) => b.anomalies.find((a) => a.code === 'operation_hors_notion_gardee')?.message ?? ''
+    await sql.begin(async (tx) => {
+      await tx`set local capsul.reprise = 'on'`
+      await tx`delete from public.activites where operation_id = ${op24b}::uuid and type = 'commentaire'`
+      await tx`insert into public.documents (id, client_id, operation_id, categorie, nom, storage_path, type_mime, taille_octets, statut, notion_ref) select ${PAGE(96)}::uuid, client_id, id, 'devis', 'Devis.pdf', ${`${PAGE(96)}/devis.pdf`}, 'application/pdf', 10, 'disponible', 'repris' from public.operations where id = ${op24b}::uuid`
+    })
+    const avecDevis = await importer(false, pages)
+    await sql.begin(async (tx) => { await tx`set local capsul.reprise = 'on'`; await tx`delete from public.documents where id = ${PAGE(96)}::uuid` })
+    verifier('Opération partie de Notion : le rapport dit ce qui la retient dans Studio', [pourquoi(rejoue).includes('pour ce qu\'elle a dans Studio : fil ('), avecDevis.horsNotion.operationsGardees, pourquoi(avecDevis).includes('pour ce qu\'elle a dans Studio : documents repris de Notion (')], [true, 1, true])
 
     refus = ''
     try { await retirerImport(url, { appliquer: false }) } catch (e) { refus = (e as { message?: string }).message ?? 'erreur' }
@@ -1120,10 +1171,37 @@ async function testsCopieBase(source: string, cible: string) {
       await tx`insert into public.taches (client_id, titre) values (${op21.client_id}::uuid, 'À attribuer')`
       await tx`update public.modeles_taches set echeance_jours = 5 where ordre = 24`
     })
+    // Documents : un repris de Notion, un ajouté par Florian (sans empreinte), un à la corbeille de Jules, un envoi jamais
+    // terminé, et la correspondance d'un document effacé pour de bon ; un mail simulé et son événement
+    const DOC = (n: number) => `00000000-0000-4000-8000-0000000007${String(n).padStart(2, '0')}`
+    const CORBEILLE = `${new Date(Date.now() - 9 * 86400e3).toISOString().slice(0, 10)}T12:00:00Z`   // relative : la corbeille dure 30 jours
+    const contenus = [1, 2, 3].map((n) => Buffer.from(`%PDF-1.4 document ${n}`))
+    const recette = fauxStockage(src)
+    const production = fauxStockage(dst)
+    await dst`delete from storage.objects where bucket_id = 'documents'`
+    await src.begin(async (tx) => {
+      await tx`set local capsul.reprise = 'on'`
+      await tx`delete from public.documents`
+      const doc = (n: number, plus: Record<string, unknown>) => tx`insert into public.documents ${tx({
+        id: DOC(n), client_id: op21.client_id, operation_id: op21.id, categorie: 'devis', nom: `Document ${n}.pdf`, storage_path: `${DOC(n)}/document.pdf`, type_mime: 'application/pdf',
+        taille_octets: contenus[n - 1]?.length ?? 10, statut: 'disponible', ...plus,
+      } as unknown as Record<string, string>)}`
+      await doc(1, { sha256: empreinteFichier(contenus[0]), notion_ref: `${PAGE(21)}:${empreinteFichier(contenus[0])}`, created_at: '2025-05-05' })
+      await doc(2, { ajoute_par: COMPTES.florian, categorie: 'financement' })
+      await doc(3, { ajoute_par: COMPTES.florian, supprime_le: CORBEILLE, supprime_par: COMPTES.jules })
+      await doc(4, { ajoute_par: COMPTES.florian, statut: 'televersement' })
+      for (const [rang, id] of [DOC(1), DOC(9)].entries()) {
+        const valeurs = { propriete: 'Devis validés', nom: 'devis.pdf', rang }
+        await tx`insert into reprise.correspondances (base, page_id, rang, table_cible, cible_id, empreinte, valeurs) values ('suivi_projets', ${PAGE(21)}, ${rang}, 'documents', ${id}, ${sha256(canonique(valeurs))}, ${tx.json(valeurs)})`
+      }
+      await tx`insert into public.activites (client_id, operation_id, type, evenement, donnees) values (${op21.client_id}::uuid, ${op21.id}::uuid, 'evenement', 'email_envoye', '{"objet":"Essai"}')`
+    })
+    for (const n of [1, 2, 3]) await recette.stockage.deposer(`${DOC(n)}/document.pdf`, contenus[n - 1], 'application/pdf')
+    const stockages = { recette: recette.stockage, production: production.stockage }
     // Production : vide, mêmes comptes (nom complet et rôle) et mêmes villes (slug), sous d'autres identifiants
     await dst.begin(async (tx) => {
       await tx`set local capsul.reprise = 'on'`
-      for (const t of ['public.taches', 'public.activites', 'public.operation_partenaires', 'public.operation_membres', 'public.operations', 'public.client_villes', 'public.contacts', 'public.clients', 'public.partenaires']) await tx.unsafe(`delete from ${t}`)
+      for (const t of ['public.documents', 'public.taches', 'public.activites', 'public.operation_partenaires', 'public.operation_membres', 'public.operations', 'public.client_villes', 'public.contacts', 'public.clients', 'public.partenaires']) await tx.unsafe(`delete from ${t}`)
       await tx`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
     })
     const comptes = await src<{ id: string; email: string; nom: string; role: string; actif: boolean; fonctions: string[] }[]>`
@@ -1136,6 +1214,10 @@ async function testsCopieBase(source: string, cible: string) {
     }
     const villesSource = await src<{ id: string; slug: string; nom: string }[]>`select id::text, slug, nom from public.villes`
     for (const v of villesSource) await dst`insert into public.villes (nom, slug) values (${v.nom}, ${v.slug}) on conflict (slug) do nothing`
+    // Fiches d'analyse de la production : une à l'adresse d'une opération ouverte, une ailleurs
+    const ouverte = (await src`select o.id::text, o.adresse, c.nom from public.operations o join public.clients c on c.id = o.client_id where o.statut = 'en_cours' order by o.adresse limit 1`)[0]
+    await dst`delete from public.projects`
+    await dst`insert into public.projects (name, city, adresse, charge_id, created_at, prix_achat) values ('Fiche du banc', 'Reims', ${`${ouverte.adresse}, Reims`}, ${idCible(COMPTES.florian)}::uuid, '2026-11-02', 1), ('Autre fiche', 'Reims', '999 rue Introuvable', ${idCible(COMPTES.florian)}::uuid, '2026-11-02', 1)`
     const villeCible = new Map((await dst<{ id: string; slug: string }[]>`select id::text, slug from public.villes`).map((v) => [v.slug, v.id]))
 
     verifier('Copie : identifiants de comptes et de villes remplacés partout (valeur, « compte:rôle », jeton de mention), le reste gardé', (() => {
@@ -1148,20 +1230,116 @@ async function testsCopieBase(source: string, cible: string) {
     const compter = async () => (await dst<{ n: number }[]>`select ((select count(*) from public.clients) + (select count(*) from public.operations) + (select count(*) from reprise.correspondances))::int as n`)[0].n
     // Un compte cité sans équivalent en production : refus, rien n'est écrit
     await dst`update public.users set full_name = 'Autre nom' where id = ${idCible(COMPTES.jules)}::uuid`
-    const refus = await copierVersProduction(source, cible, { appliquer: true })
+    const refus = await copierVersProduction(source, cible, { appliquer: true, stockages })
     await dst`update public.users set full_name = 'jules TEST' where id = ${idCible(COMPTES.jules)}::uuid`
     verifier('Copie refusée si un compte cité n\'a pas d\'équivalent unique en production (nom complet et rôle)', [
       refus.applique, refus.arrete, refus.refus, await compter(),
     ], [false, true, ['Compte cité sans équivalent unique en production (nom complet et rôle) : jules TEST (charge)'], 0])
+    verifier('… avant qu\'un seul fichier soit lu ou rangé', [recette.etat.lus, production.etat.deposes], [0, 0])
+    verifier('Copie refusée sans la clé des deux stockages', (await copierVersProduction(source, cible, { appliquer: true })).refus, ['3 document(s) sur la recette, sans la clé des deux stockages'])
 
-    const simulation = await copierVersProduction(source, cible, { appliquer: false })
-    verifier('Copie, simulation : contrôles au vert, rien n\'est écrit', [simulation.applique, simulation.arrete, simulation.refus, simulation.controles.filter((c) => !c.ok), await compter()],
-      [false, false, [], [], 0])
+    // Une fiche d'analyse créée sur la recette : dite quand elle est seule, refusée quand un dossier y mène
+    const [fiche] = await src`insert into public.projects (name, city, adresse, charge_id, prix_achat) values ('Fiche de la recette', 'Reims', '1 rue du Banc', ${COMPTES.florian}::uuid, 1) returning id::text`
+    const avecFiche = await copierVersProduction(source, cible, { appliquer: false, stockages })
+    await src.begin(async (tx) => { await tx`set local capsul.reprise = 'on'`; await tx`update public.projects set client_id = ${op21.client_id}::uuid where id = ${fiche.id}::uuid` })
+    const ficheLiee = await copierVersProduction(source, cible, { appliquer: false, stockages })
+    await src`delete from public.projects where id = ${fiche.id}::uuid`
+    verifier('Fiche d\'analyse créée sur la recette : annoncée comme non copiée ; liée à un dossier, copie refusée', [
+      avecFiche.arrete, avecFiche.avertissements.filter((a) => /fiche/.test(a)), ficheLiee.arrete, ficheLiee.refus.map((r) => r.startsWith('1 fiche(s) d\'analyse de la recette liée(s)')),
+    ], [false, ['1 fiche(s) d\'analyse créée(s) sur la recette : non copiées, les fiches vivent en production'], true, [true]])
 
-    const copie = await copierVersProduction(source, cible, { appliquer: true })
+    const simulation = await copierVersProduction(source, cible, { appliquer: false, stockages })
+    verifier('Copie, simulation : contrôles au vert, chaque fichier lu et vérifié, rien n\'est écrit ni rangé', [
+      simulation.applique, simulation.arrete, simulation.refus, simulation.controles.filter((c) => !c.ok), await compter(), [simulation.fichiers.documents, simulation.fichiers.verifies, simulation.fichiers.ranges], production.etat.deposes,
+    ], [false, false, [], [], 0, [3, 3, 0], 0])
+
+    // Ce que la copie laisse de côté se dit : catalogue des villes, fonctions des comptes, corbeille périmée
+    await src`insert into public.villes (nom, slug) values ('Ville du banc', 'ville-du-banc')`
+    await src`update public.villes set prix_m2_min = 1234 where slug = 'reims'`
+    await src`update public.users set fonctions = '{charge,travaux}' where id = ${COMPTES.florian}::uuid`
+    await src.begin(async (tx) => { await tx`set local capsul.reprise = 'on'`; await tx`update public.documents set supprime_le = now() - interval '31 days' where id = ${DOC(3)}::uuid` })
+    const ecarts = await copierVersProduction(source, cible, { appliquer: false, stockages })
+    await src`delete from public.villes where slug = 'ville-du-banc'`
+    await src`update public.villes set prix_m2_min = null where slug = 'reims'`
+    await src`update public.users set fonctions = '{charge}' where id = ${COMPTES.florian}::uuid`
+    await src.begin(async (tx) => { await tx`set local capsul.reprise = 'on'`; await tx`update public.documents set supprime_le = ${CORBEILLE} where id = ${DOC(3)}::uuid` })
+    verifier('Copie : ville ajoutée ou changée sur la recette, fonction différente, corbeille de plus de 30 jours : annoncées, sans arrêter', [ecarts.arrete, ecarts.avertissements.filter((a) => !/jamais terminé/.test(a))], [false, [
+      '1 document(s) à la corbeille depuis plus de 30 jours : non copiés', 'Fonction différente en production, qui fait foi : florian TEST (charge ; sur la recette : charge, travaux)',
+      'Ville(s) ajoutée(s) sur la recette, à créer en production si elles servent : ville-du-banc', 'Ville(s) dont les chiffres ou les textes diffèrent de ceux de la production, qui restent : reims']])
+
+    // Fichier manquant, puis abîmé, sur la recette : refus, aucune ligne
+    const chemin = (n: number) => `${DOC(n)}/document.pdf`
+    recette.fichiers.delete(chemin(2))
+    const manque = await copierVersProduction(source, cible, { appliquer: true, stockages })
+    recette.fichiers.set(chemin(2), contenus[1])
+    recette.fichiers.set(chemin(1), Buffer.from('%PDF-1.4 document X'))
+    const abime = await copierVersProduction(source, cible, { appliquer: true, stockages })
+    recette.fichiers.set(chemin(1), contenus[0])
+    const enDefaut = (b: typeof manque) => [b.applique, b.arrete, b.refus.length, b.refus[0]?.startsWith('1 document(s) dont le fichier manque ou a changé sur la recette'), b.documentsEnDefaut.map((d) => [d.id, d.nom, d.client !== '' && d.operation !== '', d.motif])]
+    verifier('Copie refusée si un fichier de la recette manque ou n\'est plus celui de sa ligne : le bilan dit lequel', [enDefaut(manque), enDefaut(abime), await compter()],
+      [[false, true, 1, true, [[DOC(2), 'Document 2.pdf', true, 'absent']]], [false, true, 1, true, [[DOC(1), 'Document 1.pdf', true, 'différent']]], 0])
+    recette.fichiers.delete(chemin(3))
+    const corbeille = await copierVersProduction(source, cible, { appliquer: false, stockages })
+    recette.fichiers.set(chemin(3), contenus[2])
+    verifier('Un fichier manquant à la corbeille n\'arrête pas la copie : le document est laissé de côté, et compté', [
+      corbeille.arrete, corbeille.refus, corbeille.controles.filter((c) => !c.ok), corbeille.documentsEnDefaut, corbeille.avertissements.filter((a) => /corbeille/.test(a)),
+    ], [false, [], [], [], ['1 document(s) à la corbeille dont le fichier manque : non copiés']])
+
+    // Quelqu'un écrit sur la recette pendant que les fichiers se copient
+    let ecrit = false
+    const bouge = await copierVersProduction(source, cible, { appliquer: true, stockages: { ...stockages, recette: { ...recette.stockage, lire: async (c) => {
+      if (!ecrit) { ecrit = true; await src`update public.clients set notes = 'Pendant la copie' where id = ${op21.client_id}::uuid` }
+      return recette.stockage.lire(c)
+    } } } })
+    verifier('Copie refusée si la recette a changé pendant la copie des fichiers', [bouge.applique, bouge.refus, await compter()], [false, ['La recette a changé pendant la copie : la figer, puis relancer'], 0])
+
+    // … ou à la toute dernière étape, pendant que les lignes s'écrivent en production
+    await dst`create or replace function public.lenteur() returns trigger language plpgsql as $$ begin perform pg_sleep(0.6); return null; end $$`
+    await dst`create or replace trigger z_lenteur after insert on public.partenaires for each statement execute function public.lenteur()`
+    let fini = false
+    const tardive = copierVersProduction(source, cible, { appliquer: true, stockages }).finally(() => { fini = true })
+    for (let passages = 0, dort = false; !fini;) {   // le premier passage est l'essai annulé, le second l'écriture
+      const enCours = (await dst<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where application_name = 'reprise-copie-ecriture' and wait_event = 'PgSleep'`)[0].n > 0
+      if (enCours && !dort && ++passages === 2) await src`update public.clients set notes = 'À la dernière seconde' where id = ${op21.client_id}::uuid`
+      dort = enCours
+      await new Promise((r) => setTimeout(r, 40))
+    }
+    const derniere = await tardive
+    await dst`drop trigger z_lenteur on public.partenaires`
+    await dst`drop function public.lenteur()`
+    verifier('Copie refusée si la recette change pendant l\'écriture des lignes, jusqu\'à la dernière seconde', [derniere.applique, derniere.arrete, derniere.refus, await compter()], [false, true, ['La recette a changé pendant la copie : la figer, puis relancer'], 0])
+
+    // Une copie coupée net garde sa transaction ouverte sur le serveur : la suivante le dit, au lieu d'une erreur obscure
+    const fantome = postgres(cible, { max: 1, onnotice: () => {} })
+    let occupee = ''
+    await fantome.begin(async (tx) => {
+      await tx`set local capsul.reprise = 'on'`
+      await tx`insert into public.clients (id, nom, origine, notion_id) values (${op21.client_id}::uuid, 'Fantôme', 'inconnue', ${PAGE(99)})`
+      try { await copierVersProduction(source, cible, { appliquer: true, stockages }) } catch (e) { occupee = (e as Error).message }
+      throw new Error('annulé')
+    }).catch(() => {})
+    await fantome.end({ timeout: 5 })
+    verifier('Copie lancée pendant qu\'une autre, coupée, tient encore la base : dit quoi faire', [occupee.startsWith('La base est occupée, sans doute par un passage coupé'), await compter()], [true, 0])
+
+    // Une production qui a déjà un client à elle
+    await dst.begin(async (tx) => { await tx`set local capsul.reprise = 'on'`; await tx`insert into public.clients (id, nom, origine, notion_id) values (${PAGE(98)}::uuid, 'Déjà là', 'inconnue', ${PAGE(98)}::uuid)` })
+    const pasVide = await copierVersProduction(source, cible, { appliquer: true, stockages })
+    await dst.begin(async (tx) => { await tx`set local capsul.reprise = 'on'`; await tx`delete from public.activites`; await tx`delete from public.clients` })
+    verifier('Copie refusée sur une production qui n\'est pas vide', [pasVide.applique, pasVide.refus.some((r) => r.startsWith('public.clients n\'est pas vide en production (1 ligne(s))'))], [false, true])
+
+    const deposes = production.etat.deposes
+    let photo: PhotoCopie = { projet: 'banc', faite_le: '2026-12-29T18:00:00Z', lignes: {} as PhotoCopie['lignes'] }
+    const copie = await copierVersProduction(source, cible, { appliquer: true, stockages, garder: (l) => { photo = { ...photo, lignes: l } } })
+    verifier('Copie : les fiches d\'analyse à l\'adresse d\'une opération ouverte sont proposées, jamais reliées', [
+      copie.fichesProposees.filter((f) => f.operation === ouverte.adresse).map((f) => [f.auteur, f.fiche, f.creee, f.client]), copie.fichesProposees.some((f) => f.fiche === 'Autre fiche'),
+      (await dst`select count(*)::int as n from public.projects where client_id is not null`)[0].n,
+    ], [[['florian TEST', 'Fiche du banc', '2026-11-02', ouverte.nom]], false, 0])
+    verifier('Copie relancée : les fichiers déjà rangés ne repartent pas', [production.etat.deposes - deposes, copie.fichiers.dejaLa, copie.fichiers.ranges, copie.fichiers.verifies], [0, 3, 0, 3])
     const n = async (sql: postgres.Sql, t: string) => Number((await sql.unsafe(`select count(*)::int as n from ${t}`))[0].n)
     const lignes: [number, number][] = []
-    for (const t of ['public.partenaires', 'public.clients', 'public.contacts', 'public.client_villes', 'public.operations', 'public.operation_membres', 'public.operation_partenaires', 'public.activites', 'reprise.notion_brut', 'reprise.correspondances', 'reprise.anomalies', 'public.modeles_taches', 'public.taches']) lignes.push([await n(src, t), await n(dst, t)])
+    for (const t of ['public.partenaires', 'public.clients', 'public.contacts', 'public.client_villes', 'public.operations', 'public.operation_membres', 'public.operation_partenaires', 'public.activites', 'reprise.notion_brut', 'reprise.correspondances', 'reprise.anomalies', 'public.modeles_taches', 'public.taches']) {
+      lignes.push([await n(src, t) - (t === 'public.activites' ? 1 : 0), await n(dst, t)])   // sauf l'événement du mail simulé
+    }
     const o21 = (await dst`select charge_id::text, ville_id::text, (select string_agg(m.user_id::text || ':' || m.role, ',' order by m.role) from public.operation_membres m where m.operation_id = o.id) as membres from public.operations o where o.id = ${op21.id}::uuid`)[0]
     const commentaire = (await dst`select contenu, mentions::text[] as mentions, auteur_id::text from public.activites where type = 'commentaire' and contenu like 'Voir avec%'`)[0]
     const etape = (await dst`select auteur_id::text, id::text from public.activites where evenement = 'etape' order by id limit 1`)[0]
@@ -1169,7 +1347,7 @@ async function testsCopieBase(source: string, cible: string) {
     const corr = (await dst<{ empreinte: string; valeurs: Record<string, unknown> }[]>`select empreinte, valeurs from reprise.correspondances where table_cible = 'operations' and page_id = ${PAGE(21)}`)[0]
     const villes = (await dst`select count(*)::int as n from public.client_villes cv join public.villes v on v.id = cv.ville_id`)[0].n
     const [nouvelle] = await dst`insert into public.activites (client_id, type, evenement, donnees) values (${op21.client_id}::uuid, 'evenement', 'client_cree', '{}') returning id`
-    const maxSource = (await src`select max(id)::int as m from public.activites`)[0].m
+    const maxSource = (await src`select max(id)::int as m from public.activites where evenement is distinct from 'email_envoye'`)[0].m
     await dst`delete from public.activites where id = ${nouvelle.id}`
     verifier('Copie : lignes identiques, comptes et villes de la production partout, fil et valeurs importées remplacés, empreintes recalculées', [
       copie.applique, copie.arrete, copie.controles.filter((c) => !c.ok), lignes.every(([a, b]) => a === b),
@@ -1179,7 +1357,14 @@ async function testsCopieBase(source: string, cible: string) {
     ], [true, false, [], true,
       [idCible(COMPTES.florian), villeCible.get('reims'), `${idCible(COMPTES.florian)}:charge,${idCible(COMPTE_ENZO)}:deco,${idCible(COMPTES.jules)}:suivi`],
       [`Voir avec <@${idCible(COMPTES.jules)}> demain`, [idCible(COMPTES.jules)], idCible(COMPTES.florian)], [idCible(COMPTES.florian), true],
-      [idCible(COMPTES.florian), villeCible.get('reims'), true, true], true, true, true, []])
+      [idCible(COMPTES.florian), villeCible.get('reims'), true, true], true, true, true,
+      ['1 envoi(s) de document jamais terminé(s) sur la recette : non copiés']])
+    const docs = await dst<{ d: string }[]>`
+      select concat_ws(' | ', d.nom, d.categorie, d.confidentiel, d.statut, a.full_name, s.full_name, d.supprime_le::date, d.created_at::date = '2025-05-05', d.sha256 = any(${contenus.map(empreinteFichier)}), d.operation_id = ${op21.id}::uuid) as d
+        from public.documents d left join public.users a on a.id = d.ajoute_par left join public.users s on s.id = d.supprime_par order by d.nom`
+    verifier('Copie : documents avec leur auteur, leur corbeille et leur date ; empreinte complétée ; ni l\'envoi inachevé, ni l\'événement du mail', [
+      docs.map((l) => l.d), [1, 2, 3].every((i) => production.fichiers.get(chemin(i))?.equals(contenus[i - 1])), production.fichiers.size, (await dst`select count(*)::int as n from public.activites where evenement = 'email_envoye'`)[0].n,
+    ], [['Document 1.pdf | devis | f | disponible | t | t | t', 'Document 2.pdf | financement | t | disponible | florian TEST | f | t | t', `Document 3.pdf | devis | f | disponible | florian TEST | jules TEST | ${CORBEILLE.slice(0, 10)} | f | t | t`], true, 3, 0])
 
     const taches = await dst<{ t: string }[]>`
       select concat_ws(' | ', t.titre, t.statut, u.full_name, f.full_name, a.contenu is not null, m.echeance_jours) as t
@@ -1189,9 +1374,31 @@ async function testsCopieBase(source: string, cible: string) {
     verifier('Copie : tâches avec leur responsable, leur état et leur commentaire ; le modèle changé sur la recette est repris', taches.map((l) => l.t),
       ['À attribuer | a_faire | f', `${titre24} | faite | florian TEST | florian TEST | f | 5`, 'Voir demain | a_faire | jules TEST | t'])
 
-    const encore = await copierVersProduction(source, cible, { appliquer: true })
-    verifier('Copie refusée sur une production qui n\'est plus vide (rien n\'est écrit deux fois)', [encore.applique, encore.refus.some((r) => r.startsWith('public.clients n\'est pas vide')), lignes[1][1] === await n(dst, 'public.clients')],
-      [false, true, true])
+    const encore = await copierVersProduction(source, cible, { appliquer: true, stockages })
+    verifier('Copie relancée après avoir abouti : dit qu\'elle est déjà faite, rien n\'est écrit deux fois', [encore.applique, encore.refus, lignes[1][1] === await n(dst, 'public.clients')],
+      [false, ['La copie est déjà faite : tous les clients et toutes les opérations de la recette sont en production. Rien à relancer'], true])
+
+    // Défaire la copie (vérification du soir ratée) : simulation, retrait, nouvelle copie ; refusé dès que l'équipe s'en est servie
+    const dehors = async () => (await dst<{ n: string }[]>`
+      select concat_ws(',', (select count(*) from public.users), (select count(*) from public.villes), (select count(*) from public.projects), (select count(*) from public.modeles_taches)) as n`)[0].n
+    const suivi = async () => (await dst<{ n: number }[]>`
+      select ((select count(*) from public.clients) + (select count(*) from public.operations) + (select count(*) from public.partenaires) + (select count(*) from public.activites) + (select count(*) from public.documents)
+            + (select count(*) from public.taches) + (select count(*) from public.notifications) + (select count(*) from reprise.notion_brut) + (select count(*) from reprise.correspondances) + (select count(*) from reprise.anomalies))::int as n`)[0].n
+    await dst`select private.notifier(array[${idCible(COMPTES.florian)}::uuid], 'taches_du_jour', null, null, null, null, '{"nb":1,"retard":1,"jour":"2026-12-29"}'::jsonb, '/aujourdhui', 'resume', 'taches_du_jour:essai')`
+    const [horsSuivi, plein] = [await dehors(), await suivi()]
+    const essaiRetrait = await retirerCopie(cible, { photo, stockage: production.stockage, appliquer: false })
+    const apresEssai = await suivi()
+    const retraitCopie = await retirerCopie(cible, { photo, stockage: production.stockage, appliquer: true })
+    verifier('Copie défaite : simulation d\'abord ; puis plus rien du suivi ni de ses fichiers, comptes, villes, fiches et modèles intacts', [
+      essaiRetrait.applique, essaiRetrait.refus, apresEssai === plein, retraitCopie.applique, retraitCopie.lignes.clients === lignes[1][1], retraitCopie.rappels, retraitCopie.fichiers, await suivi(), await dehors() === horsSuivi, production.fichiers.size,
+    ], [false, [], true, true, true, 1, 3, 0, true, 0])
+    const vide = await retirerCopie(cible, { photo, stockage: production.stockage, appliquer: true })
+    verifier('… relancée, elle ne trouve rien à retirer', [vide.applique, vide.refus, Object.values(vide.lignes).every((x) => x === 0)], [false, [], true])
+    const nouvelle2 = await copierVersProduction(source, cible, { appliquer: true, stockages, garder: (l) => { photo = { ...photo, lignes: l } } })
+    await dst`update public.clients set notes = 'Saisi le lundi' where id = ${op21.client_id}::uuid`
+    const servie = await retirerCopie(cible, { photo, stockage: production.stockage, appliquer: true })
+    verifier('Copie refaite, puis utilisée : plus rien ne se retire', [nouvelle2.applique, nouvelle2.fichiers.ranges, servie.applique, servie.refus, production.fichiers.size],
+      [true, 3, false, ['clients : 1 ligne(s) ajoutée(s) ou modifiée(s) en production depuis la copie, 1 modifiée(s) ou supprimée(s)'], 3])
   } finally {
     await src.end({ timeout: 5 })
     await dst.end({ timeout: 5 })
@@ -1201,6 +1408,7 @@ async function testsCopieBase(source: string, cible: string) {
 async function principal() {
   await testsClient()
   await testsPages()
+  testsDecisions()
   testsInventaire()
   testsRegles()
   testsRapprochement()
