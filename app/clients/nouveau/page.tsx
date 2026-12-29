@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { Suspense, useEffect, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import FormulaireNouveauClient, { EnTeteNouveauClient, FeuilleNouveauClient } from '@/components/clients/FormulaireNouveauClient'
 import { Alerte } from '@/components/clients/champs'
 import { createClient } from '@/lib/supabase/client'
@@ -25,7 +25,14 @@ interface Donnees {
 
 export default function NouveauClientPage() {
   useTitrePage('Nouveau client')
+  return <Suspense fallback={null}><NouveauClient /></Suspense>
+}
+
+function NouveauClient() {
   const router = useRouter()
+  const parametres = useSearchParams()
+  // Depuis « Nouvelle opération » (?pour=operation&nom=…&fiche=…) : le client créé, on y revient
+  const [pourOperation] = useState(() => (parametres.get('pour') === 'operation' ? { nom: parametres.get('nom') ?? '', ficheId: parametres.get('fiche') } : null))
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
 
@@ -46,7 +53,7 @@ export default function NouveauClientPage() {
       {donnees && moi?.actif ? (
         <FormulaireNouveauClient
           moi={moi} comptes={donnees.comptes} villes={donnees.villes}
-          partenaires={donnees.partenaires} clients={donnees.clients}
+          partenaires={donnees.partenaires} clients={donnees.clients} pourOperation={pourOperation}
         />
       ) : (
         <EnTeteNouveauClient onAnnuler={fermer}>

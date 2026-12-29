@@ -4,7 +4,7 @@ Pour Alvin. Plan validé le 28 décembre 2026, avec ses cinq réponses (section 
 
 | Étape | État |
 |---|---|
-| **1. Documents** : migration `v2_documents`, écrans, fiche gardée en PDF | écrite et vérifiée le 28 décembre, sur une copie locale aux données inventées, avec le vrai service de stockage de Supabase ; migration sur la recette le même jour ; **ta recette reste à faire** (section 7.2) |
+| **1. Documents** : migration `v2_documents`, écrans, fiche gardée en PDF | écrite et vérifiée le 28 décembre, sur une copie locale aux données inventées, avec le vrai service de stockage de Supabase ; migration sur la recette le même jour ; **recette d'Alvin faite le 29 décembre 2026**, les 7 points validés |
 | **2. Les 300 fichiers de Notion**, puis la répétition complète de la bascule sur une base jetable | à faire, après la recette de l'étape 1 |
 | **3. Mails Outlook** depuis Studio | à faire ; la bascule n'attend pas cette étape |
 
@@ -97,6 +97,8 @@ npx tsx test/documents.ts             # 115 : types devinés, noms, envois, coup
 Appliquée sur la recette le 28 décembre 2026, avec ton accord (version `20261228162617`, texte identique au fichier), avant de pousser le code. Rien d'autre à régler : le stockage privé est créé par la migration, et la route du ménage utilise les secrets du sprint 3.
 
 ### 7.2 Ta recette, point par point
+Faite le 29 décembre 2026 : les 7 points sont validés. Une demande, traitée le même jour : créer le client depuis « Nouvelle opération » quand il n'existe pas encore (nom déjà rempli, puis retour à l'opération, saisie gardée).
+
 Sur une opération d'essai, retirée ensuite avec ton accord.
 
 | | Ce que tu fais | Ce que tu dois voir |

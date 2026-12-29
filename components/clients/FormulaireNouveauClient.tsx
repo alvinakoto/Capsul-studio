@@ -88,18 +88,24 @@ export function FeuilleNouveauClient({ children }: { children: ReactNode }) {
   )
 }
 
-export default function FormulaireNouveauClient({ moi, comptes, villes, partenaires: partenairesInitiaux, clients }: {
+export default function FormulaireNouveauClient({ moi, comptes, villes, partenaires: partenairesInitiaux, clients, pourOperation = null }: {
   moi: Compte
   comptes: Compte[]
   villes: Ville[]
   partenaires: Partenaire[]
   /** Clients existants, pour choisir un parrain. */
   clients: { id: string; nom: string }[]
+  /** Demandé par « Nouvelle opération » : nom déjà tapé, et retour à cette opération une fois le client créé. */
+  pourOperation?: { nom: string; ficheId: string | null } | null
 }) {
   const router = useRouter()
+  // Son propre brouillon, pour ce nom-là : un autre client laissé en cours de saisie n'est ni repris ni perdu
+  const nomDemande = pourOperation?.nom.trim().slice(0, LIMITES_CLIENT.nom) ?? ''
+  const cleBrouillon = pourOperation ? `${CLE_BROUILLON}.operation` : CLE_BROUILLON
+  const baseBrouillon = pourOperation ? nomDemande : null
   // Saisie de départ, puis le brouillon d'une saisie interrompue s'il y en a un
   const [depart] = useState<SaisieClient>(() => ({
-    nom: '',
+    nom: nomDemande,
     personnes: [{ cle: 0, saisie: PERSONNE_VIDE }],
     dateSignature: aujourdhuiParis(),
     // Moi par défaut si j'ai la fonction chargé ; sinon (gestion, déco) le client part à attribuer
@@ -108,7 +114,7 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
     criteres: CRITERES_VIDES,
     criteresOuverts: false,
   }))
-  const [brouillon, setBrouillon] = useState(() => lireBrouillon<Partial<SaisieClient>>(CLE_BROUILLON))
+  const [brouillon, setBrouillon] = useState(() => lireBrouillon<Partial<SaisieClient>>(cleBrouillon, baseBrouillon))
   const [initiale] = useState<SaisieClient>(() => {
     const b = brouillon?.valeurs
     if (!b) return depart
@@ -152,7 +158,7 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
 
   const erreurNom = tentative ? erreurs.find((e) => e.id === 'client-nom')?.message ?? null : null
   const erreurDate = tentative ? erreurs.find((e) => e.id === 'client-date')?.message ?? null : null
-  const modifie = !!nom.trim() || saisies.some((p) => !personneVide(p)) || !!origine.origine
+  const modifie = nom.trim() !== depart.nom || saisies.some((p) => !personneVide(p)) || !!origine.origine
     || JSON.stringify(criteres) !== JSON.stringify(CRITERES_VIDES)
 
   // ─── Doublons, pendant la saisie ────────────────────────────────────────────
@@ -178,12 +184,12 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
 
   // ─── Brouillon ─────────────────────────────────────────────────────────────
   const { garde, effacer } = useBrouillon<SaisieClient>(
-    CLE_BROUILLON,
+    cleBrouillon,
     { nom, personnes, dateSignature, chargeId, origine, criteres, criteresOuverts },
-    { modifie, reprise: brouillon },
+    { modifie, base: baseBrouillon, reprise: brouillon },
   )
   const repartir = () => {
-    effacerBrouillon(CLE_BROUILLON)
+    effacerBrouillon(cleBrouillon)
     setNom(depart.nom); setPersonnes(depart.personnes); setDateSignature(depart.dateSignature); setChargeId(depart.chargeId)
     setOrigine(depart.origine); setCriteres(depart.criteres); setCriteresOuverts(depart.criteresOuverts); setTentative(false)
     setBrouillon(null)
@@ -236,7 +242,10 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
       })
       effacer()
       // Remplace la page de création dans l'historique : « retour » ne rouvre pas un formulaire vide
-      router.replace(`/clients/${id}?cree=1`)
+      if (!pourOperation) return router.replace(`/clients/${id}?cree=1`)
+      const p = new URLSearchParams({ client_cree: id })
+      if (pourOperation.ficheId) p.set('fiche', pourOperation.ficheId)
+      router.replace(`/operations/nouvelle?${p}`)
     } catch (err) {
       setErreurServeur(messageErreurClient(err))
       setEnvoi(false)
@@ -255,6 +264,7 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
     <>
       <EnTeteNouveauClient onAnnuler={annuler}>
         <p className="mt-1 mb-6 max-w-[64ch] text-[13px] leading-relaxed lg:mt-2" style={{ color: 'var(--cs-mist)' }}>
+          {pourOperation && <><strong className="font-semibold" style={{ color: 'var(--cs-navy)' }}>Vous reviendrez à la nouvelle opération une fois le client créé.</strong>{' '}</>}
           Le jour de la signature du contrat d’accompagnement. Le reste (critères, notes, autres personnes) se complète ensuite sur la fiche du client.
         </p>
         {brouillon && (

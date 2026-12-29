@@ -52,6 +52,11 @@ function NouvelleOperation() {
   const parametres = useSearchParams()
   const clientParam = parametres.get('client')
   const ficheParam = parametres.get('fiche')
+  // Retour de « Créer le client » : ce client est choisi, une seule fois (la page rechargée garde le choix fait depuis)
+  const [clientCree] = useState(() => parametres.get('client_cree'))
+  useEffect(() => {
+    if (clientCree) window.history.replaceState(null, '', `/operations/nouvelle${ficheParam ? `?fiche=${ficheParam}` : ''}`)
+  }, [clientCree, ficheParam])
   const [donnees, setDonnees] = useState<Donnees | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
 
@@ -111,7 +116,7 @@ function NouvelleOperation() {
   return (
     <FormulaireNouvelleOperation
       clients={donnees.clients}
-      clientFixe={donnees.client}
+      clientFixe={donnees.client} clientCree={clientCree}
       fiche={donnees.fiche}
       prerempli={donnees.prerempli}
       dejaUneOperation={donnees.dejaUneOperation}

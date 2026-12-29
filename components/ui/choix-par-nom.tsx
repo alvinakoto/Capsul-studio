@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { SearchIcon, XIcon } from 'lucide-react'
+import { PlusIcon, SearchIcon, XIcon } from 'lucide-react'
 import { decritPar, styleErreur } from '@/components/clients/champs'
 import { Nom } from '@/components/ui/nom'
 
@@ -34,9 +34,11 @@ export interface TextesChoix {
   liste: string
   /** « Changer de client ». */
   changer: string
+  /** « Créer le client « Dupont » », avec `onCreer`. */
+  creer?: (nom: string) => string
 }
 
-export function ChoixParNom<T extends Propose>({ id, valeur, elements, chercher, textes, onChange, erreur, aide, facultatif = false, desactive = false, autoFocus = false }: {
+export function ChoixParNom<T extends Propose>({ id, valeur, elements, chercher, textes, onChange, onCreer, erreur, aide, facultatif = false, desactive = false, autoFocus = false }: {
   id: string
   /** Identifiant de l'élément choisi ; vide : aucun. */
   valeur: string
@@ -45,6 +47,8 @@ export function ChoixParNom<T extends Propose>({ id, valeur, elements, chercher,
   chercher: (elements: T[], requete: string) => T[]
   textes: TextesChoix
   onChange: (id: string) => void
+  /** Propose de créer ce qui est tapé, sous les résultats : un nom proche existe peut-être déjà. */
+  onCreer?: (nom: string) => void
   erreur?: string | null
   aide?: string | null
   /** Un bouton « Retirer » vide le choix. */
@@ -171,6 +175,12 @@ export function ChoixParNom<T extends Propose>({ id, valeur, elements, chercher,
               ? `${textes.nombre(trouves.length)} trouvés : précisez pour voir les autres.`
               : `${textes.nombre(trouves.length)} trouvé${trouves.length > 1 ? 's' : ''}.`}
       </p>
+      {tape && onCreer && textes.creer && (
+        <button type="button" className="cs-ajout mt-1.5 text-left" onClick={() => onCreer(requete.trim())}>
+          <PlusIcon size={14} strokeWidth={2.4} className="shrink-0" aria-hidden="true" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{textes.creer(requete.trim())}</span>
+        </button>
+      )}
     </div>
   )
 }

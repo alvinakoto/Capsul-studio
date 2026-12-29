@@ -89,10 +89,12 @@ function datesJusqua(etape: Etape, nature: NatureOperation): DateOperation[] {
   return dates
 }
 
-export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche, prerempli, dejaUneOperation, moi, comptes, villes }: {
+export default function FormulaireNouvelleOperation({ clients, clientFixe, clientCree = null, fiche, prerempli, dejaUneOperation, moi, comptes, villes }: {
   /** Clients proposés quand l'opération ne part ni d'un client ni d'une fiche rattachée. */
   clients: { id: string; nom: string; chargeId: string | null }[]
   clientFixe: Client | null
+  /** Client créé à l'instant depuis ce formulaire : choisi au retour, le reste de la saisie revient du brouillon. */
+  clientCree?: string | null
   fiche: FicheResume | null
   prerempli: Prerempli | null
   /** Clients qui ont déjà une opération (non abandonnée) : « Projet supp. » coché d'office pour eux. */
@@ -131,11 +133,14 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
   // Base du brouillon : le préremplissage du moment (fiche modifiée) l'écarte
   const baseBrouillon = JSON.stringify(depart)
   const [brouillon, setBrouillon] = useState(() => lireBrouillon<Partial<SaisieOperation>>(cleBrouillon, baseBrouillon))
-  const [initiale] = useState<SaisieOperation>(() => (brouillon
-    ? saisieDepuisBrouillon(brouillon.valeurs, depart, {
-        clients: clients.map((c) => c.id), villes: villes.map((v) => v.id), referents: referents.map((c) => c.id), clientFixe: !!clientFixe,
-      })
-    : depart))
+  const [initiale] = useState<SaisieOperation>(() => {
+    const s = brouillon
+      ? saisieDepuisBrouillon(brouillon.valeurs, depart, {
+          clients: clients.map((c) => c.id), villes: villes.map((v) => v.id), referents: referents.map((c) => c.id), clientFixe: !!clientFixe,
+        })
+      : depart
+    return clients.some((c) => c.id === clientCree) ? { ...s, clientId: clientCree!, chargeChoisi: null, suppChoisi: null } : s
+  })
   const [clientId, setClientId] = useState(initiale.clientId)
   const [adresse, setAdresse] = useState(initiale.adresse)
   const [villeChoix, setVilleChoix] = useState(initiale.villeChoix)
@@ -179,6 +184,12 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
     if (modifie && !window.confirm('Abandonner cette nouvelle opération ? La saisie sera perdue.')) return
     effacer()
     router.push(retour.href)
+  }
+  /** Le client n'existe pas encore : on le crée, puis on revient ici (la saisie est gardée en brouillon). */
+  const creerLeClient = (nom: string) => {
+    const p = new URLSearchParams({ pour: 'operation', nom })
+    if (fiche) p.set('fiche', fiche.id)
+    router.push(`/clients/nouveau?${p}`)
   }
   const repartir = () => {
     effacerBrouillon(cleBrouillon)
@@ -249,7 +260,7 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
       <p className="cs-sub mt-1">
         {fiche ? `Préremplie depuis la fiche « ${fiche.nom} ».` : 'Le bien visé pour ce client. Le reste se complète ensuite, sur l’opération.'}
       </p>
-      {brouillon && (
+      {brouillon && !clientCree && (
         <div className="mt-4">
           <BandeauBrouillon enregistreLe={brouillon.enregistreLe} onRepartir={repartir} />
         </div>
@@ -268,7 +279,7 @@ export default function FormulaireNouvelleOperation({ clients, clientFixe, fiche
                 aide={fiche ? 'La fiche sera rattachée à ce client.' : null}>
                 <ChoixClient
                   id="nouvelle-client" valeur={clientId} clients={clientsProposes} erreur={montrer('client')}
-                  aide={fiche ? 'La fiche sera rattachée à ce client.' : null} onChange={(v) => { setClientId(v); setChargeChoisi(null); setSuppChoisi(null) }}
+                  aide={fiche ? 'La fiche sera rattachée à ce client.' : null} onChange={(v) => { setClientId(v); setChargeChoisi(null); setSuppChoisi(null) }} onCreer={creerLeClient}
                 />
               </Champ>
             )}
