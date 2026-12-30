@@ -88,7 +88,7 @@ export function nomSansSens(nom: string): boolean {
 
 /** Dans l'ordre : le premier qui convient l'emporte (« Offre de prêt » avant « Offre », « Plan de financement » avant « Plan »). */
 const INDICES: [RegExp, CategorieDocument][] = [
-  [/\brenseignements?\b|\bfiche (de |du )?client\b/, 'fiche_renseignements'],
+  [/\brenseignements?\b|\bfiche (de |des )?criteres?\b|\bfiche (de |du )?client\b/, 'fiche_renseignements'],
   [/\bfactures?\b/, 'facture'],
   [/\boffres? (de )?prets?\b|\baccords? (de )?(principe|prets?)\b|\bplan de financement\b|\bcapacite d emprunt\b|\btableau d amortissement\b/, 'financement'],
   [/\battestation (de |de la )?(financement|banque|bancaire)\b|\bsimulation (de )?(pret|financement|credit)\b|\bassurance (de )?(pret|emprunteur)\b/, 'financement'],
@@ -282,7 +282,7 @@ export const phraseEnvoi = (iso: string, maintenant: Date = new Date()): string 
 export function detailDocument(d: DocumentDossier, qui: string | null, maintenant: Date = new Date()): string {
   const type = libelleCategorie(d.categorie)
   // « Fiche de renseignements.pdf » le dit déjà ; « Autre » n'apprend rien
-  const deja = d.categorie === 'autre' || (d.categorie === 'fiche_renseignements' && /\brenseignements?\b/.test(mots(d.nom)))
+  const deja = d.categorie === 'autre' || (d.categorie === 'fiche_renseignements' && /\b(renseignements?|criteres?)\b/.test(mots(d.nom)))
   if (d.emailId) return `${phraseEnvoi(d.creeLe, maintenant)}${qui ? ` par ${qui}` : ''}`.replace(/ /g, '\u00a0')
   const origine = !d.ajoutePar ? 'reprise de Notion'
     : d.categorie === 'fiche_projet' ? `figée ${leJour(d.creeLe, maintenant)}`

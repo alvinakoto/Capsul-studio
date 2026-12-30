@@ -40,7 +40,7 @@ const DEVINES: [string, string | null][] = [
   ['Promesse de vente.pdf', 'compromis'], ['Offre d’achat signée.pdf', 'offre'], ['Contre-offre.pdf', 'offre'], ['Offre contresignée.jpg', 'offre'], ['Facture acompte devis 118.pdf', 'facture'],
   ['factures_novembre.pdf', 'facture'], ['Acte authentique.pdf', 'acte'], ['Projet d’acte.docx', 'acte'], ['Attestation de propriété.pdf', 'acte'], ['Plan RDC.png', 'plan'],
   ['Salon 3D.png', 'plan'], ['Prise de cotes.pdf', 'plan'], ['Fiche projet Venise.pdf', 'fiche_projet'], ['Fiche d’analyse.pdf', 'fiche_projet'],
-  ['Fiche de renseignements.pdf', 'fiche_renseignements'], ['Fiche renseignement client.docx', 'fiche_renseignements'], ['Photos chantier.jpg', 'photo'], ['Photo façade.jpg', 'photo'],
+  ['Fiche de renseignements.pdf', 'fiche_renseignements'], ['Capsul_Fiche_de_criteres_interactive.pdf', 'fiche_renseignements'], ['Fiche de critères.pdf', 'fiche_renseignements'], ['Fiche renseignement client.docx', 'fiche_renseignements'], ['Photos chantier.jpg', 'photo'], ['Photo façade.jpg', 'photo'],
   // Le financement, avant l'offre, le plan et le compromis quand il est nommé
   ['Offre de prêt.pdf', 'financement'], ['Accord de principe.pdf', 'financement'], ['Accord de prêt.pdf', 'financement'], ['Plan de financement.xlsx', 'financement'],
   ['Attestation bancaire pour compromis.pdf', 'financement'], ['Bulletin de salaire mars.pdf', 'financement'], ['Avis d’imposition 2025.pdf', 'financement'], ['Avis_impot_2025.pdf', 'financement'],

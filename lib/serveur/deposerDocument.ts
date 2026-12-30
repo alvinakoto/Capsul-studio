@@ -3,8 +3,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { nettoyerNom, nomStockage, type CategorieDocument } from '@/lib/data/documents'
 import type { CibleDocument } from '@/lib/supabase/documents'
 
-/** Un PDF fabriqué par Studio ; `fiche` : la fiche d'analyse dont il est tiré, et ce qu'elle était alors, quand il part par mail. */
-export interface PdfARanger { nom: string; categorie: CategorieDocument; pdf: Buffer; fiche?: { id: string; version: string } }
+/** Un PDF fabriqué par Studio ; `fiche` : la fiche d'analyse dont il est tiré, et ce qu'elle était alors, quand il part par mail ;
+ * sans `id`, la fiche de critères vierge, et sa version. */
+export interface PdfARanger { nom: string; categorie: CategorieDocument; pdf: Buffer; fiche?: { id: string | null; version: string } }
 
 /**
  * Les deux premiers temps d'un dépôt (lib/supabase/documents.ts), avec les droits de la personne connectée (`supabase`

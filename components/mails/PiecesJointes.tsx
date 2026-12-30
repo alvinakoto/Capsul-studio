@@ -16,7 +16,7 @@ export default function PiecesJointes({ etat, r, envois, tropLourd, onJoindre, o
   tropLourd: string | null
   onJoindre: () => void
   onRetirer: (cle: string) => void
-  onReessayer: (ficheId: string) => void
+  onReessayer: (cle: string) => void
 }) {
   const { pieces, copies } = etat
   const partent = pieces.filter((p) => !r.indisponible(p))
@@ -50,7 +50,7 @@ export default function PiecesJointes({ etat, r, envois, tropLourd, onJoindre, o
 
 /** Une pièce : un appui l'ouvre telle que le client la recevra. */
 function PieceJointe({ p, refus, envoyeeLe, onRetirer, onReessayer }: { p: Piece; refus: string | null; envoyeeLe?: string; onRetirer: () => void; onReessayer: () => void }) {
-  const erreur = p.type === 'fiche' ? p.erreur : null
+  const erreur = p.type === 'document' ? null : p.erreur
   const fichier = refus ? null : fichierDe(p)
   return (
     <PuceRetirable

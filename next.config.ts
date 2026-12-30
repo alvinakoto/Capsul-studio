@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
   // polices et les fonds navy, chemins écrits en dur, sont déjà tracés.
   outputFileTracingIncludes: {
     '/api/diagnostic-pdf': ['./public/rapport/**/*'],
+    // Fiche de critères vierge, jointe aux mails
+    '/api/mails/fiches': ['./lib/pdf/formulaires/*.pdf'],
   },
 };
 

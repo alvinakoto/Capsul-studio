@@ -74,7 +74,7 @@ Bonne lecture,`,
     corps: `Bonjour [prénoms],
 
 Pour avancer sur votre projet, j’ai besoin de ces documents :
-- la fiche de renseignements, à remplir ici : [lien de la fiche de renseignements]
+- la fiche de critères en pièce jointe, à remplir et à me renvoyer
 - vos trois derniers bulletins de salaire
 - vos deux derniers avis d’imposition
 - vos trois derniers relevés de compte
@@ -453,9 +453,15 @@ export interface ContenuMail {
   copies: string[]
   objet: string
   corps: string
-  /** Identifiants des documents ; pour une fiche d'analyse, dont le PDF est refait à chaque ouverture de la fenêtre, pieceDeFiche. */
+  /** Identifiants des documents ; pour un PDF préparé à chaque ouverture de la fenêtre : pieceDeFiche, ou la version de la fiche de critères. */
   pieces: string[]
 }
+
+/**
+ * La fiche de critères vierge, que le client remplit (lib/pdf/formulaires) : jointe avec le modèle « Documents à fournir ».
+ * `version` : gardée avec chaque envoi (documents.fiche_version, sans fiche d'analyse) ; la changer quand le PDF change.
+ */
+export const FICHE_CRITERES = { cle: 'fiche-de-criteres', nom: 'Fiche de critères', version: 'fiche-de-criteres 1' }
 
 /** Où en est un mail : réponse de la route /api/mails, ou lecture de la base. */
 export interface EtatEnvoi {
@@ -482,7 +488,7 @@ export const ligneVersEtat = (l: LigneEnvoi): EtatEnvoi => ({
   id: l.id, statut: l.statut, code: l.statut === 'echec' ? l.erreur : null, simule: l.simule, inscritLe: l.created_at,
   inscrit: {
     destinataires: l.destinataires, copies: l.copies, objet: l.objet, corps: l.corps,
-    pieces: l.pieces_jointes.map((id) => { const f = l.documents.find((d) => d.id === id); return f?.fiche_id ? pieceDeFiche(f.fiche_id, f.fiche_version) : id }),
+    pieces: l.pieces_jointes.map((id) => { const f = l.documents.find((d) => d.id === id); return f?.fiche_id ? pieceDeFiche(f.fiche_id, f.fiche_version) : f?.fiche_version === FICHE_CRITERES.version ? f.fiche_version : id }),
   },
 })
 

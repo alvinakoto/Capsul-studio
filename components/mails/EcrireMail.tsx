@@ -8,7 +8,7 @@ import VueModele, { type ModeleOuvert } from './VueModele'
 import VueSignature from './VueSignature'
 import { rendreClavier, retenirTouche } from './clavier'
 import { lireDonnees } from './lectures'
-import { clePiece, pieceDocument, type AmorceMail, type DonneesMail } from './redaction'
+import { clePiece, pieceDocument, pieceFormulaire, type AmorceMail, type DonneesMail } from './redaction'
 import { useRedaction } from './useRedaction'
 import { Alerte } from '@/components/clients/champs'
 import { useAjoutDocuments } from '@/components/documents/AjoutDocuments'
@@ -181,6 +181,7 @@ function Mail({ amorce, mode, moi, donnees: lues, vue, onVue, onFermer, onOccupe
         <VueJoindre
           donnees={donnees} operationId={dossier.operationId} jointes={etat.pieces.map(clePiece)} onFichier={ajouterFichiers && (() => ajouterFichiers())} onRetour={revenir}
           onFiche={(f, oui) => m.modifier((x, e) => x.changer(e, { pieces: oui ? x.avecFiches(e.pieces, [f]) : e.pieces.filter((p) => clePiece(p) !== f.id) }))}
+          onFormulaire={(oui) => m.modifier((x, e) => x.changer(e, { pieces: oui ? [...e.pieces, pieceFormulaire(false)] : e.pieces.filter((p) => p.type !== 'formulaire') }))}
           onDocument={(d, oui) => m.modifier((x, e) => x.changer(e, { pieces: oui ? [...e.pieces, pieceDocument(d)] : e.pieces.filter((p) => clePiece(p) !== d.id) }))}
         />
       ) : vue.type === 'modele' ? (

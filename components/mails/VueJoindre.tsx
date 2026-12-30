@@ -7,7 +7,7 @@ import { reserveFiche, type DonneesMail } from './redaction'
 import { CaseTache, Deplier, libelleSuite } from '@/components/taches/LigneTache'
 import { PiedFeuille } from '@/components/ui/feuille'
 import { libelleCategorie, phraseEnvoi, rangerDocuments, tailleFichier, type DocumentDossier } from '@/lib/data/documents'
-import { TAILLE_MAX_MAIL } from '@/lib/data/mails'
+import { FICHE_CRITERES, TAILLE_MAX_MAIL } from '@/lib/data/mails'
 import type { FicheAEnvoyer } from '@/lib/supabase/operations'
 
 // Joindre à un mail : les fiches d'analyse du client, les documents du dossier, ou un fichier de l'appareil, qui passe d'abord
@@ -15,12 +15,14 @@ import type { FicheAEnvoyer } from '@/lib/supabase/operations'
 
 const MONTRES = 6
 
-export default function VueJoindre({ donnees, operationId, jointes, onFiche, onDocument, onFichier, onRetour }: {
+export default function VueJoindre({ donnees, operationId, jointes, onFiche, onFormulaire, onDocument, onFichier, onRetour }: {
   donnees: DonneesMail
   operationId: string | null
   /** Identifiants des fiches et documents déjà joints. */
   jointes: string[]
   onFiche: (f: FicheAEnvoyer, joindre: boolean) => void
+  /** La fiche de critères vierge. */
+  onFormulaire: (joindre: boolean) => void
   onDocument: (d: DocumentDossier, joindre: boolean) => void
   /** Choisir un fichier de l'appareil ; null : pas permis. */
   onFichier: (() => void) | null
@@ -49,6 +51,10 @@ export default function VueJoindre({ donnees, operationId, jointes, onFiche, onD
           </ul>
         </section>
       )}
+      <section aria-labelledby="joindre-formulaire" className="mb-4">
+        <h3 id="joindre-formulaire" className="cs-h3">À remplir par le client</h3>
+        <ul className="mt-1"><Ligne titre={FICHE_CRITERES.nom} detail="PDF vierge, que le client vous renvoie" coche={coche(FICHE_CRITERES.cle)} onChange={onFormulaire} /></ul>
+      </section>
       <section aria-labelledby="joindre-documents">
         <h3 id="joindre-documents" className="cs-h3">Documents du dossier</h3>
         {documents.length === 0 && <p className="cs-hint mt-1.5">Aucun document{envoyes.length > 0 ? ', à part les fiches déjà envoyées' : ''}.</p>}

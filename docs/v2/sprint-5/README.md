@@ -245,24 +245,25 @@ Annulation : `annulation_mails`, la première de toutes (`supabase/retour_arrier
 6. **« Passer en Sous proposition » se propose après l'envoi**, pour un client Libre. Jamais tout seul.
 7. **Un mail non parti se dit aux admins** : sur la page Notifications, avec sa raison, et dans le mail du lundi.
 8. **30 mails par heure et par personne**, au plus : un garde-fou, pas une gêne.
+9. **La fiche de critères vierge se joint d'office** avec « Documents à fournir » (30 décembre 2026 : vous l'envoyez en PDF, pas en lien). Elle se retire, et se joint aussi à tout autre mail, par « Joindre ». Le PDF d'origine, 6,2 Mo, ne tenait pas dans un mail : son fond est compressé, il fait 1,1 Mo, ses 29 champs sont intacts. Il est dans `lib/pdf/formulaires/` ; en changer, c'est aussi changer `FICHE_CRITERES.version` (`lib/data/mails.ts`). Renvoyée remplie, elle se range d'elle-même en « Fiche de renseignements », donc confidentielle.
 
 ### 10.7 Les vérifications
 
 ```bash
 bash test/rls/lancer.sh               # banc complet : 1168 tests, 0 échec (23_mails : 137)
 bash test/rls/essai_sur_existant.sh   # 81 vérifications, 0 échec
-npx tsx test/mails.ts                 # 191 : modèles, champs, adresses, poids, HTML, la fenêtre, le clavier, réponses perdues
+npx tsx test/mails.ts                 # 201 : modèles, champs, adresses, poids, HTML, la fenêtre, le clavier, réponses perdues
 npx tsx test/mails-serveur.ts         # 54 : l'envoi, avec un faux Microsoft
 # Le réglage chez Microsoft, avec un faux Exchange : 22
 docker run --rm -v "$PWD":/depot mcr.microsoft.com/powershell:lts-ubuntu-22.04 pwsh -NoLogo -File /depot/test/regler-outlook.ps1
 ```
 
 - **Relectures indépendantes**, reprises jusqu'à ce qu'il ne reste rien qui gêne l'équipe : 33 constats (base et droits, serveur et Microsoft, écrans), puis 18, 17 et 12 sur la fenêtre. Tous corrigés et rejoués ; les derniers ont chacun un scénario, qui échoue sur la version d'avant. Les plus gros : un mail pouvait partir sans une pièce encore en préparation, une phrase écrite à la main changeait en joignant une fiche, un texte corrigé après une coupure était dit envoyé sans l'être, une phrase tapée après un refus retirait les pièces une à une, deux adresses collées d'un coup n'en gardaient qu'une au hasard.
-- **Les autres tests**, tous au vert : opérations 167, reprise Notion 155 et fichiers 72 (avec leurs bases), suivi 144, documents 118, Gantt 78, fil 68, « Aujourd'hui » 52, notifications 38, surfaces 37, partenaires 36, mail du matin 36, tâches 35, moteur de calcul.
+- **Les autres tests**, tous au vert : opérations 167, reprise Notion 155 et fichiers 72 (avec leurs bases), suivi 144, documents 120, Gantt 78, fil 68, « Aujourd'hui » 52, notifications 38, surfaces 37, partenaires 36, mail du matin 36, tâches 35, moteur de calcul.
 - **Pannes d'envoi**, dans le navigateur, avec un faux Microsoft : boîte refusée, trop de demandes, panne, coupure en plein envoi, réponse perdue, réseau coupé, double clic, page rechargée pendant l'envoi, session expirée, deux comptes dans un même navigateur. Jamais deux mails, jamais un texte perdu.
 - **Navigateur**, ordinateur et téléphone, base locale aux données inventées et vrais droits : 405 contrôles. De 320 à 1 280 px, aucun débordement. Accessibilité (axe-core, WCAG 2.2 AA) : 40 états, aucun défaut.
 - **Drapeau éteint** : 33 captures comparées au pixel près, aucune différence. **Suivi allumé, mails éteints** : 36 captures, aucune différence visible, avec la migration comme sans. **Mails allumés, base sans la migration** : tout s'ouvre, et l'envoi dit qu'il n'est pas parti.
-- **Pas vérifiable en local** : la vraie boîte Outlook, et l'apparence du mail chez Gmail et sur iPhone. C'est l'étape 5 du réglage.
+- **Avec la vraie boîte Outlook**, sur la preview, le 30 décembre 2026 : mail reçu, présent dans les éléments envoyés, fiches ouvertes sur l'ordinateur et sur l'iPhone. Une boîte hors du groupe est refusée par Microsoft (403), et Studio le dit. Reste à voir : l'apparence chez Gmail (étape 6 du réglage).
 
 ### 10.8 Mise en place sur la recette, puis ta recette
 
@@ -281,18 +282,20 @@ Fait le 30 décembre 2026, avec ton accord, dans cet ordre :
 | 3 | « Modifier » à côté des modèles : change une phrase, « Enregistrer ». Ouvre un mail pour un autre client | Ta phrase y est. « Revenir au texte de base » l'enlève de tes prochains mails ; pour celui qui est ouvert, Studio te demande |
 | 4 | Écris ton propre texte, puis « Garder ce texte comme modèle » et donne-lui un nom | Il s'ajoute à ta liste, les prénoms redevenus un passage que Studio remplit |
 | 5 | « Ma signature », puis ton image | Au bas du texte, lisible |
-| 6 | Modèle « Documents à fournir », « Envoyer » sans rien changer | L'envoi s'arrête sur « [lien de la fiche de renseignements] » |
+| 6 | Modèle « Documents à fournir », « Envoyer » sans rien changer | Le mail s'arrêtait sur « [lien de la fiche de renseignements] » ; depuis, la fiche de critères est jointe, rien à compléter |
 | 7 | Ferme en pleine écriture, rouvre | Ton texte t'attend |
 | 8 | « À faire » du client, tâche « Envoyer une première sélection de biens par mail », « Écrire le mail ». « Marquer la tâche comme faite » est déjà coché : envoie | « Mail simulé à Camille et Sacha : rien n'est parti. » La tâche est faite, « Passer en Sous proposition » est proposé. Dans le fil, le mail se relit. Les fiches disent « Envoyée … », leurs PDF sont sous « Fiches envoyées par mail » |
 | 9 | Le même client avec le compte d'Enzo | « Mail simulé au client », sans objet ni texte |
 | 10 | Sur l'iPhone, le même client, « Mail » | Tout se lit et s'écrit sans zoomer ; « Envoyer » reste au-dessus du clavier |
 
+**Recette validée par Alvin le 30 décembre 2026.** Une correction : la tâche « première sélection » se coche dès qu'une fiche part au client, d'où que le mail soit écrit.
+
 Le client d'essai et ses mails s'effacent ensuite, avec ton accord.
 
 ### 10.9 Pour de vrai
 
-1. **Le réglage chez Microsoft**, une fois ta recette faite : `reglage-outlook.md`. D'abord avec ta boîte seulement, d'elle vers elle-même.
+1. **Le réglage chez Microsoft** : fait le 30 décembre 2026 (`reglage-outlook.md`, étapes 1 à 5), avec la boîte backoffice seulement. La preview est en mode `essai`, de cette boîte vers elle-même.
 2. **En production** : `v2_mails` après `v2_documents`, comme les autres migrations. Sans la variable `MAILS_OUTLOOK`, rien ne change pour l'équipe : les boutons « Mail » ouvrent Outlook.
 3. **Après la bascule**, l'envoi réel s'allume (étape 6 du réglage), puis chacun met sa signature.
 
-Il te reste à donner, quand tu les as : **les signatures en PNG** (une par personne) et **le lien de la fiche de renseignements**, que j'écrirai dans le modèle.
+Chacun met lui-même sa signature, en PNG ou en JPEG : « Mail », puis « Ma signature ».

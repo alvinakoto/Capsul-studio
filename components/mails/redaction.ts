@@ -5,7 +5,7 @@
 
 import { QUI_VOIT_CONFIDENTIEL, type DocumentDossier, type DocumentRange } from '@/lib/data/documents'
 import {
-  ADRESSES_MAX, OBJET_MAX, PIECES_MAX, TAILLE_MAX_MAIL, adresseValide, cleModele, enumerer, lireAdresses, mailTropLourd, mesModeles, nomBien, nomFiche, passagesACompleter, pieceDeFiche, remplirChamps, sansModele,
+  ADRESSES_MAX, FICHE_CRITERES, OBJET_MAX, PIECES_MAX, TAILLE_MAX_MAIL, adresseValide, cleModele, enumerer, lireAdresses, mailTropLourd, mesModeles, nomBien, nomFiche, passagesACompleter, pieceDeFiche, remplirChamps, sansModele,
   suivreChamps, type Bien, type CodeModele, type ContenuMail, type ContexteMail, type ModeleMail, type Passage, type TexteModele,
 } from '@/lib/data/mails'
 import { sansAccents } from '@/lib/data/mentions'
@@ -87,7 +87,15 @@ interface PieceDocument {
   /** Rangé au dossier par la personne, qui n'a pas le droit de le relire : elle ne peut pas l'envoyer non plus. */
   illisible: boolean
 }
-export type Piece = PieceFiche | PieceDocument
+/** La fiche de critères vierge, à remplir par le client : son PDF se prépare comme celui d'une fiche d'analyse. */
+export interface PieceFormulaire extends Pick<PieceFiche, 'nom' | 'essai' | 'pdf' | 'erreur'> {
+  type: 'formulaire'
+  /** Jointe par Studio avec le modèle « Documents à fournir » : elle part avec lui si on en change. */
+  auto: boolean
+}
+/** Dont le PDF se prépare à l'ouverture de la fenêtre. */
+export type PiecePreparee = PieceFiche | PieceFormulaire
+export type Piece = PiecePreparee | PieceDocument
 
 /** Ce que la personne a écrit et choisi, y compris ce qu'elle a tapé sans le poser : rien d'autre ne le retient. */
 export interface Etat {
@@ -124,7 +132,7 @@ export const estMailGarde = (v: unknown): v is MailGarde => {
   const g = v as Partial<MailGarde> | null
   return !!g && textes(g.origine, g.modele, g.objet, g.corps, g.cle) && !!g.enSaisie?.adresses && Array.isArray(g.a) && Array.isArray(g.copies) && Array.isArray(g.pieces)
     && g.a.every((d) => textes(d?.id, d?.nom) && (d.prenom === null || textes(d.prenom))) && textes(...g.copies)
-    && g.pieces.every((p) => (p?.type === 'fiche' ? textes(p.ficheId, p.nom, p.bien?.adresse) && p.rang > 0 : p?.type === 'document' && textes(p.id, p.nom) && p.taille >= 0))
+    && g.pieces.every((p) => (p?.type === 'fiche' ? textes(p.ficheId, p.nom, p.bien?.adresse) && p.rang > 0 : p?.type === 'formulaire' ? textes(p.nom) : p?.type === 'document' && textes(p.id, p.nom) && p.taille >= 0))
 }
 /** Une fiche d'analyse, un modèle, ou simplement la fiche du client ou de l'opération. */
 export const origineDe = (amorce: AmorceMail): string => amorce.ficheId ?? amorce.modele ?? ''
@@ -141,14 +149,15 @@ const nomPiece = (b: Bien, rang: number) => nomFiche(b.adresse, rang).slice(0, -
 const pieceFiche = (f: FicheResume, auto: boolean, rang: number): PieceFiche =>
   ({ type: 'fiche', ficheId: f.id, nom: nomPiece(bienDe(f), rang), bien: bienDe(f), rang, allegement: 'legere', essai: 0, pdf: null, erreur: null, auto })
 /** La même, à préparer de nouveau. */
-export const ficheARefaire = (p: PieceFiche): PieceFiche => ({ ...p, essai: p.essai + 1, pdf: null, erreur: null })
+export const ficheARefaire = <P extends PiecePreparee>(p: P): P => ({ ...p, essai: p.essai + 1, pdf: null, erreur: null })
 export const pieceDocument = (d: DocumentDossier): PieceDocument => ({ type: 'document', id: d.id, nom: d.nom, taille: d.taille ?? 0, confidentiel: d.confidentiel, illisible: false })
+export const pieceFormulaire = (auto: boolean): PieceFormulaire => ({ type: 'formulaire', nom: FICHE_CRITERES.nom, essai: 0, pdf: null, erreur: null, auto })
 /** Identité d'une pièce dans la liste, et dans les listes à l'écran. */
-export const clePiece = (p: Piece): string => (p.type === 'fiche' ? p.ficheId : p.id)
+export const clePiece = (p: Piece): string => (p.type === 'fiche' ? p.ficheId : p.type === 'formulaire' ? FICHE_CRITERES.cle : p.id)
 /** Le document qui partira ; null : son PDF n'est pas prêt. */
-export const fichierDe = (p: Piece): { id: string; taille: number } | null => (p.type === 'fiche' ? p.pdf : p)
+export const fichierDe = (p: Piece): { id: string; taille: number } | null => (p.type === 'document' ? p : p.pdf)
 /** Le PDF que cette fiche attend : le même tant que rien n'oblige à le refaire. */
-export const pdfAttendu = (p: PieceFiche): string => [p.ficheId, p.allegement, p.rang, p.essai].join(' ')
+export const pdfAttendu = (p: PiecePreparee): string => (p.type === 'fiche' ? [p.ficheId, p.allegement, p.rang, p.essai] : [clePiece(p), p.essai]).join(' ')
 
 /** Pourquoi une fiche ne se joint pas (sans loyer, son PDF aurait des montants vides), ou ce qu'il faut en savoir. */
 export const reserveFiche = (f: FicheResume): { texte: string; bloquante: boolean } | null =>
@@ -280,15 +289,17 @@ export class Redacteur {
   depart(vide = false): Etat {
     const [modele, demandee] = vide ? ['', undefined] : [this.amorce.modele ?? '', this.amorce.ficheId]
     const fiches = demandee ? this.d.fiches.filter((f) => f.id === demandee) : modele === 'proposition' ? fichesDOffice(this.d) : []
+    const jointes = [...this.avecFiches([], fiches, !demandee), ...(modele === 'documents' ? [pieceFormulaire(true)] : [])]
     return this.remplir({
-      modele, objet: '', corps: '', a: this.d.client.personnes.filter((p) => p.email).map(destinataire), copies: [], enSaisie: { copie: null, adresses: {} }, pieces: this.avecFiches([], fiches, !demandee),
+      modele, objet: '', corps: '', a: this.d.client.personnes.filter((p) => p.email).map(destinataire), copies: [], enSaisie: { copie: null, adresses: {} }, pieces: jointes,
     })
   }
 
-  /** Autre modèle : le texte est remplacé. Les fiches jointes d'office par « Proposition » arrivent et repartent avec lui. */
+  /** Autre modèle : le texte est remplacé. Les pièces jointes d'office par « Proposition » et « Documents à fournir » arrivent et repartent avec lui. */
   appliquer(e: Etat, modele: string): Etat {
     const gardees = e.pieces.filter((p) => p.type === 'document' || !p.auto)
-    const pieces = modele === 'proposition' && !gardees.some((p) => p.type === 'fiche') ? this.avecFiches(gardees, fichesDOffice(this.d), true) : gardees
+    const pieces = modele === 'proposition' && !gardees.some((p) => p.type === 'fiche') ? this.avecFiches(gardees, fichesDOffice(this.d), true)
+      : modele === 'documents' && !gardees.some((p) => p.type === 'formulaire') ? [...gardees, pieceFormulaire(true)] : gardees
     return this.remplir({ ...e, modele, pieces: this.resserrer(pieces) })
   }
 
@@ -314,6 +325,7 @@ export class Redacteur {
         : p.illisible ? { court: 'au dossier, mais vous n’y avez plus accès', phrase: `« ${p.nom} » est confidentiel : seuls ${QUI_VOIT_CONFIDENTIEL} y ont accès. Retirez cette pièce du mail.` }
           : { court: 'plus au dossier', phrase: `« ${p.nom} » n’est plus au dossier. Retirez cette pièce du mail.` }
     }
+    if (p.type === 'formulaire') return null
     const f = this.fiche(p.ficheId)
     const reserve = f && reserveFiche(f)
     return !f ? { court: 'plus liée à ce client', phrase: `« ${p.nom} » n’est plus liée à ce client. Retirez cette pièce du mail.` }
@@ -328,8 +340,8 @@ export class Redacteur {
           : { court: 'plus d’adresse mail', phrase: `${d.nom} n’a plus d’adresse mail. Ajoutez-la, ou retirez cette personne du mail.` }
   }
   /** Cette fiche attend son PDF ; une fiche indisponible n'en a pas besoin. */
-  enPreparation(p: Piece): p is PieceFiche {
-    return p.type === 'fiche' && p.pdf === null && p.erreur === null && this.indisponible(p) === null
+  enPreparation(p: Piece): p is PiecePreparee {
+    return p.type !== 'document' && p.pdf === null && p.erreur === null && this.indisponible(p) === null
   }
 
   // ─── Adresses en copie ──────────────────────────────────────────────────────
@@ -369,7 +381,7 @@ export class Redacteur {
     if (!e.corps.trim()) return { champ: 'corps', texte: 'Il manque le texte du mail.' }
     const piece = e.pieces.map((p) => this.indisponible(p)).find((x) => x !== null)
     if (piece) return { champ: 'refus', texte: piece.phrase, dossier: true }
-    if (e.pieces.some((p) => p.type === 'fiche' && p.erreur)) return { champ: 'refus', texte: 'Une fiche n’a pas pu être préparée. Réessayez-la, ou retirez-la.' }
+    if (e.pieces.some((p) => p.type !== 'document' && p.erreur)) return { champ: 'refus', texte: 'Une fiche n’a pas pu être préparée. Réessayez-la, ou retirez-la.' }
     if (e.pieces.length > PIECES_MAX) return { champ: 'pieces', texte: `${PIECES_MAX} pièces au plus par mail.` }
     const lourd = this.tropLourd(e)
     if (lourd) return { champ: 'pieces', texte: lourd }
@@ -385,7 +397,7 @@ export class Redacteur {
   contenu(e: Etat): ContenuMail {
     return {
       destinataires: this.adresses(e), copies: e.copies, objet: e.objet, corps: e.corps,
-      pieces: e.pieces.map((p) => (p.type === 'document' ? p.id : pieceDeFiche(p.ficheId, p.pdf?.version ?? this.fiche(p.ficheId)?.version ?? null))),
+      pieces: e.pieces.map((p) => (p.type === 'document' ? p.id : p.type === 'formulaire' ? FICHE_CRITERES.version : pieceDeFiche(p.ficheId, p.pdf?.version ?? this.fiche(p.ficheId)?.version ?? null))),
     }
   }
 
@@ -406,6 +418,11 @@ export class Redacteur {
     const refaites: string[] = []
     const pieces = e.pieces.map((p): Piece => {
       if (p.type === 'document') { const d = this.document(p.id); return d ? pieceDocument(d) : p }
+      if (p.type === 'formulaire') {
+        if (!p.pdf || !fichePerimee(p.pdf, FICHE_CRITERES.version, maintenant)) return p
+        refaites.push(p.nom)
+        return ficheARefaire(p)
+      }
       const f = this.fiche(p.ficheId)
       if (!f) return p
       const suite = { ...p, bien: bienDe(f), nom: nomPiece(bienDe(f), p.rang) }
@@ -424,7 +441,7 @@ export class Redacteur {
   // ─── Brouillon ──────────────────────────────────────────────────────────────
 
   garder(e: Etat, suite: Pick<MailGarde, 'origine' | 'cle' | 'tente'>): MailGarde {
-    return { ...suite, ...e, pieces: e.pieces.map((p) => (p.type === 'fiche' ? { ...p, essai: 0, pdf: null, erreur: null } : p)) }
+    return { ...suite, ...e, pieces: e.pieces.map((p) => (p.type === 'document' ? p : { ...p, essai: 0, pdf: null, erreur: null })) }
   }
 
   /** Un brouillon repris là où il en était ; `note` : ce qu'il faut savoir avant de le finir. */

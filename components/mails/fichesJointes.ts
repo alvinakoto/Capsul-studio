@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useEffectEvent, useRef } from 'react'
-import { pdfAttendu, type PieceFiche } from './redaction'
+import { clePiece, pdfAttendu, type PiecePreparee } from './redaction'
 import { messageErreurMails, preparerFiche, type FichePreparee } from '@/lib/supabase/mails'
 
 /**
@@ -13,16 +13,18 @@ export function usePreparationFiches({ moi, clientId, operationId, attendues, on
   clientId: string
   operationId: string | null
   /** Celles qui attendent leur PDF (Redacteur.enPreparation) ; liste stable. */
-  attendues: PieceFiche[]
+  attendues: PiecePreparee[]
   /** Ce PDF (pdfAttendu) est prêt, ou n'a pas pu l'être. */
-  onPdf: (attendu: string, m: Pick<PieceFiche, 'pdf'> | Pick<PieceFiche, 'erreur'>) => void
+  onPdf: (attendu: string, m: Pick<PiecePreparee, 'pdf'> | Pick<PiecePreparee, 'erreur'>) => void
 }) {
   const demandes = useRef(new Map<string, Promise<FichePreparee>>())
   const poser = useEffectEvent(onPdf)
   useEffect(() => {
     for (const p of attendues) {
       const attendu = pdfAttendu(p)
-      const demande = demandes.current.get(attendu) ?? preparerFiche({ moi, clientId, operationId, ficheId: p.ficheId, allegement: p.allegement, rang: p.rang })
+      const demande = demandes.current.get(attendu) ?? preparerFiche({
+        moi, clientId, operationId, ficheId: clePiece(p), ...(p.type === 'fiche' ? { allegement: p.allegement, rang: p.rang } : { allegement: 'legere', rang: 1 }),
+      })
       demandes.current.set(attendu, demande)
       demande.then(
         (pdf) => poser(attendu, { pdf }),

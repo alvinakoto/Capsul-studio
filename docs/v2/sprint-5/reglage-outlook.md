@@ -32,7 +32,7 @@ Sur `entra.microsoft.com`, avec ton compte administrateur.
    | Nom | `vercel-preview` |
    | Audience (à modifier) | `https://vercel.com/capsul-studio` |
 
-5. Retour au menu : **Applications d'entreprise**, **Capsul Studio**. Copie **ID d'application** et **ID d'objet** de cette page. L'ID d'objet n'est pas le même que sur la page d'avant : c'est celui-ci qu'il faut.
+5. Retour au menu : **Applications d'entreprise**, **Capsul Studio**. Copie **ID d'application** et **ID d'objet** de cette page. L'ID d'objet n'est pas le même que sur la page d'avant : c'est celui-ci qu'il faut. Le plus sûr pour y arriver : sur la page de l'inscription, à droite, le lien de la ligne « Application gérée dans l'annuaire local ».
 
 ## Étape 2. Donner le droit d'envoyer, à ta boîte seulement (10 min)
 
@@ -45,7 +45,7 @@ Sur `entra.microsoft.com`, avec ton compte administrateur.
 
    S'il demande une confirmation (« Untrusted repository »), tape `Y`.
 
-3. Je t'envoie le fichier `regler-outlook.ps1`. Lance-le (glisse le fichier dans la fenêtre après `pwsh`) :
+3. Je t'envoie le fichier `regler-outlook.ps1`, en `.txt` si l'app refuse de le télécharger (`mv` lui rend son nom). Lance-le (glisse le fichier dans la fenêtre après `pwsh`) :
 
    ```
    pwsh regler-outlook.ps1
@@ -53,6 +53,8 @@ Sur `entra.microsoft.com`, avec ton compte administrateur.
 
 4. Le navigateur s'ouvre : connecte-toi. Le script demande les deux identifiants de l'étape 1.5, puis les boîtes : **ton adresse seulement**.
 5. Il montre ce qu'il va faire. Tape `oui`. À la fin, il doit écrire **« Tout est en place. »**
+
+S'il répond `AADServicePrincipalNotFound`, l'ID d'objet est celui de l'autre page : reprendre l'étape 1.5, puis relancer.
 
 S'il parle de réglages personnalisés en préparation, c'est la première fois que ta société règle ce genre de chose : on attend une heure et on relance. S'il annonce des écarts juste après avoir créé le groupe : cinq minutes. Il reprend où il en était.
 

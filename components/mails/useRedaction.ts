@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import { usePreparationFiches } from './fichesJointes'
 import { lireDossier, relireAvantEnvoi } from './lectures'
 import {
-  Redacteur, adresseAjoutee, confronter, documentsAjoutes, empreinte, estMailGarde, ficheARefaire, modeleEnregistre, modeleRetire, origineDe, pdfAttendu, phraseDebloquees,
+  Redacteur, adresseAjoutee, clePiece, confronter, documentsAjoutes, empreinte, estMailGarde, ficheARefaire, modeleEnregistre, modeleRetire, origineDe, pdfAttendu, phraseDebloquees,
   type AmorceMail, type DonneesMail, type Etat, type EtatFenetre, type MailGarde, type Obstacle, type Piece,
 } from './redaction'
 import type { DocumentRange } from '@/lib/data/documents'
@@ -159,12 +159,12 @@ export function useRedaction({ amorce, mode, moi, donnees: lues, enVue, onOccupe
   usePreparationFiches({
     moi, clientId: amorce.client.id, operationId: operation?.id ?? null, attendues: useMemo(() => etat.pieces.filter((p) => r.enPreparation(p)), [r, etat.pieces]),
     onPdf: (attendu, m) => setFenetre((f) => {
-      const vise = (p: Piece) => p.type === 'fiche' && p.pdf === null && p.erreur === null && pdfAttendu(p) === attendu
+      const vise = (p: Piece) => p.type !== 'document' && p.pdf === null && p.erreur === null && pdfAttendu(p) === attendu
       if (!f.etat.pieces.some(vise)) return f
       return { ...f, etat: new Redacteur(amorce, f.donnees).changer(f.etat, { pieces: f.etat.pieces.map((p) => (vise(p) ? { ...p, ...m } as Piece : p)) }) }
     }),
   })
-  const refaire = (vise: (p: Piece) => boolean) => (e: Etat): Etat => ({ ...e, pieces: e.pieces.map((p) => (p.type === 'fiche' && vise(p) ? ficheARefaire(p) : p)) })
+  const refaire = (vise: (p: Piece) => boolean) => (e: Etat): Etat => ({ ...e, pieces: e.pieces.map((p) => (p.type !== 'document' && vise(p) ? ficheARefaire(p) : p)) })
 
   /** Adresses et fichiers enregistrés d'ici : une lecture partie avant eux dirait qu'ils n'existent pas. */
   const ecritures = useRef(0)
@@ -309,7 +309,7 @@ export function useRedaction({ amorce, mode, moi, donnees: lues, enVue, onOccupe
       ecritures.current++
       setFenetre((f) => documentsAjoutes(amorce, f, ranges))
     },
-    reessayerFiche: (ficheId: string) => modifier((_, e) => refaire((p) => p.type === 'fiche' && p.ficheId === ficheId)(e)),
+    reessayerFiche: (cle: string) => modifier((_, e) => refaire((p) => clePiece(p) === cle)(e)),
 
     /** La question ne se pose que s'il y a un texte à perdre. */
     remplacement: retouche && etat.corps.trim() ? remplacement : null,

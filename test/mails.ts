@@ -15,11 +15,11 @@ import { join } from 'node:path'
 import {
   ADRESSES_MAX, CHAMPS, CODES_ERREUR_MAIL, CODES_MODELE, CORPS_MAX, CORPS_MODELE_MAX, MODELES_BASE, NOM_MODELE_MAX, NOMS_CHAMP, OBJET_MAX, PIECES_MAX,
   TACHES_AVEC_MAIL, TACHE_PREMIERE_SELECTION, TAILLE_MAX_AFFICHEE, TAILLE_MAX_MAIL, adresseNue, adresseValide, cleModele, corpsHtml, enumerer, erreurAdresse, lireAdresses, mailAttendu, mailTropLourd, mesModeles,
-  ligneVersEtat, memeContenu, messageErreurMail, nomBien, passagesACompleter, phraseEnvoye, pieceDeFiche, remplirChamps, restesDuClient, sansModele, suivreChamps, suivrePlace, texteVersHtml, versModele, versionFiche,
+  FICHE_CRITERES, ligneVersEtat, memeContenu, messageErreurMail, nomBien, passagesACompleter, phraseEnvoye, pieceDeFiche, remplirChamps, restesDuClient, sansModele, suivreChamps, suivrePlace, texteVersHtml, versModele, versionFiche,
   type ContenuMail, type ContexteMail, type EtatEnvoi, type ModeleMail,
 } from '../lib/data/mails'
 import {
-  Redacteur, adresseAjoutee, clePiece, confronter, copieConfidentielle, destinataire, documentsAjoutes, empreinte, estMailGarde, ficheARefaire, fichesDOffice, modeleEnregistre, modeleRetire,
+  Redacteur, adresseAjoutee, clePiece, confronter, copieConfidentielle, destinataire, documentsAjoutes, empreinte, estMailGarde, ficheARefaire, fichesDOffice, modeleEnregistre, modeleRetire, pieceFormulaire,
   nomsDes, pdfAttendu, pieceDocument, reserveFiche,
   type AmorceMail, type DonneesMail, type DossierMail, type Etat, type EtatFenetre, type Piece, type PieceFiche,
 } from '../components/mails/redaction'
@@ -62,16 +62,16 @@ verifier('Écritures tolérées', remplirChamps('[prenom] [PRÉNOMS] [Prénoms] 
 verifier('Satisfaction', [remplirChamps(MODELES_BASE.satisfaction.objet, ctx({ adresse: '14 rue de Courcelles' })), remplirChamps(MODELES_BASE.satisfaction.corps, ctx({ adresse: '14 rue de Courcelles' })).includes('Votre projet au 14 rue de Courcelles est terminé.')],
   ['Votre avis sur votre projet, 14 rue de Courcelles', true])
 verifier('… sans opération : adresse à compléter', passagesACompleter(remplirChamps(MODELES_BASE.satisfaction.corps, ctx())).map((p) => p.texte), ['[adresse]'])
-verifier('Documents : le lien reste à compléter', passagesACompleter(remplirChamps(MODELES_BASE.documents.corps, ctx())).map((p) => p.texte), ['[lien de la fiche de renseignements]'])
+verifier('Documents : la fiche de critères est en pièce jointe, plus rien à compléter', [MODELES_BASE.documents.corps.includes('la fiche de critères en pièce jointe'), passagesACompleter(remplirChamps(MODELES_BASE.documents.corps, ctx()))], [true, []])
 {
-  const t = remplirChamps(MODELES_BASE.documents.corps, ctx())
+  const t = remplirChamps('Bonjour [prénoms],\n\nRendez-vous le [date].', ctx())
   const [p] = passagesACompleter(t)
-  verifier('… à sa place exacte dans le texte', t.slice(p.debut, p.fin), '[lien de la fiche de renseignements]')
+  verifier('Un passage à compléter, à sa place exacte dans le texte', t.slice(p.debut, p.fin), '[date]')
 }
 verifier('Passages de toute taille : un signe, vide, sur deux lignes, long, jamais refermé', passagesACompleter(`Le [X] à [X] h […] [?] []\n[date\nlimite] [${'a'.repeat(90)}]\n[lien de la fiche\nMerci`).map((p) => p.texte),
   ['[X]', '[X]', '[…]', '[?]', '[]', '[date limite]', `[${'a'.repeat(58)}…`, '[lien de la fiche'])
 verifier('… cité court, mais sélectionné en entier', passagesACompleter(`[${'a'.repeat(90)}]`)[0].fin, 92)
-verifier('Aucun modèle de base ne dépend d’un champ inconnu, sauf le lien', CODES_MODELE.flatMap((c) => passagesACompleter(remplirChamps(`${MODELES_BASE[c].objet}\n${MODELES_BASE[c].corps}`, ctx({ biens: [COURCELLES], adresse: 'x' }))).map((p) => p.texte)), ['[lien de la fiche de renseignements]'])
+verifier('Aucun modèle de base ne dépend d’un champ inconnu', CODES_MODELE.flatMap((c) => passagesACompleter(remplirChamps(`${MODELES_BASE[c].objet}\n${MODELES_BASE[c].corps}`, ctx({ biens: [COURCELLES], adresse: 'x' }))).map((p) => p.texte)), [])
 verifier('Les textes de base n’ont pas de tiret cadratin', CODES_MODELE.filter((c) => /[—–]/.test(MODELES_BASE[c].corps + MODELES_BASE[c].objet)), [])
 verifier('Chaque champ proposé est reconnu', NOMS_CHAMP.filter((c) => remplirChamps(CHAMPS[c].jeton, ctx({ biens: [COURCELLES], adresse: '14 rue de Courcelles' })) === CHAMPS[c].jeton), [])
 verifier('Villes avec article', [nomBien({ adresse: '2 rue du Port', ville: 'Le Havre' }), remplirChamps('Votre projet à [ville]', ctx({ villes: ['Le Mans'] })), nomBien({ adresse: '5 rue X', ville: 'Les Mesneux' }), nomBien({ adresse: '5 rue X', ville: 'La Rochelle' })],
@@ -247,7 +247,8 @@ const donnees: DonneesMail = {
 }
 const AMORCE: AmorceMail = { client: { id: 'c1', nom: 'Nora Lambert et Hugo Petit' } }
 const redacteur = (amorce: Partial<AmorceMail> = {}, d: Partial<DonneesMail> = {}) => new Redacteur({ ...AMORCE, ...amorce }, { ...donnees, ...d })
-const prete = (p: Piece, taille = 1000, version = 'v1'): Piece => (p.type === 'fiche' ? { ...p, pdf: { id: `doc-${p.ficheId}`, taille, version, faiteLe: T - 60_000 }, erreur: null } : p)
+const prete = (p: Piece, taille = 1000, version = 'v1'): Piece => (p.type === 'fiche' ? { ...p, pdf: { id: `doc-${p.ficheId}`, taille, version, faiteLe: T - 60_000 }, erreur: null }
+  : p.type === 'formulaire' ? { ...p, pdf: { id: 'doc-criteres', taille, version: FICHE_CRITERES.version, faiteLe: T - 60_000 }, erreur: null } : p)
 const cles = (e: Pick<Etat, 'pieces'>) => e.pieces.map(clePiece)
 const enFiches = (pieces: Piece[]) => pieces.filter((p): p is PieceFiche => p.type === 'fiche')
 const debutTexte = (e: Etat, n = 1) => e.corps.split('\n').slice(0, n)
@@ -270,14 +271,14 @@ const A = (...personnes: Personne[]) => personnes.map(destinataire)
 
   // Fiches d'analyse
   verifier('Proposition : les fiches jamais envoyées se joignent d’office', [cles(proposition), proposition.objet], [['f1', 'f2'], 'Deux biens pour votre projet à Reims'])
-  verifier('… et repartent avec le modèle', [r.appliquer(proposition, 'documents').pieces.length, r.appliquer(proposition, '').objet], [0, ''])
+  verifier('… et repartent avec le modèle', [r.appliquer(proposition, 'documents').pieces.some((p) => p.type === 'fiche'), r.appliquer(proposition, '').objet], [false, ''])
   const office = (fiches: FicheAEnvoyer[], envois = new Map<string, string>()) => fichesDOffice({ fiches, envois }).map((f) => f.id)
   verifier('… ni déjà envoyée, ni sans loyer, ni archivée', office([F1, F2, fiche('sans loyer', 'a', { simulee: false }), fiche('archivée', 'b', { archivee: true })], new Map([['f1', '2026-12-12']])), ['f2'])
   verifier('… au-delà de trois, aucune', office(['a', 'b', 'c', 'd'].map((x) => fiche(x, x))), [])
   verifier('… une fiche et sa copie : la plus récente seulement', office([F1, fiche('copie', ' 14 Rue de Courcelles', { creeLe: '2026-12-20T09:00:00Z' })]), ['copie'])
   verifier('Ce qu’on dit d’une fiche dans « Joindre »', [reserveFiche(F1), reserveFiche(fiche('x', 'x', { simulee: false }))?.bloquante, reserveFiche(fiche('x', 'x', { archivee: true }))?.bloquante], [null, true, false])
   const choisie = r.changer(vide, { pieces: r.avecFiches([], [F2]) })
-  verifier('Une fiche choisie par la personne reste, et le modèle ne rajoute rien', [cles(r.appliquer(choisie, 'proposition')), cles(r.appliquer(choisie, 'documents'))], [['f2'], ['f2']])
+  verifier('Une fiche choisie par la personne reste, et le modèle ne rajoute rien', [cles(r.appliquer(choisie, 'proposition')), cles(r.appliquer(choisie, 'documents'))], [['f2'], ['f2', FICHE_CRITERES.cle]])
   const depuisFiche = (ficheId: string, fiches = [F1, F2]) => redacteur({ modele: 'proposition', ficheId }, { fiches })
   verifier('Depuis une fiche d’analyse : elle seule', [cles(depuisFiche('f2').depart()), depuisFiche('f2').depart().objet], [['f2'], 'Un bien pour votre projet à Reims'])
   verifier('… déliée depuis : aucune autre à sa place', cles(depuisFiche('f2', [F1]).depart()), [])
@@ -291,6 +292,28 @@ const A = (...personnes: Personne[]) => personnes.map(destinataire)
     const comparees = x.changer(x.depart(), { pieces: x.avecFiches([], [F1, bis]) })
     verifier('Deux fiches d’une même adresse : deux noms, un seul bien', [enFiches(comparees.pieces).map((p) => p.nom), comparees.objet], [['Fiche 14 rue de Courcelles', 'Fiche 14 rue de Courcelles (2)'], 'Un bien pour votre projet à Reims'])
     verifier('… la première retirée puis remise : jamais deux fois le même nom', enFiches(x.avecFiches(comparees.pieces.slice(1), [F1, F1])).map((p) => p.nom), ['Fiche 14 rue de Courcelles (2)', 'Fiche 14 rue de Courcelles'])
+  }
+
+  // Fiche de critères vierge
+  {
+    const x = redacteur({ modele: 'documents' })
+    const e = x.depart()
+    const [piece] = e.pieces
+    const faite: Etat = { ...e, pieces: [prete(piece)] }
+    verifier('Documents à fournir : la fiche de critères est jointe d’office, son PDF se prépare', [cles(e), x.enPreparation(piece), x.obstacle(faite)], [[FICHE_CRITERES.cle], true, null])
+    verifier('… elle repart avec le modèle, et son mail parti, ne revient pas', [cles(x.appliquer(e, '')), cles(x.depart(true))], [[], []])
+    const aLaMain = r.changer(vide, { pieces: [pieceFormulaire(false)] })
+    verifier('… choisie par la personne, elle reste, sans doublon', [cles(r.appliquer(aLaMain, 'documents')), cles(r.appliquer(aLaMain, 'satisfaction'))], [[FICHE_CRITERES.cle], [FICHE_CRITERES.cle]])
+    verifier('… elle n’est pas un bien, et n’a rien de confidentiel', [x.contexte(e).biens, copieConfidentielle({ pieces: e.pieces, copies: ['a@b.fr'] })], [[], null])
+    verifier('… préparée un autre jour, elle se refait ; le jour même, non', [x.actualiser(faite, T + 86_400_000).refaites, x.actualiser(faite, T).refaites], [['Fiche de critères'], []])
+    verifier('… son PDF raté se dit', x.obstacle({ ...e, pieces: [{ ...pieceFormulaire(true), erreur: 'x' }] })?.champ, 'refus')
+    const garde = x.garder(faite, { origine: '', cle: 'k', tente: false })
+    verifier('… gardée en brouillon sans son PDF, puis reprise', [estMailGarde(JSON.parse(JSON.stringify(garde))), cles(x.reprendre(garde, new Date(T)).etat)], [true, [FICHE_CRITERES.cle]])
+    const ligne = ligneVersEtat({ id: 'm', statut: 'envoye', erreur: null, simule: false, created_at: '', destinataires: x.adresses(e), copies: [], objet: e.objet, corps: e.corps, pieces_jointes: ['doc-autre'], documents: [{ id: 'doc-autre', fiche_id: null, fiche_version: FICHE_CRITERES.version }] })
+    verifier('… un mail parti se reconnaît, même si son PDF s’est refait depuis', memeContenu(ligne.inscrit!, x.contenu(faite)), true)
+    verifier('… ce que le serveur envoie : le PDF déposé', x.demande(faite).pieces, ['doc-criteres'])
+    const pdf = readFileSync('lib/pdf/formulaires/fiche-de-criteres.pdf')
+    verifier('… il tient dans un mail, avec des bulletins à côté', pdf.length < TAILLE_MAX_MAIL / 2, true)
   }
 
   // Le texte suit
@@ -365,7 +388,7 @@ const A = (...personnes: Personne[]) => personnes.map(destinataire)
   verifier('Brouillon repris : tout y est, fiches à préparer de nouveau ; un document supprimé reste, et le dit', [repris.pieces.map((p) => [clePiece(p), r.enPreparation(p), r.indisponible(p)?.court ?? null]), ids(repris), repris.copies, repris.objet, note],
     [[['f1', true, null], ['f2', true, null], ['d1', false, null], ['d2', false, 'plus au dossier']], ['p1', 'p2'], ['ami@example.com'], 'Deux biens pour votre projet à Reims', null])
   verifier('… ce qui était tapé sans être posé, aussi', repris.enSaisie, complet.enSaisie)
-  verifier('… les fiches jointes d’office le restent', cles(r.appliquer(repris, 'documents')), ['d1', 'd2'])
+  verifier('… les fiches jointes d’office le restent', cles(r.appliquer(repris, 'documents')), ['d1', 'd2', FICHE_CRITERES.cle])
   const change = redacteur({}, { fiches: [F1], client: client({ ...NORA, email: 'nora.lambert@example.com' }, { ...HUGO, email: null }) })
   const suite = change.reprendre(garde, JOUR).etat
   verifier('… adresse corrigée : elle suit ; adresse effacée, fiche déliée : gardées, dites, et le texte est intact', [change.adresses(suite), suite.a.map((d) => change.sansAdresse(d)?.court ?? null), suite.pieces.map((p) => change.indisponible(p)?.court ?? null), suite.objet, debutTexte(suite)],
