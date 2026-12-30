@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
 import ProjectionChart from './ProjectionChart'
 import AlerteApport from './AlerteApport'
+import type { EnvoiFiche } from '@/components/mails/EnvoyerFiche'
 import { BoutonsDocuments, IndicateurEnregistrement, Kpi, NumField, ResultatFlottant, Toggle, useEnregistrementAuto } from './simulateur'
 import { alerteApport, calculerProjetImmeuble, donneesCharges, resoudreExploitation } from '@/lib/calculs/depuisProjet'
 import { calculerExploitationLot, fluxMensuelsImmeuble } from '@/lib/calculs/immeuble'
@@ -30,7 +31,7 @@ const LABEL: Record<TypeScenario, string> = { lmnp_meuble: 'Meublé', colocation
 const sansCharges = { electriciteEau: 0, internet: 0, chauffage: 0 }
 const validerIds = listeDe<string>()
 
-export default function ImmeublePanel({ project, immeubleInitial, lectureSeule = false }: { project: any; immeubleInitial: ImmeubleSaisie; lectureSeule?: boolean }) {
+export default function ImmeublePanel({ project, immeubleInitial, lectureSeule = false, envoi }: { project: any; immeubleInitial: ImmeubleSaisie; lectureSeule?: boolean; envoi?: EnvoiFiche }) {
   const [immeuble, setImmeuble] = useState<ImmeubleSaisie>(immeubleInitial)
   // Lots dépliés : ceux laissés dépliés sur cette fiche (gardés sur l'appareil, lib/hooks/etatGarde.ts) ;
   // à la première ouverture, ceux qui restent à chiffrer, sinon le premier
@@ -82,7 +83,6 @@ export default function ImmeublePanel({ project, immeubleInitial, lectureSeule =
   }
 
   return (
-    <fieldset disabled={lectureSeule} className="m-0 min-w-0 border-0 p-0">
     <section className="space-y-5">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <h2 className="cs-h2">Simulation</h2>
@@ -93,8 +93,8 @@ export default function ImmeublePanel({ project, immeubleInitial, lectureSeule =
 
       <div className="grid grid-cols-1 xl:grid-cols-[5fr_7fr] gap-5 items-start">
 
-        {/* ── Paramètres ── */}
-        <div className="space-y-4 min-w-0">
+        {/* ── Paramètres : seuls désactivés en consultation, la fiche s'envoie et se télécharge ── */}
+        <fieldset disabled={lectureSeule} className="m-0 min-w-0 space-y-4 border-0 p-0">
           <div className="cs-card p-[22px]">
             <h3 className="cs-h3">Paramètres communs</h3>
             <p className="cs-sub mt-0.5">Valables pour tous les lots, sauf si un lot les précise.</p>
@@ -136,7 +136,7 @@ export default function ImmeublePanel({ project, immeubleInitial, lectureSeule =
               onChange={(champs) => modifierLot(lot.id, champs)}
             />
           ))}
-        </div>
+        </fieldset>
 
         {/* ── Résultats ── */}
         <div className="space-y-5 min-w-0">
@@ -179,7 +179,7 @@ export default function ImmeublePanel({ project, immeubleInitial, lectureSeule =
               </div>
             )}
 
-            <BoutonsDocuments projectId={project.id} onTelecharger={telecharger} />
+            <BoutonsDocuments projectId={project.id} onTelecharger={telecharger} envoi={resultats ? envoi : undefined} enregistrer={enregistrerMaintenant} />
           </div>
 
           {resultats && flux && (
@@ -204,7 +204,6 @@ export default function ImmeublePanel({ project, immeubleInitial, lectureSeule =
         statut={statut}
       />
     </section>
-    </fieldset>
   )
 }
 

@@ -274,7 +274,7 @@ export default function PageTravaux({ data, pageNumber }: Props) {
 
       {/* Hero */}
       <View style={s.hero}>
-        <PdfBackground variant="bande" />
+        <PdfBackground variant="bande" leger={data.allegee} />
         <Text style={s.heroOver}>Rénovation</Text>
         <Text style={s.heroTitle}>Programme de travaux</Text>
         <View style={s.heroKpis}>

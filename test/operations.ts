@@ -19,7 +19,7 @@ import {
   LIBELLES_ROLE_PARTENAIRE, LIBELLES_STATUT_OPERATION, MODES_FINANCEMENT, MONTANTS_OPERATION, MOTIFS_ABANDON, MOTIFS_ABANDON_SAISIS,
   NATURES_OPERATION, ROLES_INTERVENANT, ROLES_INTERVENANT_SAISIS, ROLES_PARTENAIRE_OPERATION, STATUTS_OPERATION, etapeSuivante, jalon,
 } from '../lib/data/suivi'
-import { CHAMPS_MODIFICATION, dateCourte, texteDocuments, texteEvenement, type ContexteFil } from '../lib/data/activites'
+import { CHAMPS_MODIFICATION, dateCourte, texteDocuments, texteEvenement, type ContexteFil, type MailFil } from '../lib/data/activites'
 import {
   dateDeLaLigne, erreurAdresseOperation, erreurVilleAutre, fusionnerColonnes,
   initiales, joursEntre, liensEcrire, messageErreurOperation, peutChangerReferent, peutModifierOperation, prochaineEcheance,
@@ -105,7 +105,7 @@ verifier('Champs d’une ligne « modification » : ceux du trigger, dans l’or
 
 // Chaque événement écrit par la base a un texte (sauf le titre générique)
 const evenements = codes(activites, 'evenement')
-const ctxVide: ContexteFil = { nomCompte: () => null, nomPartenaire: () => null, nomVille: () => null, nomFiche: () => null, nomClient: () => null, document: () => null }
+const ctxVide: ContexteFil = { nomCompte: () => null, nomPartenaire: () => null, nomVille: () => null, nomFiche: () => null, nomClient: () => null, document: () => null, mail: () => null }
 verifier('Tous les événements de la base ont un texte',
   evenements.filter((e) => texteEvenement({ evenement: e, auteurId: null, donnees: {} }, ctxVide).titre === 'Événement'), [])
 
@@ -180,12 +180,16 @@ const ctx: ContexteFil = {
   nomFiche: (id) => (id === 'fiche1' ? '12 rue de l’Essai' : null),
   nomClient: (id) => (id === 'c2' ? 'Martin Exemple' : null),
   document: (id) => (id.startsWith('d') ? { id, nom: `Devis ${id}.pdf`, mime: 'application/pdf', supprimeLe: null } : null),
+  mail: (id) => (id === 'm1' ? { id, a: 'Nora et Hugo', objet: 'Deux biens', pieces: [] } as unknown as MailFil : null),
 }
 const texte = (evenement: string, donnees: Record<string, unknown>, auteurId: string | null = 'q') =>
   texteEvenement({ evenement, auteurId, donnees }, ctx)
 verifier('Opération créée', texte('operation_creee', { etape: 'sous_offre', statut: 'en_cours', charge: 'q' }),
   { titre: 'Opération créée, étape Sous offre', details: ['Référent : Quentin TEST'] })
 verifier('Étape', texte('etape', { etape: ['compromis', 'acte_authentique'] }).titre, 'Étape : Compromis → Acte authentique')
+verifier('Mail envoyé, lisible', (({ titre, mail }) => [titre, mail?.objet])(texte('email_envoye', { email_id: 'm1' })), ['Mail envoyé à Nora et Hugo', 'Deux biens'])
+verifier('… pas pour les autres : ni objet ni destinataire', texte('email_envoye', { email_id: 'm2' }), { titre: 'Mail envoyé au client', details: [] })
+verifier('… simulé, il le dit', texte('email_envoye', { email_id: 'm2', simule: true }).titre, 'Mail simulé au client')
 verifier('Abandon avec motif', texte('statut', { statut: ['en_cours', 'abandonnee'], motif: 'offre_refusee' }),
   { titre: 'Statut : En cours → Abandonnée', details: ['Motif : Offre refusée'] })
 verifier('Référent changé', texte('charge', { charge: ['q', 'e'] }).titre, 'Référent : Quentin TEST → Eloïse TEST')
@@ -241,6 +245,10 @@ verifier('Écrire : mailto et Outlook, adresses dédoublonnées',
   })
 verifier('Écrire : sans adresse, aucun lien', liensEcrire([], 'objet'), null)
 verifier('Écrire : sans objet', liensEcrire(['a@exemple.fr'], '')?.mailto, 'mailto:a@exemple.fr')
+verifier('Écrire : copie et texte, retours à la ligne selon le lien', liensEcrire(['a@exemple.fr'], 'Point', { copies: ['c@exemple.fr'], corps: 'Bonjour,\n\nÀ lundi.' }), {
+  mailto: 'mailto:a@exemple.fr?cc=c%40exemple.fr&subject=Point&body=Bonjour%2C%0D%0A%0D%0A%C3%80%20lundi.',
+  outlook: 'https://outlook.office.com/mail/deeplink/compose?to=a%40exemple.fr&cc=c%40exemple.fr&subject=Point&body=Bonjour%2C%0A%0A%C3%80%20lundi.',
+})
 verifier('Initiales', ['Quentin TEST', 'Eloïse', 'Jean-Marc DURAND', ''].map(initiales), ['QT', 'EL', 'JD', '?'])
 
 const compte = (id: string, role = 'charge', actif = true): Compte => ({ id, nom: id, email: '', role, actif, fonctions: ['charge'], admin: role === 'admin' && actif })

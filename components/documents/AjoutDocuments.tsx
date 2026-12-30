@@ -12,8 +12,8 @@ import { CaseExpliquee } from '@/components/ui/case-expliquee'
 import { Feuille, FeuilleContenu } from '@/components/ui/feuille'
 import { MessageFlottant } from '@/components/ui/message'
 import {
-  CATEGORIES_DOCUMENT, FORMATS_ACCEPTES, MOTS_CATEGORIE, QUI_VOIT_CONFIDENTIEL, categoriesProposees, estConfidentielle, libelleCategorie, semblePieceIdentite,
-  type CategorieDocument,
+  CATEGORIES_DOCUMENT, FORMATS_ACCEPTES, MOTS_CATEGORIE, QUI_VOIT_CONFIDENTIEL, categoriesProposees, estConfidentielle, libelleCategorie, nettoyerNom, semblePieceIdentite,
+  type CategorieDocument, type DocumentRange,
 } from '@/lib/data/documents'
 import { FileEnvois, nomsEnvois, type Envoi } from '@/lib/hooks/envois'
 import { EnvoiInterrompu, confirmerDocument, envoyerFichier, estEnvoiPerdu, garderFicheEnPdf, messageErreurDocument, prevenirDocuments } from '@/lib/supabase/documents'
@@ -36,6 +36,8 @@ export interface AmorceDocuments {
   tache?: { titre: string; suffit: boolean; cocher: () => void }
   /** Noms déjà au dossier, pour signaler un doublon. */
   noms?: string[]
+  /** Documents rangés : le mail en cours les joint. */
+  onRanges?: (ranges: DocumentRange[]) => void
 }
 
 const Contexte = createContext<((a: AmorceDocuments) => void) | null>(null)
@@ -51,7 +53,7 @@ const DUREE_MESSAGE = 6000
 
 export function AjoutDocumentsProvider({ children }: { children: React.ReactNode }) {
   const suivi = useSuiviActif()
-  const { actif } = useUtilisateur()
+  const { actif, id: moi } = useUtilisateur()
   const permis = suivi && actif === true
   const selecteur = useRef<HTMLInputElement | null>(null)
   const enAttente = useRef<AmorceDocuments | null>(null)
@@ -121,12 +123,12 @@ export function AjoutDocumentsProvider({ children }: { children: React.ReactNode
           <Feuille open={!!ouverte} onOpenChange={(o) => { if (!o) fermer() }}>
             {ouverte && (
               <Fenetre
-                amorce={ouverte.amorce} file={ouverte.file} onAutres={() => ouvrir({ ...ouverte.amorce, fichiers: undefined })} onFermer={fermer} onOccupee={occuper}
-                onRanges={(texte) => { fermer(); setMessage({ texte }) }}
+                amorce={ouverte.amorce} file={ouverte.file} moi={moi} onAutres={() => ouvrir({ ...ouverte.amorce, fichiers: undefined })} onFermer={fermer} onOccupee={occuper}
+                onRanges={(texte) => { fermer(); if (texte) setMessage({ texte }) }}
               />
             )}
           </Feuille>
-          {ouverte && <ZoneDepot dossier={ouverte.amorce.dossier} deLaFenetre />}
+          {ouverte && <ZoneDepot dossier={ouverte.amorce.dossier} place="documents" />}
         </>
       )}
       {message && (
@@ -153,16 +155,17 @@ const nouvelleFile = (dossier: AmorceDocuments['dossier']) => new FileEnvois({
 
 const partant = (e: Envoi) => e.etat !== 'refuse'
 
-function Fenetre({ amorce, file, onAutres, onFermer, onOccupee, onRanges }: {
+function Fenetre({ amorce, file, moi, onAutres, onFermer, onOccupee, onRanges }: {
   amorce: AmorceDocuments
   file: FileEnvois
+  moi: string | null
   /** Choisir d'autres fichiers. */
   onAutres: () => void
   onFermer: () => void
   /** Les documents se rangent : la fenêtre ne se ferme pas. */
   onOccupee: (o: boolean) => void
-  /** Tout est au dossier : la fenêtre se ferme, ce message le confirme. */
-  onRanges: (message: string) => void
+  /** Tout est au dossier : la fenêtre se ferme, ce message le confirme ; null : ce qui l'a ouverte le montre déjà. */
+  onRanges: (message: string | null) => void
 }) {
   const envois = useSyncExternalStore(file.abonner, file.lire, file.lire)
   const noms = useMemo(() => nomsEnvois(envois, amorce.noms ?? []), [envois, amorce.noms])
@@ -203,15 +206,22 @@ function Fenetre({ amorce, file, onAutres, onFermer, onOccupee, onRanges }: {
   const ranger = async () => {
     setRangement(true)
     onOccupee(true)
-    const faits: string[] = []
+    const faits: DocumentRange[] = []
     const total = { ...ranges }
     for (const e of partants) {
       if (e.erreur) file.signaler(e.id, null)   // refusé tout à l'heure
       try {
-        const visible = await confirmerDocument(e.id, { nom: noms.get(e.id) ?? e.fichier, categorie: e.categorie!, confidentiel: false })
+        const [nom, categorie] = [nettoyerNom(noms.get(e.id) ?? e.fichier), e.categorie!]
+        const lisible = await confirmerDocument(e.id, { nom, categorie, confidentiel: false })
         total.nombre++
-        if (!visible) total.invisibles++
-        faits.push(e.id)
+        if (!lisible) total.invisibles++
+        faits.push({
+          lisible,
+          document: {
+            id: e.id, clientId: amorce.dossier.clientId, operationId: amorce.dossier.operationId, categorie, nom, mime: e.mime, taille: e.taille, confidentiel: estConfidentielle(categorie),
+            ajoutePar: moi, creeLe: new Date().toISOString(), supprimeLe: null, supprimePar: null, emailId: null, ficheId: null,
+          },
+        })
       } catch (err) {
         file.signaler(e.id, messageErreurDocument(err), estEnvoiPerdu(err))
         if (err instanceof EnvoiInterrompu) break   // réseau perdu : les suivants attendront aussi
@@ -219,13 +229,14 @@ function Fenetre({ amorce, file, onAutres, onFermer, onOccupee, onRanges }: {
     }
     onOccupee(false)
     prevenirDocuments()
-    if (file.lire().every((e) => faits.includes(e.id) || vusRefuses.current.has(e.id))) {
+    if (faits.length > 0) amorce.onRanges?.(faits)
+    if (file.lire().every((e) => faits.some((f) => f.document.id === e.id) || vusRefuses.current.has(e.id))) {
       if (amorce.tache && tacheFaite) amorce.tache.cocher()
-      return onRanges(messageRanges(total))
+      return onRanges(amorce.onRanges && total.invisibles === 0 ? null : messageRanges(total))
     }
     // Refusé, ou déposé pendant l'enregistrement : il reste seul dans la fenêtre, avec la raison
     setRanges(total)
-    faits.forEach((id) => file.retirer(id))
+    faits.forEach((f) => file.retirer(f.document.id))
     setRangement(false)
     setDemande(false)
   }

@@ -6,14 +6,13 @@
 // par ici puis par le moteur, au lieu de recalculer à sa façon.
 
 import {
-  DonneesProjet, DonneesFinancement, DonneesCharges, LotCalcul, ParamsScenario, ResultatsImmeuble,
+  DonneesProjet, DonneesFinancement, DonneesCharges, LotCalcul, ResultatsImmeuble,
 } from './types'
 import { calculerPrixProjet, calculerFinancement, calculerApportMinimum } from './communs'
 import { calculerImmeuble } from './immeuble'
-import {
-  libelleLot, lireImmeuble,
-  type ExploitationSaisie, type ImmeubleSaisie, type ParametresCommuns,
-} from '@/lib/data/immeuble'
+import { libelleLot, lireImmeuble, resoudreExploitation, type ImmeubleSaisie } from '@/lib/data/immeuble'
+
+export { resoudreExploitation }
 
 export function donneesProjet(project: any): DonneesProjet {
   return {
@@ -73,42 +72,6 @@ export function alerteApport(project: any): { minimum: number; manque: number } 
 // ─── Immeuble (projects.immeuble) ─────────────────────────────────────────────
 
 const SANS_CHARGES_PROPRES = { electriciteEau: 0, internet: 0, chauffage: 0 }
-
-/**
- * Exploitation saisie → paramètres du moteur, les pourcentages non détaillés
- * suivant les paramètres communs de l'immeuble. `manquant` : champ requis encore
- * vide (état normal pendant la saisie, pas une erreur).
- */
-export function resoudreExploitation(
-  e: ExploitationSaisie,
-  communs: ParametresCommuns,
-): { scenario: ParamsScenario } | { manquant: string } {
-  if (e.type === 'lmnp_meuble') {
-    if (!e.loyerMensuel) return { manquant: 'loyer mensuel à renseigner' }
-    return { scenario: { type: 'lmnp_meuble', params: {
-      loyerMensuel: e.loyerMensuel,
-      vacancePct: e.vacancePct ?? communs.vacanceMeublePct,
-      fraisGestionPct: e.fraisGestionPct ?? communs.fraisGestionPct,
-    } } }
-  }
-  if (e.type === 'colocation') {
-    if (!e.nbChambres) return { manquant: 'nombre de chambres à renseigner' }
-    if (!e.loyerParChambre) return { manquant: 'loyer par chambre à renseigner' }
-    return { scenario: { type: 'colocation', params: {
-      nbChambres: e.nbChambres,
-      loyerParChambre: e.loyerParChambre,
-      vacancePct: e.vacancePct ?? communs.vacanceColocationPct,
-      fraisGestionPct: e.fraisGestionPct ?? communs.fraisGestionPct,
-    } } }
-  }
-  if (!e.prixNuitee) return { manquant: 'prix par nuit à renseigner' }
-  return { scenario: { type: 'courte_duree', params: {
-    prixNuitee: e.prixNuitee,
-    nuitsConservateur: e.nuitsConservateur ?? 16,
-    nuitsOptimiste: e.nuitsOptimiste ?? 22,
-    conciergeriePct: e.conciergeriePct ?? communs.conciergeriePct,
-  } } }
-}
 
 /**
  * Lots d'un immeuble prêts pour calculerImmeuble, ou la liste de ce qui manque

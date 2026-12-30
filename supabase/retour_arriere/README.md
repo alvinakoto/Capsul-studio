@@ -890,3 +890,44 @@ Mêmes étapes que les autres (sections 2 à 5), même renommage par `git mv`.
 - **Verrous** : les `drop policy` verrouillent aussi auth, storage et realtime (supautils 3.4.0) ; `documents` et `activites` un instant. Heure creuse.
 
 Essais sur le banc local, le 28 décembre 2026 : refus dans le mauvais ordre et sur 7 objets ou données inattendus (schéma inchangé) ; annulation avec un document de 40 Mo (gardé, ligne du fil convertie) ; empreintes identiques à la même base sans la migration, au bucket près ; refus la seconde fois ; réapplication à l'identique ; les onze annulations dans l'ordre, puis de nouveau avec celle de la planification jouée avant. 0 échec. Rejouée le même jour après les corrections de la relecture indépendante (`private.operations_avant` rendue à sa version d'avant) : même schéma que la base sans la migration, refus la seconde fois, réapplication.
+
+## 21. Annulation des mails aux clients (30 décembre 2026)
+
+| Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
+|---|---|---|---|
+| `*_v2_mails.sql` | `annulation_mails` | l'envoi et la lecture des mails, les modèles et la signature de chacun, les fiches envoyées rattachées à leur mail (sprint 5, étape 3) | la première, avant `annulation_documents` et `annulation_rappels` |
+
+Mêmes étapes que les autres (sections 2 à 5), même renommage par `git mv`.
+
+- **D'abord, plus simple** : pour seulement arrêter les envois, retirer la variable `MAILS_OUTLOOK` de Vercel et redéployer. Les boutons rouvrent Outlook, rien ne change dans la base.
+- **Ce qui est perdu** : les noms des pièces gardés avec les mails, leurs références chez Microsoft, et le lien entre un document et le mail ou la fiche d'analyse dont il vient. Les mails restent dans la table `emails`, de nouveau fermée. Les fiches envoyées restent des documents comme les autres et le fil garde ses lignes « Mail envoyé ».
+- **Application d'abord** : `MAILS_OUTLOOK` retirée et l'application redéployée. L'écran tolère l'absence des tables et des colonnes.
+- **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois ; si l'équipe a des modèles ou des signatures (tables retirées : les exporter, puis les vider) ; si des mails simulés existent (ils passeraient pour de vrais envois : les effacer, avec leurs événements du fil) ; s'il reste un mail sans réponse de Microsoft (ses fiches, peut-être reçues par le client, seraient effacées la nuit suivante : son auteur dit d'abord s'il est parti) ; si un objet inattendu se sert de ce qu'elle retire, ou si une colonne stocke une ligne entière de ces tables. `annulation_documents` et `annulation_rappels` refusent de passer avant elle.
+- **Verrous** : les policies retirées et recréées verrouillent aussi auth, storage et realtime (supautils 3.4.0) ; `documents`, `emails` et `projects` un instant. Heure creuse.
+
+Modèles et signatures, à garder avant de les vider (`psql`, comme à la section 2) :
+
+```sql
+\copy public.modeles_mails to 'modeles_mails.csv' with (format csv, header)
+\copy public.signatures_mails to 'signatures_mails.csv' with (format csv, header)
+delete from public.modeles_mails; delete from public.signatures_mails;
+```
+
+Mails simulés (recette seulement), avec leurs lignes du fil et leurs fiches, dont le ménage efface les fichiers la nuit suivante :
+
+```sql
+begin;
+set local capsul.reprise = 'on';   -- sans elle, chaque fiche laisserait « document supprimé » dans le fil
+delete from public.activites a using public.emails e
+ where e.simule and (a.donnees->>'email_id' = e.id::text
+                     or a.donnees->>'document_id' in (select d.id::text from public.documents d where d.email_id = e.id));
+update public.documents d set email_id = null, supprime_le = now() - interval '31 days' from public.emails e where d.email_id = e.id and e.simule;
+delete from public.emails where simule;
+commit;
+```
+
+Avant la bascule, rien à effacer : la copie laisse déjà de côté les mails simulés, leurs lignes du fil et leurs fiches.
+
+Mail sans réponse dont l'auteur n'est plus là : `select public.noter_envoi_mail('<identifiant>', 'echec', 'non_parti', false, null);`.
+
+Essais sur le banc local, le 30 décembre 2026 : refus des quatre annulations jouées avant elle, refus sur 8 objets inattendus, sur des modèles et des signatures, sur un mail simulé, sur un mail sans réponse (schéma inchangé à chaque fois) ; annulation avec un mail parti et sa fiche (gardés) ; schéma identique, à la ligne près, à la même base sans la migration ; refus la seconde fois ; réapplication à l'identique ; les douze annulations dans l'ordre. 0 échec.

@@ -41,6 +41,8 @@ export interface PointDeLaSemaine {
   clientsACompleter: number
   /** Mails rapides abandonnés après 5 essais, sur 7 jours. */
   mailsEnEchec: number
+  /** Mails écrits à un client qui ne sont pas partis, ou dont on ne sait rien, sur 7 jours. */
+  mailsClients: number
   /** Incidents des tâches planifiées, sur 7 jours. */
   incidents: number
 }
@@ -141,6 +143,7 @@ function composerEquipe(operations: LigneTableau[], dejaDites: ReadonlySet<strin
     ...(aAttribuer > 0 ? [{ titre: `${pluriel(aAttribuer, 'tâche')} à attribuer`, lien: '/aujourdhui' }] : []),
     ...(s?.clientsSansCharge ? [{ titre: `${pluriel(s.clientsSansCharge, 'client')} sans chargé`, lien: '/clients' }] : []),
     ...(s?.clientsACompleter ? [{ titre: `${pluriel(s.clientsACompleter, 'client')} à compléter`, lien: '/clients' }] : []),
+    ...(s?.mailsClients ? [{ titre: `${s.mailsClients > 1 ? `${s.mailsClients} mails à des clients ne sont` : 'Un mail à un client n’est'} peut-être pas parti${s.mailsClients > 1 ? 's' : ''} cette semaine`, alerte: true, lien: '/notifications#planification' }] : []),
     ...(s?.mailsEnEchec ? [{ titre: `${s.mailsEnEchec > 1 ? `${s.mailsEnEchec} mails rapides n’ont` : 'Un mail rapide n’a'} pas pu partir cette semaine`, alerte: true, lien: '/notifications#planification' }] : []),
     ...(s?.incidents ? [{ titre: `${pluriel(s.incidents, 'incident')} des automatismes cette semaine`, alerte: true, lien: '/notifications#planification' }] : []),
   ]

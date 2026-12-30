@@ -405,7 +405,7 @@ export default function PageScenario({ data, pageNumber }: Props) {
 
       {/* Hero */}
       <View style={s.hero}>
-        <PdfBackground variant="bande" />
+        <PdfBackground variant="bande" leger={data.allegee} />
         <Text style={s.heroOver}>{immeuble ? 'Exploitation retenue' : 'Scénario retenu'}</Text>
         <Text style={s.heroTitle}>{immeuble ? `Immeuble de ${nbLots} lots · ${titreExploitation(immeuble.saisie)}` : scenarioLabel}</Text>
         <View style={s.heroKpis}>

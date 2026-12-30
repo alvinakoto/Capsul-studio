@@ -204,8 +204,9 @@ export function nomStockage(nom: string, extension: string): string {
   return `${base || 'document'}.${extension}`
 }
 
-/** Nom du fichier téléchargé : celui du document, avec une extension que l'ordinateur sait ouvrir. */
-export function nomTelecharge(nom: string, mime: string | null): string {
+/** Nom du fichier téléchargé ou joint à un mail : celui du document, sans les signes qu'un ordinateur refuse (« 12/14 rue… »), avec une extension qu'il sait ouvrir. */
+export function nomTelecharge(brut: string, mime: string | null): string {
+  const nom = brut.replace(/[\\/:*?"<>|]+/g, '-')
   const { extension } = separerNom(nom)
   if (mime && FORMATS[extension] === mime) return nom
   const attendue = Object.entries(FORMATS).find(([, m]) => m === mime)?.[0]
@@ -233,26 +234,46 @@ export interface DocumentDossier {
   /** À la corbeille depuis. */
   supprimeLe: string | null
   supprimePar: string | null
+  /** Préparé pour ce mail et envoyé avec lui (étape 3) ; null : ajouté au dossier. */
+  emailId: string | null
+  /** Fiche d'analyse dont ce PDF est tiré, tant qu'elle existe. */
+  ficheId: string | null
 }
+/** Un document qui vient d'être rangé ; `lisible` faux : confidentiel, la personne qui l'ajoute ne peut plus le lire elle-même. */
+export interface DocumentRange { document: DocumentDossier; lisible: boolean }
 
 const plusRecent = (a: DocumentDossier, b: DocumentDossier) => b.creeLe.localeCompare(a.creeLe) || a.nom.localeCompare(b.nom, 'fr')
 
 /**
  * Documents d'une opération : les siens, puis ceux du client, les plus récents d'abord. Sans opération (fiche d'un
- * client) : les siens, et le nombre de ceux de chaque opération.
+ * client) : les siens, et le nombre de ceux de chaque opération. Les fiches parties avec un mail sont à part.
  */
 export function rangerDocuments(documents: DocumentDossier[], operationId: string | null) {
   const presents = documents.filter((d) => !d.supprimeLe).sort(plusRecent)
   const parOperation = new Map<string, number>()
   for (const d of presents) if (d.operationId) parOperation.set(d.operationId, (parOperation.get(d.operationId) ?? 0) + 1)
+  const ranges = presents.filter((d) => !d.emailId)
   return {
-    dossier: presents.filter((d) => d.operationId === operationId),
-    client: operationId ? presents.filter((d) => d.operationId === null) : [],
+    dossier: ranges.filter((d) => d.operationId === operationId),
+    client: operationId ? ranges.filter((d) => d.operationId === null) : [],
+    envoyes: presents.filter((d) => d.emailId && d.operationId === operationId),
     parOperation,
     corbeille: documents.filter((d) => d.supprimeLe && (d.operationId === operationId || d.operationId === null))
       .sort((a, b) => b.supprimeLe!.localeCompare(a.supprimeLe!)),
   }
 }
+
+/** Dernier envoi de chaque fiche d'analyse au client, d'après les PDF gardés : « envoyée le 12 déc. ». */
+export function envoisDesFiches(documents: DocumentDossier[]): Map<string, string> {
+  const envois = new Map<string, string>()
+  for (const d of documents) {
+    if (d.ficheId && d.emailId && (envois.get(d.ficheId) ?? '') < d.creeLe) envois.set(d.ficheId, d.creeLe)
+  }
+  return envois
+}
+
+/** « Envoyée aujourd'hui », « Envoyée le 12 déc. ». */
+export const phraseEnvoi = (iso: string, maintenant: Date = new Date()): string => `Envoyée ${leJour(iso, maintenant)}`
 
 /**
  * Sous le nom d'un document : son type, le jour où il est arrivé et par qui. `qui` : « vous », « Quentin »… Une fiche
@@ -262,6 +283,7 @@ export function detailDocument(d: DocumentDossier, qui: string | null, maintenan
   const type = libelleCategorie(d.categorie)
   // « Fiche de renseignements.pdf » le dit déjà ; « Autre » n'apprend rien
   const deja = d.categorie === 'autre' || (d.categorie === 'fiche_renseignements' && /\brenseignements?\b/.test(mots(d.nom)))
+  if (d.emailId) return `${phraseEnvoi(d.creeLe, maintenant)}${qui ? ` par ${qui}` : ''}`.replace(/ /g, '\u00a0')
   const origine = !d.ajoutePar ? 'reprise de Notion'
     : d.categorie === 'fiche_projet' ? `figée ${leJour(d.creeLe, maintenant)}`
       : `${jourDit(d.creeLe, maintenant)}${qui ? `, ${qui}` : ''}`

@@ -187,6 +187,7 @@ const partenaires = table(squelette, 'public.partenaires')
 
   verifier('Mail en minuscules, sans espaces', normaliserEmail('  Hugo.Martin@Exemple.FR '), 'hugo.martin@exemple.fr')
   verifier('Mail vide', normaliserEmail('   '), null)
+  verifier('Mail collé avec son nom, ses chevrons ou un point-virgule', ['Hugo Martin <hugo@exemple.fr>;', 'hugo@exemple.fr ;'].map(normaliserEmail), ['hugo@exemple.fr', 'hugo@exemple.fr'])
   verifier('Personne → colonnes de la base',
     personneVersColonnes({ ...PERSONNE_VIDE, prenom: ' Hugo ', nom: 'MARTIN', telephone: '06 12 34 56 78', email: 'Hugo@Exemple.fr' }),
     { prenom: 'Hugo', nom: 'MARTIN', email: 'hugo@exemple.fr', telephone: '+33612345678' })

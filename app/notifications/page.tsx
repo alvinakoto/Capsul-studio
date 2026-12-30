@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { CheckCheckIcon, MailIcon } from 'lucide-react'
 import { Alerte } from '@/components/clients/champs'
@@ -19,6 +20,7 @@ import { extraitCommentaire } from '@/lib/data/mentions'
 import { dossierNotification, texteNotification } from '@/lib/data/notifications'
 import { createClient } from '@/lib/supabase/client'
 import { chargerEquipe, type Compte } from '@/lib/supabase/charge'
+import { mailsNonPartis, type MailNonParti } from '@/lib/supabase/mails'
 import {
   etatPlanification, listerMentionsNonLues, listerNotifications, mailsReels, marquerLue, toutMarquerLu, type Incident,
   type Notification,
@@ -30,7 +32,7 @@ import { Nom } from '@/components/ui/nom'
 // à la plus ancienne, toutes ou les non lues. Ouvrir une notification la marque lue et mène à son lien (le commentaire
 // dans le fil, l'opération). « Tout marquer comme lu ». Une notification partie aussi par mail le dit (« Mail simulé »
 // hors de la production : la recette et les previews n'envoient aucun vrai mail). Admins : état des tâches planifiées
-// sur 7 jours (le bandeau rouge y mène).
+// et mails à des clients qui ne sont pas partis, sur 7 jours (le bandeau rouge et le mail du lundi y mènent).
 
 type Vue = 'toutes' | 'non_lues'
 const VUES: { id: Vue; libelle: string }[] = [{ id: 'toutes', libelle: 'Toutes' }, { id: 'non_lues', libelle: 'Non lues' }]
@@ -49,6 +51,7 @@ export default function NotificationsPage() {
   const [chargement, setChargement] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
   const [incidents, setIncidents] = useState<Incident[] | null>(null)
+  const [nonPartis, setNonPartis] = useState<MailNonParti[]>([])
   // Hors de la production, les mails sont simulés (la liste se lit après le premier rendu : pas d'écart avec le serveur)
   const [mailsSimules] = useState(() => typeof window !== 'undefined' && !mailsReels(window.location.hostname))
 
@@ -80,6 +83,7 @@ export default function NotificationsPage() {
     if (!admin) return
     let annule = false
     etatPlanification().then((l) => { if (!annule) setIncidents(l) }).catch(() => { if (!annule) setIncidents(null) })
+    mailsNonPartis().then((l) => { if (!annule) setNonPartis(l) }).catch((err) => console.error('Lecture des mails non partis échouée :', err))
     return () => { annule = true }
   }, [admin])
 
@@ -224,6 +228,18 @@ export default function NotificationsPage() {
                 </li>
               ))}
             </ul>
+          )}
+          {nonPartis.length > 0 && (
+            <>
+              <h3 className="mt-5 text-[13.5px] font-semibold" style={{ color: 'var(--cs-navy)' }}>Mails à des clients qui ne sont pas partis</h3>
+              <ul className="mt-2 space-y-2">
+                {nonPartis.map((m) => (
+                  <li key={m.id} className="rounded-lg px-3 py-2 text-[13px] [overflow-wrap:anywhere]" style={{ backgroundColor: 'var(--cs-neg-wash)', color: 'var(--cs-neg)' }}>
+                    <time dateTime={m.creeLe} className="font-semibold">{horodatage(m.creeLe)}</time> · <Link href={m.lien} className="font-semibold underline underline-offset-2">{m.client}</Link>, écrit par {(comptes ?? []).find((c) => c.id === m.auteurId)?.nom ?? 'un ancien compte'} : {m.raison}.
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </section>
       )}

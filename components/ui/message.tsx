@@ -12,7 +12,7 @@ export function MessageFlottant({ texte, erreur = false, action }: {
 }) {
   return (
     <div
-      className="fixed left-1/2 -translate-x-1/2 z-[90] flex items-center gap-3.5 rounded-xl py-2.5 pl-4 pr-3 text-[13px] max-w-[calc(100vw-32px)]"
+      className="fixed inset-x-4 z-[90] mx-auto flex w-fit flex-wrap items-center gap-x-3.5 gap-y-1.5 rounded-xl py-2.5 pl-4 pr-3 text-[13px]"
       style={{ bottom: 'calc(var(--cs-nav-bas) + 18px)', backgroundColor: erreur ? 'var(--cs-neg)' : 'var(--cs-navy)', color: '#fff', boxShadow: '0 12px 30px -12px rgba(14,34,64,.6)' }}
       role="status"
     >

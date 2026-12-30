@@ -6,7 +6,7 @@
 // Un seul achat, un seul budget travaux et un seul crédit pour tout l'immeuble ;
 // chaque lot a sa typologie, son DPE et son exploitation.
 
-import type { ChargesPropresLot, TypeScenario } from '@/lib/calculs/types'
+import type { ChargesPropresLot, ParamsScenario, TypeScenario } from '@/lib/calculs/types'
 import { TYPOLOGIES, type Typologie } from '@/lib/data/typesBien'
 
 // Typologies d'un lot : celles des fiches, sans maison ni immeuble (source unique : lib/data/typesBien.ts)
@@ -196,3 +196,43 @@ export function lireImmeuble(v: unknown): ImmeubleSaisie | null {
     chargesPropres: i.chargesPropres === 'par_lot' ? 'par_lot' : 'global',
   }
 }
+
+/**
+ * Exploitation saisie → paramètres du moteur, les pourcentages non détaillés
+ * suivant les paramètres communs de l'immeuble. `manquant` : champ requis encore
+ * vide (état normal pendant la saisie, pas une erreur).
+ */
+export function resoudreExploitation(
+  e: ExploitationSaisie,
+  communs: ParametresCommuns,
+): { scenario: ParamsScenario } | { manquant: string } {
+  if (e.type === 'lmnp_meuble') {
+    if (!e.loyerMensuel) return { manquant: 'loyer mensuel à renseigner' }
+    return { scenario: { type: 'lmnp_meuble', params: {
+      loyerMensuel: e.loyerMensuel,
+      vacancePct: e.vacancePct ?? communs.vacanceMeublePct,
+      fraisGestionPct: e.fraisGestionPct ?? communs.fraisGestionPct,
+    } } }
+  }
+  if (e.type === 'colocation') {
+    if (!e.nbChambres) return { manquant: 'nombre de chambres à renseigner' }
+    if (!e.loyerParChambre) return { manquant: 'loyer par chambre à renseigner' }
+    return { scenario: { type: 'colocation', params: {
+      nbChambres: e.nbChambres,
+      loyerParChambre: e.loyerParChambre,
+      vacancePct: e.vacancePct ?? communs.vacanceColocationPct,
+      fraisGestionPct: e.fraisGestionPct ?? communs.fraisGestionPct,
+    } } }
+  }
+  if (!e.prixNuitee) return { manquant: 'prix par nuit à renseigner' }
+  return { scenario: { type: 'courte_duree', params: {
+    prixNuitee: e.prixNuitee,
+    nuitsConservateur: e.nuitsConservateur ?? 16,
+    nuitsOptimiste: e.nuitsOptimiste ?? 22,
+    conciergeriePct: e.conciergeriePct ?? communs.conciergeriePct,
+  } } }
+}
+
+/** Tous les lots sont chiffrés : l'immeuble a un résultat, et ses documents des montants. */
+export const immeubleChiffre = ({ lots, parametres }: ImmeubleSaisie): boolean =>
+  lots.every((l) => l.exploitation !== null && 'scenario' in resoudreExploitation(l.exploitation, parametres))

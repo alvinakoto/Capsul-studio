@@ -10,6 +10,8 @@ import PanneauTache from './PanneauTache'
 import PreparationDossier, { type DossierAPreparer } from './PreparationDossier'
 import { Alerte } from '@/components/clients/champs'
 import { AjoutPourTache } from '@/components/documents/AjoutPourTache'
+import { EcrirePourTache } from '@/components/mails/EcrirePourTache'
+import type { AmorceMail } from '@/components/mails/redaction'
 import { Nombre } from '@/components/ui/filtres'
 import { LIBELLES_ETAPE, type Etape } from '@/lib/data/suivi'
 import { tachesOperation, type Tache } from '@/lib/data/taches'
@@ -47,9 +49,11 @@ interface Props {
   onVoirCommentaire: (id: number) => void
   /** Noms des documents du dossier, pour signaler un doublon à l'ajout. */
   nomsDocuments?: string[]
+  /** À qui écrire depuis une tâche qui demande un mail ; absent : sans droit d'écrire au client depuis Studio. */
+  mail?: Pick<AmorceMail, 'client' | 'operation' | 'onClient'>
 }
 
-export default function TachesOperation({ taches, etape, moi, comptes, peutModifier, suspendue = false, dossier, aPreparer = null, onEcrites, onRelire, onPartenaire, ouverte, onOuverte, onVoirCommentaire, nomsDocuments }: Props) {
+export default function TachesOperation({ taches, etape, moi, comptes, peutModifier, suspendue = false, dossier, aPreparer = null, onEcrites, onRelire, onPartenaire, ouverte, onOuverte, onVoirCommentaire, nomsDocuments, mail }: Props) {
   const jour = useJour()
   const id = useId()
   // Par dossier : déplier celui-ci ne déplie pas les autres
@@ -79,7 +83,12 @@ export default function TachesOperation({ taches, etape, moi, comptes, peutModif
       key={t.id} tache={t} jour={jour} moi={moi?.id ?? null} comptes={comptes} modifiable={peutModifierTache(t, moi, peutModifier)} coche={coche} sortante={sortante}
       suspendue={suspendue} onCocher={() => cocher(t)} onAnnuler={() => rouvrir(t)} onOuvrir={() => onOuverte(t.id)}
       complement={coche && t.rolePartenaire && t.operationId && peutModifier && <ChoixPartenaire operationId={t.operationId} role={t.rolePartenaire} onOuvert={retenir} onAjoute={onPartenaire} />}
-      action={peutModifierTache(t, moi, peutModifier) && <AjoutPourTache tache={t} depot={depot} onCocher={cocher} />}
+      action={peutModifierTache(t, moi, peutModifier) && (
+        <>
+          {mail && <EcrirePourTache tache={t} mail={mail} onCocher={cocher} />}
+          <AjoutPourTache tache={t} depot={depot} onCocher={cocher} />
+        </>
+      )}
     />
   )
   const toutSansObjet = async (liste: Tache[]) => {
@@ -153,7 +162,7 @@ export default function TachesOperation({ taches, etape, moi, comptes, peutModif
       <PanneauTache
         tache={enPanneau} onFermer={() => onOuverte(null)} dossier={null} jour={jour} moi={moi} comptes={comptes}
         modifiable={!!enPanneau && peutModifierTache(enPanneau, moi, peutModifier)}
-        onModifiee={(t) => onEcrites([t])} onCocher={cocher} onRouvrir={rouvrir} onRetiree={onRelire} onVoirCommentaire={onVoirCommentaire} depot={depot}
+        onModifiee={(t) => onEcrites([t])} onCocher={cocher} onRouvrir={rouvrir} onRetiree={onRelire} onVoirCommentaire={onVoirCommentaire} depot={depot} mail={mail}
       />
       <PreparationDossier dossiers={preparation} onFermer={() => setPreparation(null)} onPrepare={onRelire} comptes={comptes} moi={moi?.id ?? null} enPlace />
     </section>

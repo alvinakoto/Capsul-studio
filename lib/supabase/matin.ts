@@ -10,8 +10,12 @@ import type { PointDeLaSemaine } from '@/lib/data/mailDuMatin'
 export async function lirePointDeLaSemaine(supabase: SupabaseClient = createClient()): Promise<PointDeLaSemaine> {
   const [clients, { data, error }] = await Promise.all([compterClientsATraiter(supabase), supabase.rpc('pannes_du_matin')])
   if (error) throw error
-  const pannes = (data as { mails_en_echec: number; incidents: number }[])[0]
-  return { clientsSansCharge: clients.sansCharge, clientsACompleter: clients.aCompleter, mailsEnEchec: pannes?.mails_en_echec ?? 0, incidents: pannes?.incidents ?? 0 }
+  // mails_clients : absent d'une base où v2_mails n'est pas encore appliquée
+  const pannes = (data as { mails_en_echec: number; incidents: number; mails_clients?: number }[])[0]
+  return {
+    clientsSansCharge: clients.sansCharge, clientsACompleter: clients.aCompleter,
+    mailsEnEchec: pannes?.mails_en_echec ?? 0, mailsClients: pannes?.mails_clients ?? 0, incidents: pannes?.incidents ?? 0,
+  }
 }
 
 /** Le mien, aujourd'hui : son heure d'envoi, ou `vide` s'il n'y avait rien à dire ; null : pas encore passé. */

@@ -141,4 +141,7 @@ export interface FicheData {
 
   // Immeuble détaillé lot par lot : page « Les lots » et page Scénario consolidée
   immeuble: ImmeublePdf | null
+
+  /** Fiche jointe à un mail : photos déjà réduites (lib/serveur/allegerFiche.ts) et fonds légers */
+  allegee?: boolean
 }

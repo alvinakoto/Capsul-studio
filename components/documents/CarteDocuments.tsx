@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { DownloadIcon, FolderPenIcon, LockIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { ChevronDownIcon, DownloadIcon, FolderPenIcon, LockIcon, MailIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useAjoutDocuments } from './AjoutDocuments'
 import CorbeilleDocuments from './CorbeilleDocuments'
 import { IconeDocument } from './icones'
@@ -24,7 +24,7 @@ import { messageErreurDocument, peutModifierDocument, retablirDocument, supprime
 // l'onglet « Documents » sous 1 120 px. Un appui sur le nom ouvre le document dans un nouvel onglet ; le menu « … »
 // télécharge, renomme et range, supprime. Supprimé, il reste en place le temps d'« Annuler », puis 30 jours à la corbeille.
 // Sur une opération, les documents du client (fiche de renseignements) suivent ; sur un client, le nombre de ceux de
-// chaque opération. Règles : lib/data/documents.ts.
+// chaque opération. Les fiches parties avec un mail attendent dans un groupe replié. Règles : lib/data/documents.ts.
 
 /** Documents montrés au-dessus des infos avant « Afficher les 9 autres » ; tous, dans l'onglet d'un petit écran. */
 const MONTRES = 5
@@ -48,6 +48,7 @@ export default function CarteDocuments({ documents, dossier, moi, comptes, peutM
   const ajouter = useAjoutDocuments()
   const { operationId } = dossier
   const [entiere, setEntiere] = useEtatGarde(`capsul.documents.entiere.${operationId ?? dossier.clientId}`, false, { portee: 'onglet', valider: booleen })
+  const [envoyesOuverts, setEnvoyesOuverts] = useEtatGarde(`capsul.documents.envoyes.${operationId ?? dossier.clientId}`, false, { portee: 'onglet', valider: booleen })
   const [aRanger, setARanger] = useState<DocumentDossier | null>(null)
   const [corbeilleOuverte, setCorbeilleOuverte] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
@@ -55,7 +56,7 @@ export default function CarteDocuments({ documents, dossier, moi, comptes, peutM
 
   // Supprimé à l'instant : gardé à sa place, avec « Annuler »
   const affiches = (documents ?? []).map((d) => (retenus.has(d.id) && d.supprimeLe ? { ...d, supprimeLe: null } : d))
-  const { dossier: siens, client: duClient, parOperation, corbeille } = rangerDocuments(affiches, operationId)
+  const { dossier: siens, client: duClient, envoyes, parOperation, corbeille } = rangerDocuments(affiches, operationId)
   // Le dernier rétabli : la corbeille n'a plus rien à montrer
   if (corbeilleOuverte && corbeille.length === 0) setCorbeilleOuverte(false)
   const nombre = siens.length + duClient.length - [...siens, ...duClient].filter((d) => retenus.has(d.id)).length
@@ -85,7 +86,7 @@ export default function CarteDocuments({ documents, dossier, moi, comptes, peutM
     />
   )
   const autres = operationId ? [] : operations.filter((o) => parOperation.has(o.id))
-  const vide = siens.length === 0 && duClient.length === 0 && autres.length === 0
+  const vide = siens.length === 0 && duClient.length === 0 && envoyes.length === 0 && autres.length === 0
 
   return (
     <section aria-label="Documents">
@@ -141,6 +142,21 @@ export default function CarteDocuments({ documents, dossier, moi, comptes, peutM
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+        {envoyes.length > 0 && (
+          <div className={siens.length + duClient.length + autres.length > 0 ? 'border-t border-[var(--cs-line-soft)]' : 'fiche:border-t fiche:border-[var(--cs-line-soft)]'}>
+            <button
+              type="button" aria-expanded={envoyesOuverts} onClick={() => setEnvoyesOuverts((o) => !o)}
+              className="flex min-h-[53px] w-full items-center gap-3 px-[18px] py-2 text-left transition-colors hover:bg-[var(--cs-ivory)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--cs-navy)] max-fiche:px-4 pointer-coarse:min-h-16"
+            >
+              <span className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-[9px] border border-[var(--cs-line-soft)] bg-[var(--cs-ivory)]" style={{ color: 'var(--cs-navy)' }} aria-hidden="true"><MailIcon size={16} strokeWidth={2} /></span>
+              <span className="min-w-0 flex-1 text-[14px] font-semibold leading-snug pointer-coarse:text-[15px]" style={{ color: 'var(--cs-navy)' }}>
+                Fiches envoyées par mail <span className="text-[var(--cs-mist)]"><Nombre n={envoyes.length} /></span>
+              </span>
+              <ChevronDownIcon size={16} strokeWidth={2.2} className={`mr-1.5 shrink-0 transition-transform motion-reduce:transition-none ${envoyesOuverts ? 'rotate-180' : ''}`} style={{ color: 'var(--cs-mist)' }} aria-hidden="true" />
+            </button>
+            {envoyesOuverts && <ul className="border-t border-[var(--cs-line-soft)]">{envoyes.map((d) => ligne(d, 0))}</ul>}
           </div>
         )}
         {corbeille.length > 0 && (

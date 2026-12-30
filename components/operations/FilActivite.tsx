@@ -12,8 +12,9 @@ import { Initiales } from '@/components/ui/initiales'
 import { ElementMenu, MenuActions } from '@/components/ui/menu'
 import { Quand } from '@/components/ui/quand'
 import CompositeurCommentaire from './CompositeurCommentaire'
+import LectureMail from '@/components/mails/LectureMail'
 import { LienDocument } from '@/components/documents/LienDocument'
-import { texteDocuments, texteEvenement, type ContexteFil, type DocumentFil } from '@/lib/data/activites'
+import { texteDocuments, texteEvenement, type ContexteFil, type DocumentFil, type MailFil } from '@/lib/data/activites'
 import { estEvenementDocument } from '@/lib/data/documents'
 import { fusionnerPage, integrer, ordreFil, regrouperDocuments } from '@/lib/data/fil'
 import { contenuAvecJetons, morceauxCommentaire, texteDeSaisie, type CompteMention } from '@/lib/data/mentions'
@@ -21,6 +22,7 @@ import { tacheDepuisCommentaire } from '@/lib/data/taches'
 import { useFilTempsReel } from '@/lib/hooks/filTempsReel'
 import { prevenirDocuments, surDocumentsModifies } from '@/lib/supabase/documents'
 import { messageErreurCommentaire, modifierCommentaire, publierCommentaire, retirerCommentaire } from '@/lib/supabase/fil'
+import { prevenirMails, surMailsModifies } from '@/lib/supabase/mails'
 import { PAGE_FIL, listerFil, messageErreurOperation, type Evenement } from '@/lib/supabase/operations'
 
 // Fil d'activité d'une opération ou d'un client (spécification v2, section 4) : commentaires (sprint 3) et
@@ -121,6 +123,8 @@ export default function FilActivite({
   const [edition, setEdition] = useState<number | null>(null)
   const [aRetirer, setARetirer] = useState<number | null>(null)
   const [retrait, setRetrait] = useState(false)
+  // Mail relu en entier, depuis sa ligne
+  const [mailOuvert, setMailOuvert] = useState<string | null>(null)
   const derniereLecture = useRef(0)
   const cibleMontree = useRef<{ id: number } | null>(null)
   const cibleCherchee = useRef<{ id: number } | null>(null)
@@ -156,18 +160,21 @@ export default function FilActivite({
   useFilTempsReel(filtre, {
     onLigne: (e) => {
       if (convient(e, vue)) setElements((liste) => integrer(liste, e, complet))
-      if (!estEvenementDocument(e.evenement)) return
+      const mail = e.evenement === 'email_envoye'
+      if (!mail && !estEvenementDocument(e.evenement)) return
       // La carte Documents, et les noms cités ici : le fil, lui, a déjà la ligne
       recu.current = true
       prevenirDocuments()
+      if (mail) prevenirMails()
       recu.current = false
     },
     relire: () => lirePremierePage(vue, false),
   })
 
-  // Document ajouté, supprimé ou rétabli ici : sa ligne s'inscrit sans attendre le temps réel
-  const relireApresDocument = useEffectEvent(() => { if (!recu.current) lirePremierePage(vue, false) })
-  useEffect(() => surDocumentsModifies(() => relireApresDocument()), [])
+  // Document ajouté, supprimé ou rétabli ici, mail envoyé : sa ligne s'inscrit sans attendre le temps réel
+  const relireApres = useEffectEvent(() => { if (!recu.current) lirePremierePage(vue, false) })
+  useEffect(() => surDocumentsModifies(() => relireApres()), [])
+  useEffect(() => surMailsModifies(() => relireApres()), [])
 
   // Commentaire demandé : montré et brièvement mis en valeur. Plus ancien que les pages lues, il est cherché plus loin
   const chercher = useEffectEvent(async (id: number) => {
@@ -361,16 +368,18 @@ export default function FilActivite({
                 </li>
               )
             }
-            const { titre, details, documents = [], caches = 0 } = ensemble.length > 1 ? texteDocuments(ensemble, ctx) : texteEvenement(ev, ctx)
+            const { titre, details, documents = [], caches = 0, mail } = ensemble.length > 1 ? texteDocuments(ensemble, ctx) : texteEvenement(ev, ctx)
             const Icone = iconeEvenement(ev)
             return (
               <li key={ev.id} id={`activite-${ev.id}`} className="-mx-2 flex gap-3 rounded-[10px] px-2 py-1 text-[13px] leading-normal" style={{ color: 'var(--cs-mist)' }}>
                 <span className="flex w-8 shrink-0 justify-center pt-[2.5px]"><Icone size={15} strokeWidth={1.9} aria-hidden="true" /></span>
                 <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <p>
-                    {titre}{documents.length > 0 && <> : <NomsDocuments documents={documents} caches={caches} /></>} · {moi && ev.auteurId === moi.id ? 'vous' : nom ?? 'automatique'} · <Quand iso={ev.creeLe} />
+                    {titre}{documents.length > 0 && <> : <NomsDocuments documents={documents} caches={caches} /></>}
+                    {mail && <> : <button type="button" aria-haspopup="dialog" className="cs-cible-y text-left font-semibold text-[var(--cs-navy)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--cs-navy)]" onClick={() => setMailOuvert(mail.id)}>{mail.objet}</button></>} · {moi && ev.auteurId === moi.id ? 'vous' : nom ?? 'automatique'} · <Quand iso={ev.creeLe} />
                     {lienOperation && <> · {lienOperation}</>}
                   </p>
+                  {mail && mail.pieces.length > 0 && <p><PiecesMail mail={mail} document={ctx.document} /></p>}
                   {details.length > 0 && (
                     // Une interaction reprise de Notion porte un vrai texte (note d'appel) : il se lit comme un message
                     <ul style={{ color: ev.evenement === 'import_notion' ? 'var(--cs-ink)' : undefined }}>
@@ -389,7 +398,25 @@ export default function FilActivite({
         </button>
       )}
       </div>
+      <LectureMail mail={mailOuvert ? ctx.mail(mailOuvert) : null} moi={moi?.id ?? null} ctx={ctx} onFermer={() => setMailOuvert(null)} />
     </section>
+  )
+}
+
+/** Pièces d'un mail, sous sa ligne : en lien tant qu'elles sont au dossier. */
+function PiecesMail({ mail, document }: { mail: MailFil; document: ContexteFil['document'] }) {
+  return (
+    <>
+      Avec {mail.pieces.map((p, i) => {
+        const d = document(p.id)
+        return (
+          <span key={p.id}>
+            {i > 0 && (i === mail.pieces.length - 1 ? ' et ' : ', ')}
+            {d && !d.supprimeLe ? <LienDocument d={d} className="font-semibold text-[var(--cs-navy)] underline-offset-2 hover:underline">{p.nom}</LienDocument> : <span className="font-medium">{p.nom}</span>}
+          </span>
+        )
+      })}
+    </>
   )
 }
 

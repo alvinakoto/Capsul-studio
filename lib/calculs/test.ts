@@ -5,6 +5,7 @@
 import { calculerScenario, calculerImmeuble, mensualiserSansEcart } from './index'
 import { fluxMensuelsImmeuble } from './immeuble'
 import { calculerProjetImmeuble } from './depuisProjet'
+import { immeubleChiffre, lireImmeuble } from '../data/immeuble'
 
 let echecs = 0
 const verifier = (libelle: string, obtenu: unknown, attendu: unknown) => {
@@ -142,6 +143,11 @@ const verifier = (libelle: string, obtenu: unknown, attendu: unknown) => {
   } })
   verifier('Saisie incomplète : ce qui manque',
     incomplet?.manquants.join(' | '), 'Lot 2 : loyer mensuel à renseigner | Lot 3 : loyer par chambre à renseigner')
+
+  // Fiche prête à envoyer (lib/supabase/operations.ts) et résultat du simulateur : la même réponse
+  const chiffre = (liste: object[]) => immeubleChiffre(lireImmeuble({ lots: liste, parametres, chargesPropres: 'global' })!)
+  verifier('Chiffré : tous les lots, sinon non',
+    [chiffre(lots), chiffre([lots[0], lot('T2', { type: 'lmnp_meuble' })]), chiffre([{ ...lots[0], exploitation: null }])].join(' | '), 'true | false | false')
 
   verifier('Bien simple : pas de calcul immeuble', calculerProjetImmeuble({ ...ligne, immeuble: null }), null)
 }

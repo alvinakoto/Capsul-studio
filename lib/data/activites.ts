@@ -13,13 +13,17 @@ import {
 } from './suivi'
 import { CATEGORIES_CONFIDENTIELLES, estEvenementDocument, titreEvenementDocument, type DocumentDossier } from './documents'
 import { libelleTypeBien } from './typesBien'
+import type { MailDossier } from '@/lib/supabase/mails'
 import { heure } from '@/lib/utils/dates'
 import { euros } from '@/lib/utils/format'
 
 /** Document cité par le fil. */
 export type DocumentFil = Pick<DocumentDossier, 'id' | 'nom' | 'mime' | 'supprimeLe'>
 
-/** Noms à afficher, résolus par l'écran (comptes, partenaires, villes, fiches, clients, documents). */
+/** Mail cité par le fil ; `a` : ses destinataires, comme on les nomme (« Nora et Hugo »). */
+export type MailFil = MailDossier & { a: string }
+
+/** Noms à afficher, résolus par l'écran (comptes, partenaires, villes, fiches, clients, documents, mails). */
 export interface ContexteFil {
   nomCompte: (id: string) => string | null
   nomPartenaire: (id: string) => string | null
@@ -28,6 +32,8 @@ export interface ContexteFil {
   nomClient: (id: string) => string | null
   /** null : document que la personne n'a pas le droit de voir, ou effacé depuis. L'événement ne porte que son type. */
   document: (id: string) => DocumentFil | null
+  /** null : mail que la personne n'a pas le droit de lire. L'événement ne porte que son identifiant. */
+  mail: (id: string) => MailFil | null
 }
 
 export interface TexteFil {
@@ -37,6 +43,8 @@ export interface TexteFil {
   documents?: DocumentFil[]
   /** Parmi plusieurs documents ajoutés ensemble, ceux que la personne n'a pas le droit de voir. */
   caches?: number
+  /** « Mail envoyé à Nora et Hugo : <objet> », l'objet ouvre le mail. */
+  mail?: MailFil
 }
 
 /** Champs d'une ligne « modification », dans l'ordre du trigger c_operations_apres (test/operations.ts les compare). */
@@ -186,7 +194,11 @@ export function texteEvenement(
       const pour = typeof d.assigne !== 'string' ? ', à attribuer' : d.assigne === ev.auteurId ? '' : ` pour ${nomOuVide(d.assigne, ctx)}`
       return { titre: `Tâche créée${pour}${typeof d.titre === 'string' ? ` : ${d.titre}` : ''}`, details: [] }
     }
-    case 'email_envoye': return { titre: 'Mail envoyé', details: [] }
+    case 'email_envoye': {
+      const mail = typeof d.email_id === 'string' ? ctx.mail(d.email_id) : null
+      const fait = d.simule === true ? 'Mail simulé' : 'Mail envoyé'
+      return mail ? { titre: `${fait} à ${mail.a}`, details: [], mail } : { titre: `${fait} au client`, details: [] }
+    }
     case 'import_notion': {
       // Interaction client reprise : son type, son texte et qui l'a saisie dans Notion. Une opération reprise n'a
       // pas de détail : ses informations sont dans l'opération elle-même.

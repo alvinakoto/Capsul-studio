@@ -3,6 +3,7 @@ import { Page, View, Text, Link, StyleSheet } from '@react-pdf/renderer'
 import { colors, sizes } from '../common/styles'
 import { PdfBackground } from '../common/background'
 import { FicheData } from '../types'
+import { SOCIETE } from '@/lib/data/societe'
 
 const SITE_URL = 'https://capsul-france.com/projets-investissement-locatif'
 
@@ -145,8 +146,8 @@ const s = StyleSheet.create({
 })
 
 const MENTIONS_LEGALES =
-  'Capsul France · SIRET 881 554 679 00053 · 33 rue Libergier, 51100 Reims, FR · ' +
-  'www.capsul-france.com · Backoffice@capsul-france.com · +33 9 78 81 03 30'
+  `${SOCIETE.nom} · SIRET ${SOCIETE.siret} · ${SOCIETE.adresse}, FR · ` +
+  `www.${SOCIETE.site} · Backoffice@${SOCIETE.site} · +33 9 78 81 03 30`
 
 interface Props {
   data: FicheData
@@ -159,7 +160,7 @@ export default function PageConclusion({ data }: Props) {
 
   return (
     <Page size="A4" style={s.page}>
-      <PdfBackground variant="cover" />
+      <PdfBackground variant="cover" leger={data.allegee} />
       <View style={s.accent} />
       <Text style={s.wordmark}>CAPSUL</Text>
 

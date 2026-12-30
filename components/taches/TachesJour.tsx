@@ -45,6 +45,7 @@ function useLignes(taches: TacheDossier[], { jour, moi, comptes }: Commun) {
       dossier={ouverte && dossierTache(ouverte)} lienDossier={ouverte ? (ouverte.operationId ? `/operations/${ouverte.operationId}` : `/clients/${ouverte.clientId}`) : undefined}
       modifiable={!!ouverte && peutModifierTache(ouverte, moi, !!moi?.admin)}
       depot={ouverte && { dossier: { clientId: ouverte.clientId, operationId: ouverte.operationId, nom: dossierTache(ouverte) } }}
+      mail={ouverte && { client: { id: ouverte.clientId, nom: ouverte.clientNom }, operation: ouverte.operationId && ouverte.adresse ? { id: ouverte.operationId, adresse: ouverte.adresse } : null }}
       onModifiee={(m: Tache) => setOuverte((o) => o && { ...o, ...m })}
       onCocher={(t) => { if (ouverte) coches.cocher({ ...ouverte, ...t }) }} onRouvrir={(t) => { if (ouverte) coches.rouvrir({ ...ouverte, ...t }) }} onRetiree={() => undefined}
     />

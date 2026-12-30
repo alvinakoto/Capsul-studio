@@ -10,6 +10,7 @@ import type { FicheData } from './types'
 import { calculerScenario, type ParamsScenario } from '@/lib/calculs/index'
 import { calculerMensualite } from '@/lib/calculs/communs'
 import { syntheseProjet } from '@/lib/calculs/depuisProjet'
+import { versionFiche } from '@/lib/data/mails'
 import { getPostesTravaux } from '@/lib/data/travaux'
 import { hasVilleInfos } from '@/lib/data/villes'
 import { fetchChargeContact } from '@/lib/supabase/charge'
@@ -18,11 +19,25 @@ import { chargerVille } from '@/lib/supabase/villes'
 /**
  * Fiche commerciale d'un projet, en PDF (v2, sprint 5 : extraite telle quelle de la route
  * app/api/projets/[id]/fiche). Même document partout : téléchargé depuis la fiche, gardé dans les
- * documents d'une opération (app/api/operations/[id]/fiche), et bientôt joint à un mail. Lue avec
- * les droits de la personne connectée ; null si le projet ne lui est pas visible. `nom` : sans
- * l'extension.
+ * documents d'une opération (app/api/operations/[id]/fiche), et joint à un mail avec des photos
+ * réduites (app/api/mails/fiches). Lue avec les droits de la personne connectée ; null si le
+ * projet ne lui est pas visible. `nom` : sans l'extension.
  */
 export async function genererFichePdf(supabase: SupabaseClient, projectId: string): Promise<{ pdf: Buffer; nom: string } | null> {
+  const fiche = await chargerFiche(supabase, projectId)
+  return fiche && { pdf: await rendreFiche(fiche.data), nom: fiche.nom }
+}
+
+/** Le PDF d'une fiche déjà chargée. */
+export async function rendreFiche(data: FicheData): Promise<Buffer> {
+  registerFonts()
+  return renderToBuffer(
+    React.createElement(FicheCommerciale, { data }) as unknown as Parameters<typeof renderToBuffer>[0]
+  )
+}
+
+/** Tout ce que montre la fiche d'un projet : ses champs, ses photos, ses calculs, sa ville. `version` : versionFiche. */
+export async function chargerFiche(supabase: SupabaseClient, projectId: string): Promise<{ data: FicheData; nom: string; clientId: string | null; version: string } | null> {
   // ─── Fetch projet ────────────────────────────────────────────────────────
   const { data: project, error: pError } = await supabase
     .from('projects')
@@ -232,11 +247,8 @@ export async function genererFichePdf(supabase: SupabaseClient, projectId: strin
     immeuble,
   }
 
-  // ─── Génération du PDF ───────────────────────────────────────────────────
-  registerFonts()
-  const buffer = await renderToBuffer(
-    React.createElement(FicheCommerciale, { data: ficheData }) as unknown as Parameters<typeof renderToBuffer>[0]
-  )
-
-  return { pdf: buffer, nom: nomFichierProjet(project) }
+  return {
+    data: ficheData, nom: nomFichierProjet(project), clientId: project.client_id ?? null,
+    version: versionFiche(project.updated_at, (photos ?? []).map((p) => p.id as string)),
+  }
 }

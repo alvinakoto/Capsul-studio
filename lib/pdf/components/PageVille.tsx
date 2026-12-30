@@ -386,7 +386,7 @@ export default function PageVille({ data, pageNumber }: Props) {
           </>
         ) : (
           <>
-            <PdfBackground variant="bande" />
+            <PdfBackground variant="bande" leger={data.allegee} />
             {villeNom.length <= 9 && (
               <Text style={s.heroWatermark}>{villeNom.toUpperCase()}</Text>
             )}

@@ -13,6 +13,9 @@ import CarteDocuments from '@/components/documents/CarteDocuments'
 import ZoneDepot from '@/components/documents/ZoneDepot'
 import { EditeurAdresse, EditeurProjetSupp, EditeurTypeBien, EditeurVille } from './editeurs'
 import TachesOperation from '@/components/taches/TachesOperation'
+import { useEcrireMail } from '@/components/mails/EcrireMail'
+import { MailsIncertains } from '@/components/mails/EnvoiIncertain'
+import type { AmorceMail } from '@/components/mails/redaction'
 import { FeuilleAbandon, FeuilleEtape, FeuilleFinancement, FeuilleFinDossier, FeuilleRattachement } from './FeuillesOperation'
 import { PastilleStatutOperation } from './PastilleEtape'
 import { Alerte } from '@/components/clients/champs'
@@ -26,11 +29,13 @@ import { rangerDocuments, type DocumentDossier } from '@/lib/data/documents'
 import { situationEtape } from '@/lib/data/ficheOperation'
 import { tachesOperation, type Tache } from '@/lib/data/taches'
 import { LIBELLES_ETAPE, LIBELLES_ETAPE_COURTS, etapeSuivante, type Etape } from '@/lib/data/suivi'
+import { destinatairesLisibles } from '@/lib/data/mails'
 import { nomMention } from '@/lib/data/mentions'
 import { libelleTypeBien } from '@/lib/data/typesBien'
 import type { Ville } from '@/lib/data/villes'
 import type { Compte } from '@/lib/supabase/charge'
 import { listerNomsClients, modifierClient, nomPersonne, type Client } from '@/lib/supabase/clients'
+import type { MailDossier } from '@/lib/supabase/mails'
 import type { Partenaire } from '@/lib/supabase/partenaires'
 import {
   abandonner, ajouterIntervenant, ajouterPartenaireOperation, appliquerColonnes, changerEtape, chargerOperation, financementObtenu,
@@ -41,6 +46,7 @@ import {
 import { afficherTelephone, lienTel } from '@/lib/utils/telephone'
 import { useDocumentsDossier } from '@/lib/hooks/documentsDossier'
 import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
+import { useMailsDossier } from '@/lib/hooks/mailsDossier'
 import { useTachesDossier } from '@/lib/hooks/tachesDossier'
 import { Nom } from '@/components/ui/nom'
 
@@ -64,6 +70,8 @@ interface Props {
   tachesInitiales: Tache[]
   /** null : leur lecture a échoué. */
   documentsInitiaux: DocumentDossier[] | null
+  /** Mails de l'opération qu'on a le droit de lire. */
+  mailsInitiaux: MailDossier[]
   bareme: Bareme | null
   /** Arrivée depuis « Nouvelle opération ». */
   creee: boolean
@@ -84,7 +92,7 @@ const ONGLETS: OngletFiche[] = ['taches', 'fil', 'documents', 'infos']
 const validerOnglet = parmi<OngletFiche>(ONGLETS)
 
 export default function FicheOperation({
-  initiale, client: clientInitial, moi, comptes, villes, partenaires, intervientSurLeClient, fichesClient, filInitial, tachesInitiales, documentsInitiaux, bareme, creee,
+  initiale, client: clientInitial, moi, comptes, villes, partenaires, intervientSurLeClient, fichesClient, filInitial, tachesInitiales, documentsInitiaux, mailsInitiaux, bareme, creee,
   activiteCiblee = null, versOnglet = null, tacheCiblee = null, onTitre,
 }: Props) {
   const [operation, setOperation] = useState<Operation>(initiale.operation)
@@ -104,6 +112,8 @@ export default function FicheOperation({
     const { dossier: siens, client: duClient } = rangerDocuments(documents ?? [], operation.id)
     return [...siens, ...duClient].map((d) => d.nom)
   }, [documents, operation.id])
+  const { mails, relire: relireMails } = useMailsDossier({ clientId: operation.clientId, operationId: operation.id }, mailsInitiaux)
+  const ouvrirMail = useEcrireMail()
   const ouverte = operation.statut === 'en_cours' || operation.statut === 'standby'
   // Arrivée depuis une notification : son onglet, tant qu'aucun n'a été choisi. Sinon les tâches, ou le fil d'un dossier
   // fermé qui n'en a plus
@@ -137,7 +147,8 @@ export default function FicheOperation({
     nomFiche: (id) => fichesClient.find((f) => f.id === id)?.nom ?? null,
     nomClient: (id) => (id === client.id ? client.nom : null),
     document: (id) => documents?.find((d) => d.id === id) ?? null,
-  }), [comptes, partenaires, villes, fichesClient, client.id, client.nom, documents])
+    mail: (id) => { const m = mails.find((x) => x.id === id); return m ? { ...m, a: destinatairesLisibles(m.destinataires, client.personnes) } : null },
+  }), [comptes, partenaires, villes, fichesClient, client.id, client.nom, client.personnes, documents, mails])
 
   /** Écriture d'un éditeur : la base, puis l'écran, et le fil qui en garde la trace. */
   const enregistrer = useCallback(async (colonnes: ColonnesOperation) => {
@@ -235,13 +246,17 @@ export default function FicheOperation({
     return null
   }
 
-  const ecrire = peutEcrire(client.personnes)
+  // Depuis Studio si l'envoi est allumé et que je peux modifier l'opération ; sinon dans Outlook, comme avant
+  const mail: Pick<AmorceMail, 'client' | 'operation' | 'onClient'> | undefined = ouvrirMail && peutModifier
+    ? { client: { id: client.id, nom: client.nom }, operation: { id: operation.id, adresse: operation.adresse, ville }, onClient: (m) => setClient((c) => ({ ...c, ...m })) }
+    : undefined
+  const ecrire = !!mail || peutEcrire(client.personnes)
   const menu = (!lectureSeule || ecrire || autresAppels.length > 0) && (
     <MenuActions libelle="Autres actions">
       {autresAppels.map((p) => (
         <LienMenu key={p.id} icone={PhoneIcon} href={lienTel(p.telephone!)} detail={afficherTelephone(p.telephone!)}>Appeler {nomPersonne(p) || 'l’autre personne'}</LienMenu>
       ))}
-      {ecrire && <ElementMenu icone={MailIcon} onChoisir={() => setFeuille('ecrire')}>Écrire un mail</ElementMenu>}
+      {ecrire && <ElementMenu icone={MailIcon} onChoisir={() => { if (mail && ouvrirMail) ouvrirMail(mail); else setFeuille('ecrire') }}>Écrire un mail</ElementMenu>}
       {!lectureSeule && (
         <>
           {(ecrire || autresAppels.length > 0) && <SeparateurMenu />}
@@ -324,6 +339,7 @@ export default function FicheOperation({
         <div className="mt-4 space-y-3 empty:hidden">
           {creee && <Alerte ton="succes">Opération créée. Un clic sur une info la complète : dates, montants, équipe. Tout s’enregistre au fil de la saisie.</Alerte>}
           {erreur && <Alerte ton="erreur">{erreur}</Alerte>}
+          <MailsIncertains mails={mails} moi={moi?.id ?? null} onTranche={() => void relireMails()} />
           {lectureSeule && (
             <Alerte ton="attention">
               {moi && !moi.actif
@@ -352,7 +368,7 @@ export default function FicheOperation({
           taches={(
             <TachesOperation
               taches={taches} etape={operation.etape} moi={moi} comptes={comptes} peutModifier={peutModifier} suspendue={operation.statut === 'standby'}
-              dossier={dossier} nomsDocuments={nomsDocuments}
+              dossier={dossier} nomsDocuments={nomsDocuments} mail={mail}
               // Dossier ouvert avant les tâches (repris de Notion) : l'étape en cours n'a encore aucune tâche de la liste
               aPreparer={ouverte && !taches.some((t) => t.modeleId && t.etape === operation.etape) ? { operationId: operation.id, adresse: operation.adresse, situation: situationEtape(operation, (cle) => operation.dates[cle]) } : null}
               onEcrites={remplacerTaches} onRelire={() => void relireTaches()} onPartenaire={() => void recharger()}

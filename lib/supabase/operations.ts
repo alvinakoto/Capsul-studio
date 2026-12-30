@@ -10,6 +10,8 @@ import {
 } from '@/lib/data/suivi'
 import { aujourdhuiParis } from '@/lib/utils/dates'
 import { PAGE_FIL } from '@/lib/data/fil'
+import { immeubleChiffre, lireImmeuble } from '@/lib/data/immeuble'
+import { versionFiche } from '@/lib/data/mails'
 
 // ============================================================
 // Opérations, intervenants, partenaires d'opération et fil (v2, sprint 2)
@@ -150,7 +152,13 @@ export interface FicheResume {
   chargeId: string
   clientId: string | null
   creeLe: string
+  /** Son simulateur a un résultat : sa page propose l'envoi. Sinon, la fiche commerciale aurait des montants vides. */
+  simulee: boolean
+  archivee: boolean
 }
+
+/** Une fiche qu'on peut joindre à un mail ; `version` : ce qui change son PDF (versionFiche, lib/data/mails.ts). */
+export type FicheAEnvoyer = FicheResume & { version: string }
 
 export const LIMITES_OPERATION = {
   adresseMin: 3,
@@ -236,7 +244,7 @@ const COLONNES_INTERVENANT = 'operation_id, user_id, role, ajoute_par, ajoute_le
 const COLONNES_PARTENAIRE = 'operation_id, partenaire_id, role, created_at'
 export const COLONNES_EVENEMENT = 'id, client_id, operation_id, type, evenement, auteur_id, contenu, donnees, created_at, mentions, modifie_le, supprime_le'
 // adresse : colonne écrite par le wizard ; address : ancienne colonne, lue en repli
-const COLONNES_FICHE = 'id, name, adresse, address, city, type_bien, prix_achat, charge_id, client_id, created_at'
+const COLONNES_FICHE = 'id, name, adresse, address, city, type_bien, prix_achat, charge_id, client_id, created_at, status, loyer_cible, immeuble'
 
 export function ligneVersOperation(l: LigneOperation): Operation {
   const dates = Object.fromEntries(DATES_OPERATION.map((d) => [d, (l[d] as string | null) ?? null])) as Dates
@@ -398,6 +406,15 @@ interface LigneFiche {
   charge_id: string
   client_id: string | null
   created_at: string
+  status: string
+  loyer_cible: number | string | null
+  immeuble: unknown
+}
+
+/** Le simulateur de cette fiche a un résultat (app/projets/[id]) : un loyer, ou tous les lots d'un immeuble détaillé. */
+const estSimulee = (l: Pick<LigneFiche, 'loyer_cible' | 'immeuble'>): boolean => {
+  const immeuble = lireImmeuble(l.immeuble)
+  return immeuble ? immeubleChiffre(immeuble) : Number(l.loyer_cible) > 0
 }
 
 const ligneVersFiche = (l: LigneFiche): FicheResume => ({
@@ -410,6 +427,8 @@ const ligneVersFiche = (l: LigneFiche): FicheResume => ({
   chargeId: l.charge_id,
   clientId: l.client_id,
   creeLe: l.created_at,
+  simulee: estSimulee(l),
+  archivee: l.status === 'archived',
 })
 
 // ─── Droits, tels que la base les applique (option 2) ─────────────────────────
@@ -531,13 +550,16 @@ export function villeOperation(o: { villeId: string | null; villeAutre: string |
  * l'application de messagerie par défaut, et un lien vers la rédaction
  * d'Outlook sur le web, avec toutes les adresses et l'objet prérempli.
  */
-export function liensEcrire(emails: string[], objet: string): { mailto: string; outlook: string } | null {
+export function liensEcrire(emails: string[], objet: string, suite: { copies?: string[]; corps?: string } = {}): { mailto: string; outlook: string } | null {
   const a = [...new Set(emails.map((e) => e.trim()).filter(Boolean))]
   if (a.length === 0) return null
-  const sujet = objet.trim()
+  // Un lien mailto veut des retours à la ligne en CRLF (RFC 6068) : Outlook installé collerait les lignes
+  const champs = (retour: string) => [['cc', suite.copies?.join(',')], ['subject', objet.trim()], ['body', suite.corps?.trim().replace(/\r?\n/g, retour)]]
+    .flatMap(([nom, v]) => (v ? [`${nom}=${encodeURIComponent(v)}`] : []))
+  const mailto = champs('\r\n')
   return {
-    mailto: `mailto:${a.join(',')}${sujet ? `?subject=${encodeURIComponent(sujet)}` : ''}`,
-    outlook: `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(a.join(','))}${sujet ? `&subject=${encodeURIComponent(sujet)}` : ''}`,
+    mailto: `mailto:${a.join(',')}${mailto.length ? `?${mailto.join('&')}` : ''}`,
+    outlook: `https://outlook.office.com/mail/deeplink/compose?${[`to=${encodeURIComponent(a.join(','))}`, ...champs('\n')].join('&')}`,
   }
 }
 
@@ -773,6 +795,14 @@ export async function clientsOuJInterviens(userId: string): Promise<Set<string>>
   return new Set((data as unknown as { operations: { client_id: string } | null }[]).map((l) => l.operations?.client_id).filter((c): c is string => !!c))
 }
 
+/** Ville d'une opération, par son nom : du catalogue, ou écrite à la main. */
+export async function lireVilleOperation(id: string): Promise<string | null> {
+  const { data, error } = await createClient().from('operations').select('ville_autre, villes(nom)').eq('id', id).maybeSingle()
+  if (error) throw error
+  const l = data as unknown as { ville_autre: string | null; villes: { nom: string } | null } | null
+  return l?.villes?.nom ?? l?.ville_autre ?? null
+}
+
 /**
  * Lignes « modification » du fil de ces opérations, de la plus ancienne à la
  * plus récente : la référence initiale du Gantt (première date prévue) s'en
@@ -845,6 +875,15 @@ export async function listerFichesClient(clientId: string): Promise<FicheResume[
     .order('created_at', { ascending: false })
   if (error) throw error
   return (data as LigneFiche[]).map(ligneVersFiche)
+}
+
+/** Les mêmes, pour la fenêtre d'un mail. */
+export async function listerFichesAEnvoyer(clientId: string): Promise<FicheAEnvoyer[]> {
+  const { data, error } = await createClient().from('projects').select(`${COLONNES_FICHE}, updated_at, project_images(id)`).eq('client_id', clientId)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+  return (data as unknown as (LigneFiche & { updated_at: string; project_images: { id: string }[] })[])
+    .map((l) => ({ ...ligneVersFiche(l), version: versionFiche(l.updated_at, l.project_images.map((i) => i.id)) }))
 }
 
 /** Fiches retenues par une opération du client : elles ne se délient pas (clé operations_fiche_du_client). */

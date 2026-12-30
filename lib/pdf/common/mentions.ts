@@ -13,6 +13,8 @@
 // Tous les flux étant avant impôt (fiscalité hors périmètre), les mentions
 // le disent sans vocabulaire fiscal.
 
+import { SOCIETE } from '@/lib/data/societe'
+
 // ─── Financement ──────────────────────────────────────────────────────────────
 
 /**
@@ -118,4 +120,4 @@ export const DIAG_SOURCES_MARCHE =
 
 /** Dernière page du diagnostic : identification de Capsul (adresse de contact du site). */
 export const MENTIONS_LEGALES_DIAGNOSTIC =
-  'Capsul France · SIRET 881 554 679 00053 · 33 rue Libergier, 51100 Reims · www.capsul-france.com · contact@capsul-france.com · 09 78 81 03 30'
+  `${SOCIETE.nom} · SIRET ${SOCIETE.siret} · ${SOCIETE.adresse} · www.${SOCIETE.site} · contact@${SOCIETE.site} · 09 78 81 03 30`

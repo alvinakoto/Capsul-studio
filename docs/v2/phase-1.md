@@ -1274,6 +1274,8 @@ Points, avec la réponse retenue :
 
 ## 8. Intégrations (Outlook / Microsoft Graph, Make, Resend)
 
+> **Mise en œuvre de l'envoi depuis Studio, 30 décembre 2026** : `docs/v2/sprint-5/README.md`, section 10, et la migration `v2_mails` font foi. Ce qui change par rapport à ce texte, avec l'accord d'Alvin : ni certificat ni secret chez Vercel, qui prouve son identité à Microsoft à chaque envoi ; un mail se lit par le chargé du client, les référents de ses opérations, les admins et son auteur, plus par toute l'équipe ; chacun modifie les modèles et en ajoute ; la signature est l'image de chacun ; pas de questionnaire de satisfaction pour l'instant.
+
 ### Phase 1
 **Outlook, en deux temps**
 - **Sprint 2, bouton « Écrire »** (client et opération), en deux liens, avec toutes les personnes du client qui ont un mail et un objet prérempli (« 12 rue X, Reims ») :

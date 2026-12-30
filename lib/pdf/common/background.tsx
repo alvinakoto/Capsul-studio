@@ -8,8 +8,11 @@ import path from 'path'
 //   - cover : pleine page A4, avec le logo fusée en bas à droite
 //   - bande : recadrage du haut de page, sans le logo — pour les bandeaux
 //             navy de hauteur variable (hero Scénario/Travaux/Ville)
+// Chacun existe en version légère (900 px, qualité 60, 6 à 8 fois moins lourde), pour la fiche jointe à un mail.
 const FOND_COVER_PATH = path.join(process.cwd(), 'public', 'fond-navy-cover.jpg')
 const FOND_BANDE_PATH = path.join(process.cwd(), 'public', 'fond-navy-bande.jpg')
+const FOND_COVER_LEGER_PATH = path.join(process.cwd(), 'public', 'fond-navy-cover-leger.jpg')
+const FOND_BANDE_LEGER_PATH = path.join(process.cwd(), 'public', 'fond-navy-bande-leger.jpg')
 
 const s = StyleSheet.create({
   bg: {
@@ -24,6 +27,8 @@ const s = StyleSheet.create({
 
 interface Props {
   variant?: 'cover' | 'bande'
+  /** Fiche jointe à un mail (FicheData.allegee). */
+  leger?: boolean
 }
 
 /**
@@ -33,6 +38,7 @@ interface Props {
  * petits accents (en-têtes de tableau, badges, barres fines), où le grain
  * de la texture ne se verrait pas et alourdirait le PDF pour rien.
  */
-export function PdfBackground({ variant = 'cover' }: Props) {
-  return <Image src={variant === 'cover' ? FOND_COVER_PATH : FOND_BANDE_PATH} style={s.bg} />
+export function PdfBackground({ variant = 'cover', leger = false }: Props) {
+  const src = variant === 'cover' ? (leger ? FOND_COVER_LEGER_PATH : FOND_COVER_PATH) : leger ? FOND_BANDE_LEGER_PATH : FOND_BANDE_PATH
+  return <Image src={src} style={s.bg} />
 }

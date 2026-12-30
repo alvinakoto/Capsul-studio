@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
+import { useEcrireMail } from '@/components/mails/EcrireMail'
+import EnvoyerFiche, { type EnvoiFiche } from '@/components/mails/EnvoyerFiche'
 import { eurosSigne, pct } from '@/lib/utils/format'
 import type { StatutEnregistrement } from '@/lib/hooks/enregistrementAuto'
 
@@ -190,14 +192,19 @@ function PastilleStatut({ statut }: { statut: StatutEnregistrement }) {
   )
 }
 
-/** Boutons de téléchargement des PDF, qui enregistrent d'abord ce qui est en attente. */
-export function BoutonsDocuments({ projectId, onTelecharger }: {
+/** Boutons de téléchargement des PDF, et d'envoi au client : ils enregistrent d'abord ce qui est en attente. */
+export function BoutonsDocuments({ projectId, onTelecharger, envoi, enregistrer }: {
   projectId: string
   onTelecharger: (e: React.MouseEvent<HTMLAnchorElement>) => void
+  /** Suivi des clients allumé, mails partis de Studio, et droit d'écrire à ce client. */
+  envoi?: EnvoiFiche
+  enregistrer: () => Promise<boolean>
 }) {
+  const parMail = useEcrireMail() !== null && envoi
   return (
     <div className="flex gap-2.5 flex-wrap px-[22px] py-4 border-t cs-divider rounded-b-[14px]" style={{ backgroundColor: '#FBFAF7' }}>
-      <a href={`/api/projets/${projectId}/fiche`} onClick={onTelecharger} target="_blank" rel="noopener noreferrer" className="cs-btn cs-btn-primary flex-[1_1_180px]">
+      {parMail && <EnvoyerFiche ficheId={projectId} {...parMail} enregistrer={enregistrer} />}
+      <a href={`/api/projets/${projectId}/fiche`} onClick={onTelecharger} target="_blank" rel="noopener noreferrer" className={`cs-btn ${parMail ? '' : 'cs-btn-primary '}flex-[1_1_180px]`}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
         Fiche commerciale
       </a>

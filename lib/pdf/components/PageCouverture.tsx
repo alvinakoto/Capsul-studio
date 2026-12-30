@@ -244,7 +244,7 @@ export default function PageCouverture({ data }: Props) {
 
   return (
     <Page size="A4" style={s.page}>
-      <PdfBackground variant="cover" />
+      <PdfBackground variant="cover" leger={data.allegee} />
       <View style={s.body}>
 
         {/* Left */}
@@ -284,7 +284,7 @@ export default function PageCouverture({ data }: Props) {
           {coverPhotoUrl ? (
             <Image src={coverPhotoUrl} style={s.photo} />
           ) : (
-            <PdfBackground variant="cover" />
+            <PdfBackground variant="cover" leger={data.allegee} />
           )}
           <View style={s.sep} />
         </View>

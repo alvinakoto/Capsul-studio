@@ -89,13 +89,13 @@ verifier('… les échéances des autres, avec leur référent, sans répéter l
 verifier('Admin sans rien à lui : l’objet parle de l’équipe', objet({ operations: OPS, equipe: { ...equipe, aAttribuer: 1 } }), 'L’équipe ce matin : 2 échéances dépassées, 1 à venir, 1 tâche à attribuer')
 verifier('Admin, rien à signaler : pas de mail, même avec des opérations ouvertes', objet({ operations: [op('1')], equipe }), null)
 const lundi = composerMatin({ ...base, operations: [op('1', { derniereActivite: `${dans(-34)}T09:00:00Z` }), op('2', { derniereActivite: `${dans(-20)}T09:00:00Z` }), op('3', { derniereActivite: null, creeLe: `${dans(-21)}T09:00:00Z` }), op('4', { statut: 'standby', derniereActivite: `${dans(-90)}T09:00:00Z` })],
-  equipe: { ...equipe, semaine: { clientsSansCharge: 25, clientsACompleter: 1, mailsEnEchec: 1, incidents: 2 } } })!
-verifier('Lundi : clients à traiter, mails et incidents', lundi.sections[0].lignes.map((l) => l.titre), ['25 clients sans chargé', '1 client à compléter', 'Un mail rapide n’a pas pu partir cette semaine', '2 incidents des automatismes cette semaine'])
+  equipe: { ...equipe, semaine: { clientsSansCharge: 25, clientsACompleter: 1, mailsEnEchec: 1, mailsClients: 1, incidents: 2 } } })!
+verifier('Lundi : clients à traiter, mails et incidents', lundi.sections[0].lignes.map((l) => l.titre), ['25 clients sans chargé', '1 client à compléter', 'Un mail à un client n’est peut-être pas parti cette semaine', 'Un mail rapide n’a pas pu partir cette semaine', '2 incidents des automatismes cette semaine'])
 verifier('… dossiers sans activité depuis 21 jours, le plus ancien d’abord, hors standby', lundi.sections[1], { titre: 'Sans activité depuis 21 jours', lignes: [
   { titre: '1 rue X', detail: 'Client 1 · Quentin LEGRAND', quand: '34 j', lien: '/operations/1' }, { titre: '3 rue X', detail: 'Client 3 · Quentin LEGRAND', quand: '21 j', lien: '/operations/3' },
 ] })
 verifier('… objet', lundi.objet, 'L’équipe ce matin : 2 dossiers sans activité')
-verifier('Lundi sans dossier endormi ni échéance', objet({ operations: [op('1')], equipe: { ...equipe, semaine: { clientsSansCharge: 1, clientsACompleter: 0, mailsEnEchec: 0, incidents: 0 } } }), 'L’équipe ce matin : le point de la semaine')
+verifier('Lundi sans dossier endormi ni échéance', objet({ operations: [op('1')], equipe: { ...equipe, semaine: { clientsSansCharge: 1, clientsACompleter: 0, mailsEnEchec: 0, mailsClients: 0, incidents: 0 } } }), 'L’équipe ce matin : le point de la semaine')
 verifier('Le lundi', [estLundi('2026-12-21'), estLundi(JOUR), estLundi('2026-06-22')], [true, false, true])
 
 // ─── 2. Mail ──────────────────────────────────────────────────────────────────

@@ -17,8 +17,10 @@ import {
 } from '@/lib/supabase/operations'
 import { listerTachesClient } from '@/lib/supabase/taches'
 import { lireDocumentsPage } from '@/lib/hooks/documentsDossier'
+import { lireMailsPage } from '@/lib/hooks/mailsDossier'
 import { listerVilles } from '@/lib/supabase/villes'
 import type { DocumentDossier } from '@/lib/data/documents'
+import type { MailDossier } from '@/lib/supabase/mails'
 import type { Tache } from '@/lib/data/taches'
 import type { Ville } from '@/lib/data/villes'
 import { useTitrePage } from '@/lib/hooks/titrePage'
@@ -44,6 +46,7 @@ interface Donnees {
   /** Ses tâches à lui (documents, première sélection) ; celles de ses opérations sont sur leur fiche. */
   taches: Tache[]
   documents: DocumentDossier[] | null
+  mails: MailDossier[]
 }
 
 export default function ClientPage() {
@@ -69,15 +72,15 @@ export default function ClientPage() {
   useEffect(() => {
     let annule = false
     const charger = async (): Promise<Donnees> => {
-      const [client, equipe, villes, partenaires, clients, statutAffiche, operations, fiches, retenues, fil, taches, documents] = await Promise.all([
+      const [client, equipe, villes, partenaires, clients, statutAffiche, operations, fiches, retenues, fil, taches, documents, mails] = await Promise.all([
         chargerClient(id), chargerEquipe(createClient()), listerVilles(), listerPartenaires(), listerNomsClients(), statutAfficheDe(id),
         listerOperationsClient(id), listerFichesClient(id), fichesRetenues(id), listerFil({ clientId: id }), listerTachesClient(id),
-        lireDocumentsPage({ clientId: id, operationId: null }),
+        lireDocumentsPage({ clientId: id, operationId: null }), lireMailsPage({ clientId: id, operationId: null }),
       ])
       const [intervient, mesFiches] = client && equipe.moi?.actif
         ? await Promise.all([intervientSurClient(client.id, equipe.moi.id), listerMesFichesLibres(equipe.moi.id)])
         : [false, []]
-      return { client, ...equipe, villes, partenaires, clients, statutAffiche, intervient, operations, fiches, mesFiches, retenues, fil, taches, documents }
+      return { client, ...equipe, villes, partenaires, clients, statutAffiche, intervient, operations, fiches, mesFiches, retenues, fil, taches, documents, mails }
     }
     charger()
       .then((d) => {
@@ -139,6 +142,7 @@ export default function ClientPage() {
       filInitial={donnees.fil}
       tachesInitiales={donnees.taches}
       documentsInitiaux={donnees.documents}
+      mailsInitiaux={donnees.mails}
       activiteCiblee={activiteCiblee}
       tacheCiblee={parametres.get('tache')}
       onTitre={setTitre}

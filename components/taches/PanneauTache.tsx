@@ -6,6 +6,8 @@ import { ChampTitre, ChoixPersonne, ChoixQuand } from './ChoixTache'
 import { Alerte, Champ } from '@/components/clients/champs'
 import type { AmorceDocuments } from '@/components/documents/AjoutDocuments'
 import { AjoutPourTache } from '@/components/documents/AjoutPourTache'
+import { EcrirePourTache } from '@/components/mails/EcrirePourTache'
+import type { AmorceMail } from '@/components/mails/redaction'
 import { ErreurBloc, EtatBloc, useBloc, useInscriptions, type Inscrire } from '@/components/suivi/blocs'
 import { Feuille, FeuilleContenu } from '@/components/ui/feuille'
 import { Textarea } from '@/components/ui/textarea'
@@ -40,13 +42,15 @@ export interface PropsPanneauTache {
   onRetiree: (t: Tache) => void
   /** Où ranger le document que la tâche attend (« + Ajouter un devis »). */
   depot: Pick<AmorceDocuments, 'dossier' | 'noms'> | null
+  /** À qui écrire, si la tâche demande un mail (« Écrire le mail »). */
+  mail?: Pick<AmorceMail, 'client' | 'operation' | 'onClient'> | null
 }
 
 export default function PanneauTache({ tache: t, onFermer, ...props }: PropsPanneauTache) {
   const { inscrire, toutEnregistrer } = useInscriptions()
   const [envoi, setEnvoi] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
-  const { moi, modifiable, dossier, lienDossier, onVoirCommentaire, depot } = props
+  const { moi, modifiable, dossier, lienDossier, onVoirCommentaire, depot, mail } = props
 
   const fermer = async () => {
     if (!(await toutEnregistrer())) return false
@@ -93,7 +97,12 @@ export default function PanneauTache({ tache: t, onFermer, ...props }: PropsPann
           pied={pied || undefined}
         >
           <Contenu key={t.id} t={t} inscrire={inscrire} {...props} />
-          {modifiable && depot && <div className="mt-4 empty:hidden"><AjoutPourTache tache={t} depot={depot} onCocher={props.onCocher} onChoix={() => void fermer()} /></div>}
+          {modifiable && (
+            <div className="mt-4 empty:hidden">
+              {mail && <EcrirePourTache tache={t} mail={mail} onCocher={props.onCocher} onChoix={() => void fermer()} />}
+              {depot && <AjoutPourTache tache={t} depot={depot} onCocher={props.onCocher} onChoix={() => void fermer()} />}
+            </div>
+          )}
           {t.activiteSourceId !== null && (onVoirCommentaire || lienDossier) && (
             <p className="mt-4 text-[13.5px]" style={{ color: 'var(--cs-mist)' }}>
               Créée depuis un commentaire.{' '}

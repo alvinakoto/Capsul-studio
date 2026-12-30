@@ -93,7 +93,8 @@ export type Morceau =
 
 const LIEN = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi
 
-function avecLiens(texte: string): Morceau[] {
+/** Texte sans mention : liens repérés. Sert aussi au texte des mails (lib/data/mails.ts). */
+export function avecLiens(texte: string): Morceau[] {
   const morceaux: Morceau[] = []
   let dernier = 0
   for (const m of texte.matchAll(LIEN)) {

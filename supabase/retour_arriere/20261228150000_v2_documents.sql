@@ -3,9 +3,9 @@
 -- de production (git mv, voir le README de ce dossier, section 20).
 --
 -- Quand s'en servir : les documents posent un problème en production (dépôt ou enregistrement qui échoue, droits faux) et
--- aucune migration corrective ne peut passer à temps. Elle passe avant annulation_fil_notifications (le trigger a_client
--- de documents se sert de sa fonction) ; jouée seule, elle laisse en place tout le reste du suivi. Avant ou après
--- annulation_planification : elle remet private.cron_menage dans sa version d'avant si elle existe encore. Elle remet aussi
+-- aucune migration corrective ne peut passer à temps. Elle passe après annulation_mails, et avant
+-- annulation_fil_notifications (le trigger a_client de documents se sert de sa fonction) ; jouée seule, elle laisse en
+-- place tout le reste du suivi. Avant ou après annulation_planification : elle remet private.cron_menage dans sa version d'avant si elle existe encore. Elle remet aussi
 -- private.operations_avant dans sa version de v2_operations : plus rien n'empêche de se nommer soi-même référent chez le
 -- client d'un collègue, ce qui n'ouvre plus aucun document.
 --
@@ -21,6 +21,7 @@
 --
 -- Garde-fous : le script s'arrête sur un message clair, sans rien changer :
 --   - s'il est joué une seconde fois, ou sur une base où la migration n'est pas appliquée ;
+--   - si v2_mails est encore appliquée (annulation_mails passe avant) ;
 --   - si des documents sont à la corbeille : ils redeviendraient des documents comme les autres. Les reprendre, ou les
 --     effacer, d'abord ;
 --   - si une fonction de public ou de private, autre que celles que ce script remplace ou supprime, cite dans son corps une
@@ -51,6 +52,9 @@ begin
   if pg_catalog.to_regprocedure('public.confirmer_document(uuid, text, text, boolean)') is null
      or not exists (select 1 from pg_catalog.pg_policies where schemaname = 'public' and policyname = 'documents_lire') then
     raise exception 'annulation_documents refusée : public.confirmer_document ou la policy documents_lire n''existe pas (migration jamais appliquée, ou déjà annulée). Rien n''a été changé.';
+  end if;
+  if pg_catalog.to_regprocedure('public.noter_envoi_mail(uuid, text, text, boolean, text)') is not null then
+    raise exception 'annulation_documents refusée : v2_mails est encore appliquée. Appliquer annulation_mails d''abord. Rien n''a été changé.';
   end if;
 
   select pg_catalog.string_agg(p.oid::pg_catalog.regprocedure::text, ', ' order by p.oid::pg_catalog.regprocedure::text)

@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ecrireBrut, lireBrut } from './etatGarde'
+import { ecrireBrut, lireBrut, memeCompte, stockage } from './etatGarde'
 
 // Brouillons des saisies pas encore enregistrées (nouveau projet, modification d'un projet, nouvelle
 // opération, nouveau client ; décembre 2026). Un rechargement, une fermeture d'onglet ou un onglet que le
@@ -39,7 +39,8 @@ export function lireBrouillon<T>(cle: string, base: string | null = null): Broui
 }
 
 /**
- * Garde `valeurs` tant que `modifie` est vrai (revenue à l'état de départ, la saisie n'a plus de brouillon).
+ * Garde `valeurs` tant que `modifie` est vrai (revenue à l'état de départ, la saisie n'a plus de brouillon). Un brouillon repris
+ * et laissé tel quel n'est pas réécrit : il garde sa date.
  * Retourne `garde` (false si le navigateur refuse : le formulaire avertit alors avant de quitter la page)
  * et `effacer`, à appeler une fois la saisie enregistrée : plus rien n'est écrit ensuite.
  */
@@ -50,28 +51,30 @@ export function useBrouillon<T>(
     modifie: boolean
     base?: string | null
     photos?: number
-    /** Brouillon repris à l'ouverture (null après « Repartir de zéro ») : tant que la saisie n'a pas bougé,
-     * il n'est pas réécrit (sa date et son nombre de photos restent les siens). */
+    /** Brouillon repris à l'ouverture (null après « Repartir de zéro ») : ses photos restent à remettre. */
     reprise?: Brouillon<unknown> | null
   },
 ): { garde: boolean; effacer: () => void } {
   const [garde, setGarde] = useState(true)
   const json = JSON.stringify(valeurs)
-  const termine = useRef(false)
-  // Dernière saisie, écrite tout de suite si la page se ferme ou si le formulaire disparaît avant le délai
+  /** Clé dont la saisie est enregistrée, ou abandonnée : plus rien ne s'y écrit. */
+  const finie = useRef<string | null>(null)
+  // Dernière saisie, écrite tout de suite si la page se ferme, si le formulaire disparaît avant le délai ou s'il passe à une autre
   const enAttente = useRef<(() => void) | null>(null)
 
   useEffect(() => {
-    if (termine.current) return
+    if (finie.current === cle) return
     const ecrire = () => {
       enAttente.current = null
-      if (termine.current) return
+      if (finie.current === cle || !memeCompte()) return
       if (!modifie) {
         ecrireBrut('appareil', PREFIXE + cle, undefined)
         return
       }
-      if (reprise && JSON.stringify(reprise.valeurs) === json && photos === 0) return
       const stocke: Stocke<T> = { v: JSON.parse(json) as T, t: Date.now(), base, photos: Math.max(photos, reprise?.photos ?? 0) }
+      // Comparée à ce qui est gardé, pas à ce qui a été repris : une phrase ajoutée puis retirée doit s'effacer du brouillon aussi
+      const ecrit = lireBrut('appareil', PREFIXE + cle) as Stocke<T> | undefined
+      if (ecrit && JSON.stringify({ ...ecrit, t: stocke.t }) === JSON.stringify(stocke)) return
       setGarde(ecrireBrut('appareil', PREFIXE + cle, stocke))
     }
     enAttente.current = ecrire
@@ -86,15 +89,23 @@ export function useBrouillon<T>(
       window.removeEventListener('pagehide', vider)
       vider()
     }
-  }, [])
+  }, [cle])
 
   const effacer = useCallback(() => {
-    termine.current = true
+    finie.current = cle
     enAttente.current = null
     ecrireBrut('appareil', PREFIXE + cle, undefined)
   }, [cle])
 
   return { garde, effacer }
+}
+
+/** Brouillons dont la clé commence ainsi, du plus récent au plus ancien : plusieurs saisies peuvent attendre sur un même dossier. */
+export function brouillonsDe<T>(debut: string, valide: (v: unknown) => v is T): (Brouillon<T> & { cle: string })[] {
+  const cles = Object.keys(stockage('appareil') ?? {}).filter((c) => c.startsWith(PREFIXE + debut)).map((c) => c.slice(PREFIXE.length))
+  return cles
+    .flatMap((cle) => { const b = lireBrouillon<unknown>(cle); return b && valide(b.valeurs) ? [{ ...b, valeurs: b.valeurs, cle }] : [] })
+    .sort((a, b) => b.enregistreLe.getTime() - a.enregistreLe.getTime())
 }
 
 /** « Repartir de zéro » : efface le brouillon d'un formulaire (sans attendre son démontage). */

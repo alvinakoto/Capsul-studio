@@ -4,9 +4,12 @@
 
 const PARIS = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' })
 
+/** Jour de cet instant à Paris, « 2026-12-04 ». */
+export const jourParis = (instant: Date | number): string => PARIS.format(instant)
+
 /** Date du jour à Paris, « 2026-12-04 ». */
 export function aujourdhuiParis(): string {
-  return PARIS.format(new Date())
+  return jourParis(new Date())
 }
 
 /** « 2026-12-04 » décalée de n jours (négatif : avant). */

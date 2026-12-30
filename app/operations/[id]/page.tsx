@@ -19,8 +19,10 @@ import {
 } from '@/lib/supabase/operations'
 import { listerTachesOperation } from '@/lib/supabase/taches'
 import { lireDocumentsPage } from '@/lib/hooks/documentsDossier'
+import { lireMailsPage } from '@/lib/hooks/mailsDossier'
 import { listerVilles } from '@/lib/supabase/villes'
 import type { DocumentDossier } from '@/lib/data/documents'
+import type { MailDossier } from '@/lib/supabase/mails'
 import { idActivite } from '@/lib/data/mentions'
 import type { Tache } from '@/lib/data/taches'
 import type { Ville } from '@/lib/data/villes'
@@ -41,6 +43,7 @@ interface Donnees {
   fil: Evenement[]
   taches: Tache[]
   documents: DocumentDossier[] | null
+  mails: MailDossier[]
   bareme: Bareme | null
 }
 
@@ -83,18 +86,19 @@ export default function OperationPage() {
       ])
       if (equipe.moi && !equipe.moi.actif) return 'inactif' as const
       if (!operation) return 'introuvable' as const
-      const [client, intervient, fiches, fil, taches, documents, fiche] = await Promise.all([
+      const [client, intervient, fiches, fil, taches, documents, mails, fiche] = await Promise.all([
         chargerClient(operation.operation.clientId),
         equipe.moi ? intervientSurClient(operation.operation.clientId, equipe.moi.id) : Promise.resolve(false),
         listerFichesClient(operation.operation.clientId),
         listerFil({ operationId: id }),
         listerTachesOperation(id),
         lireDocumentsPage({ clientId: operation.operation.clientId, operationId: id }),
+        lireMailsPage({ clientId: operation.operation.clientId, operationId: id }),
         operation.operation.ficheId ? chargerFichePourBareme(operation.operation.ficheId) : Promise.resolve(null),
       ])
       if (!client) return 'introuvable' as const
       return {
-        operation, client, ...equipe, villes, partenaires, intervient, fiches, fil, taches, documents,
+        operation, client, ...equipe, villes, partenaires, intervient, fiches, fil, taches, documents, mails,
         bareme: bareme(fiche, operation.operation, client),
       }
     }
@@ -154,6 +158,7 @@ export default function OperationPage() {
       filInitial={donnees.fil}
       tachesInitiales={donnees.taches}
       documentsInitiaux={donnees.documents}
+      mailsInitiaux={donnees.mails}
       bareme={donnees.bareme}
       creee={creee}
       activiteCiblee={activiteCiblee}

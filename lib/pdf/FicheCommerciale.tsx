@@ -31,7 +31,7 @@ export default function FicheCommerciale({ data }: Props) {
     ({ data, pageNumber }) => <PageBien data={data} pageNumber={pageNumber} />,
     ...(data.immeuble
       ? [(({ data, pageNumber }) => (
-          <PageLots project={data.project} chargeNom={data.chargeNom} immeuble={data.immeuble!} pageNumber={pageNumber} />
+          <PageLots project={data.project} chargeNom={data.chargeNom} immeuble={data.immeuble!} pageNumber={pageNumber} allegee={data.allegee} />
         )) as PageRenderer]
       : []),
     ({ data, pageNumber }) => <PageScenario data={data} pageNumber={pageNumber} />,

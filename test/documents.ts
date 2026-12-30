@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import {
   CATEGORIES_CONFIDENTIELLES, CATEGORIES_DOCUMENT, MODELES_AVEC_DOCUMENT, MOTS_CATEGORIE, TAILLE_MAX_DOCUMENT, categoriesProposees, detailCorbeille,
   detailDocument, devinerCategorie, documentAttendu, estAffichable, estConfidentielle, formatDocument, natureFichier, nettoyerNom, nomPropose, nomSansSens,
-  nomStockage, nomTelecharge, partiesNom, rangerDocuments, semblePieceIdentite, tailleFichier, titreEvenementDocument, type DocumentDossier,
+  envoisDesFiches, nomStockage, nomTelecharge, partiesNom, phraseEnvoi, rangerDocuments, semblePieceIdentite, tailleFichier, titreEvenementDocument, type DocumentDossier,
 } from '../lib/data/documents'
 
 import { FileEnvois, nomsEnvois, type AccesEnvois } from '../lib/hooks/envois'
@@ -91,7 +91,7 @@ verifier('Nom téléchargé : une extension que l’ordinateur sait ouvrir', [
 
 const doc = (id: string, m: Partial<DocumentDossier> = {}): DocumentDossier => ({
   id, clientId: 'c1', operationId: 'o1', categorie: 'devis', nom: `Devis ${id}.pdf`, mime: 'application/pdf', taille: 1000, confidentiel: false, ajoutePar: 'q',
-  creeLe: '2026-12-15T10:00:00Z', supprimeLe: null, supprimePar: null, ...m,
+  creeLe: '2026-12-15T10:00:00Z', supprimeLe: null, supprimePar: null, emailId: null, ficheId: null, ...m,
 })
 const ids = (l: { id: string }[]) => l.map((d) => d.id).join('')
 const DOCS = [
@@ -109,6 +109,14 @@ verifier('Sous le nom', [
   detailDocument(doc('a', { ajoutePar: null }), null, LE_28), detailDocument(doc('a', { ajoutePar: null, categorie: 'fiche_renseignements', nom: 'Fiche de renseignements.pdf' }), null, LE_28),
   detailDocument(doc('a', { creeLe: '2025-12-15T10:00:00Z' }), 'Enzo', LE_28), detailDocument(doc('a', { categorie: 'autre' }), 'Enzo', LE_28),
 ].map((t) => t.replace(/\u00a0/g, ' ')), ['Devis · hier, vous', 'Compromis · 15 déc., Quentin', 'Fiche projet · figée le 15 déc.', 'Fiche projet · figée aujourd’hui', 'Devis · reprise de Notion', 'Reprise de Notion', 'Devis · 15 déc. 2025, Enzo', '15 déc., Enzo'])
+{
+  // Fiches parties avec un mail (étape 3) : à part, comptées avec les documents de l'opération seulement sur la fiche du client
+  const envoyees = [...DOCS, doc('h', { categorie: 'fiche_projet', emailId: 'm1', ficheId: 'f1', creeLe: '2026-12-12T10:00:00Z' }), doc('i', { operationId: null, emailId: 'm2', ficheId: 'f1', creeLe: '2026-12-28T08:00:00Z' }), doc('j', { emailId: 'm3', ficheId: 'f2', supprimeLe: '2026-12-28T09:00:00Z' })]
+  const [o, c] = [rangerDocuments(envoyees, 'o1'), rangerDocuments(envoyees, null)]
+  verifier('Fiches envoyées : à part', [ids(o.dossier), ids(o.client), ids(o.envoyes), ids(c.dossier), ids(c.envoyes), [...c.parOperation]], ['ba', 'c', 'h', 'c', 'i', [['o1', 3], ['o2', 1]]])
+  verifier('Dernier envoi de chaque fiche, même mise à la corbeille', [...envoisDesFiches(envoyees)], [['f1', '2026-12-28T08:00:00Z'], ['f2', '2026-12-15T10:00:00Z']])
+  verifier('« Envoyée … »', [phraseEnvoi('2026-12-28T08:00:00Z', LE_28), phraseEnvoi('2026-12-12T10:00:00Z', LE_28), detailDocument(envoyees[7], 'vous', LE_28).replace(/\u00a0/g, ' ')], ['Envoyée aujourd’hui', 'Envoyée le 12 déc.', 'Envoyée le 12 déc. par vous'])
+}
 verifier('Corbeille : 30 jours', [detailCorbeille(doc('a', { supprimeLe: '2026-12-27T10:00:00Z' }), 'vous', LE_28), detailCorbeille(doc('a', { supprimeLe: '2026-12-12T10:00:00Z' }), null, LE_28)],
   ['Supprimé hier par vous, effacé le 26 janvier 2027', 'Supprimé le 12 déc., effacé le 11 janvier 2027'])
 

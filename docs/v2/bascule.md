@@ -18,13 +18,13 @@ Notion  ──lire, importer, ranger les fichiers──▶  recette  ──une s
 
 | | Quoi | Qui | État |
 |---|---|---|---|
-| 1 | Accord de protection des données de Supabase signé (avant les vrais fichiers) | Alvin | à faire |
+| 1 | Accord de protection des données de Supabase : rien à signer, il fait partie de leurs conditions (vérifié le 29 décembre 2026). En garder une copie en PDF dans SharePoint, et vérifier que la facturation est au nom de Capsul France | Alvin | 2 minutes |
 | 2 | Les 300 fichiers de Notion rangés dans la recette | Claude, sur l'iMac | à faire, avec ton accord |
 | 3 | Répétition complète sur une base jetable (section 2) | Claude, sur l'iMac | à faire, avec ton accord |
 | 4 | Chaque référent prépare ses dossiers ouverts sur la recette | l'équipe | en cours |
 | 5 | Secrets de production dans Vercel et Supabase (`docs/v2/sprint-3/README.md`, section 6), avant les migrations : sans eux, les tâches planifiées notent un incident à chaque appel | Alvin | avant J0 |
 | 6 | Le code sur `main`, drapeau éteint : personne ne voit de différence | Claude | quand tu le décides |
-| 7 | Les 8 migrations en attente appliquées en production : même chose | Claude | quand tu le décides |
+| 7 | Les 9 migrations en attente appliquées en production : même chose | Claude | quand tu le décides |
 | 8 | Date annoncée à l'équipe, trois jours avant au moins ; plus aucun changement de structure dans Notion | Alvin, Lucas | J-3 |
 
 ## 2. La répétition, sur une base jetable
@@ -34,7 +34,7 @@ Une base Supabase temporaire joue la production. On y fait exactement ce qu'on f
 | | Quoi |
 |---|---|
 | 1 | Créer la base jetable, dans l'état de la production d'aujourd'hui |
-| 2 | Lui appliquer les 8 migrations en attente |
+| 2 | Lui appliquer les 9 migrations en attente |
 | 3 | Y mettre les mêmes comptes et les mêmes villes que la production |
 | 4 | Copier la recette : simulation, puis pour de vrai. Tous les contrôles au vert, durée notée |
 | 5 | Couper une copie en plein milieu, puis la relancer |
@@ -58,6 +58,8 @@ Déjà fait en local le 29 décembre 2026, avec des données inventées aux vrai
 | 9 | Tu retires les deux clés de la production de l'iMac | Alvin | |
 
 Si la copie s'arrête, le message dit pourquoi et rien n'est écrit : on corrige, on relance. Si quelqu'un a écrit sur la recette pendant la copie, elle le voit et s'arrête aussi. Un document dont le fichier manque est nommé dans un fichier à part : on l'ajoute de nouveau dans Studio, on met l'ancien à la corbeille, on relance.
+
+Les modèles de mails et les signatures de chacun sont copiés aussi. Les mails de la recette, simulés, ne le sont pas, ni les fiches parties avec eux.
 
 La copie dit aussi ce qu'elle laisse de côté : une ville ou une fiche d'analyse créée sur la recette, un compte dont la fonction diffère. Elle range sur l'iMac une photo complète du suivi, à garder dans SharePoint avec l'export de Notion.
 
@@ -91,6 +93,7 @@ Toujours collées par toi, dans le fichier `.env.local` du dossier `capsul-studi
 
 ## 7. Après la bascule
 
+- **Les mails depuis Studio** : tant qu'Outlook n'est pas relié, les boutons « Mail » ouvrent Outlook, comme avant. Le réglage se fait quand tu veux, avant ou après (`docs/v2/sprint-5/reglage-outlook.md`).
 - **Une fois par mois**, la sauvegarde des documents : les sauvegardes de Supabase ne contiennent pas les fichiers. Une commande à lancer dans le Terminal, vers un dossier réservé aux admins ; elle demande la clé, ne l'enregistre pas, et ne copie que ce qui est nouveau.
 - **La recette** garde de vraies données de clients : la vider ou la supprimer quand la production a fait ses preuves, avec ton accord.
 - **Notion** reste en lecture seule trois mois, puis ses bases sont archivées et l'export rangé dans SharePoint.

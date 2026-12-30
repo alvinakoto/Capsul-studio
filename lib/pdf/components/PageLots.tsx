@@ -93,9 +93,11 @@ interface Props {
   immeuble: ImmeublePdf
   pageNumber: number
   contexte?: 'fiche' | 'rapport'
+  /** Fiche jointe à un mail : fond léger */
+  allegee?: boolean
 }
 
-export default function PageLots({ project, chargeNom, immeuble, pageNumber, contexte = 'fiche' }: Props) {
+export default function PageLots({ project, chargeNom, immeuble, pageNumber, contexte = 'fiche', allegee = false }: Props) {
   const { saisie, resultats, flux } = immeuble
   const lots = saisie.lots
   const surface = surfaceTotale(lots)
@@ -137,7 +139,7 @@ export default function PageLots({ project, chargeNom, immeuble, pageNumber, con
       </View>
 
       <View style={s.hero}>
-        <PdfBackground variant="bande" />
+        <PdfBackground variant="bande" leger={allegee} />
         <Text style={s.heroOver}>{"Composition de l'immeuble"}</Text>
         <Text style={s.heroTitle}>
           {[`${lots.length} lots`, surface ? `${euros(surface, false)} m² habitables` : null].filter(Boolean).join(' · ')}

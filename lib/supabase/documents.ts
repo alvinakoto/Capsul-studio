@@ -26,9 +26,21 @@ interface LigneDocument {
   created_at: string
   supprime_le: string | null
   supprime_par: string | null
+  email_id?: string | null
+  fiche_id?: string | null
 }
 
-const COLONNES = 'id, client_id, operation_id, categorie, nom, type_mime, taille_octets, confidentiel, ajoute_par, created_at, supprime_le, supprime_par'
+const COLONNES_SANS_MAILS = 'id, client_id, operation_id, categorie, nom, type_mime, taille_octets, confidentiel, ajoute_par, created_at, supprime_le, supprime_par'
+/** Avec le mail et la fiche d'analyse d'origine ; une base où v2_mails n'est pas encore appliquée ne les connaît pas. */
+let colonnes = `${COLONNES_SANS_MAILS}, email_id, fiche_id`
+
+/** Demande avec les colonnes des mails, puis sans elles si la base ne les a pas (42703), pour le reste de la visite. */
+async function avecColonnes<R extends { error: { code?: string } | null }>(demander: (colonnes: string) => PromiseLike<R>): Promise<R> {
+  const reponse = await demander(colonnes)
+  if (reponse.error?.code !== '42703' || colonnes === COLONNES_SANS_MAILS) return reponse
+  colonnes = COLONNES_SANS_MAILS
+  return demander(colonnes)
+}
 
 const ligneVersDocument = (l: LigneDocument): DocumentDossier => ({
   id: l.id,
@@ -43,6 +55,8 @@ const ligneVersDocument = (l: LigneDocument): DocumentDossier => ({
   creeLe: l.created_at,
   supprimeLe: l.supprime_le,
   supprimePar: l.supprime_par,
+  emailId: l.email_id ?? null,
+  ficheId: l.fiche_id ?? null,
 })
 
 // ─── Droits, tels que la base les applique ────────────────────────────────────
@@ -68,11 +82,13 @@ export interface CibleDocument {
  * opérations comprises) quand `operationId` est null.
  */
 export async function listerDocuments({ clientId, operationId }: CibleDocument): Promise<DocumentDossier[]> {
-  let requete = createClient().from('documents').select(COLONNES).eq('client_id', clientId).eq('statut', 'disponible')
-  if (operationId) requete = requete.or(`operation_id.eq.${operationId},operation_id.is.null`)
-  const { data, error } = await requete.order('created_at', { ascending: false })
+  const { data, error } = await avecColonnes((c) => {
+    let requete = createClient().from('documents').select(c).eq('client_id', clientId).eq('statut', 'disponible')
+    if (operationId) requete = requete.or(`operation_id.eq.${operationId},operation_id.is.null`)
+    return requete.order('created_at', { ascending: false })
+  })
   if (error) throw error
-  return (data as LigneDocument[]).map(ligneVersDocument)
+  return (data as unknown as LigneDocument[]).map(ligneVersDocument)
 }
 
 // ─── Dépôt ────────────────────────────────────────────────────────────────────
@@ -221,15 +237,15 @@ const REFUS = 'Modification refusée : seuls la personne qui a ajouté ce docume
 /** Colonnes modifiables d'un document, telles que la base les nomme. */
 export type ColonnesDocument = Partial<{ nom: string; categorie: CategorieDocument; operation_id: string | null; confidentiel: boolean }>
 
-const ecrire = async (id: string, colonnes: ColonnesDocument | { supprime_le: string | null }): Promise<DocumentDossier> => {
-  const [l] = await ecritureVerifiee(createClient().from('documents').update(colonnes).eq('id', id).select(COLONNES).abortSignal(reponseAttendue()), REFUS)
+const ecrire = async (id: string, modifiees: ColonnesDocument | { supprime_le: string | null }): Promise<DocumentDossier> => {
+  const [l] = await ecritureVerifiee(avecColonnes((c) => createClient().from('documents').update(modifiees).eq('id', id).select(c).abortSignal(reponseAttendue())), REFUS)
   prevenirDocuments()
-  return ligneVersDocument(l as LigneDocument)
+  return ligneVersDocument(l as unknown as LigneDocument)
 }
 
 /** Renomme, change de type, range ailleurs dans le dossier, rend confidentiel ou visible. */
-export const modifierDocument = (id: string, colonnes: ColonnesDocument) =>
-  ecrire(id, colonnes.nom === undefined ? colonnes : { ...colonnes, nom: nettoyerNom(colonnes.nom) })
+export const modifierDocument = (id: string, modifiees: ColonnesDocument) =>
+  ecrire(id, modifiees.nom === undefined ? modifiees : { ...modifiees, nom: nettoyerNom(modifiees.nom) })
 
 /** Met à la corbeille : l'heure et la personne sont posées par la base. */
 export const supprimerDocument = (id: string) => ecrire(id, { supprime_le: new Date().toISOString() })

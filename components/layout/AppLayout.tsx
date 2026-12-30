@@ -12,7 +12,9 @@ import { RechercheProvider } from './recherche'
 import { SuiviProvider } from './suivi'
 import { SuiviNavigation } from './retour'
 import { AjoutDocumentsProvider } from '@/components/documents/AjoutDocuments'
+import { EcrireMailProvider } from '@/components/mails/EcrireMail'
 import { NouvelleTacheProvider } from '@/components/taches/NouvelleTache'
+import type { ModeMails } from '@/lib/serveur/modeMails'
 
 const NO_SIDEBAR_PATHS = ['/login', '/inscription', '/mot-de-passe-oublie', '/reinitialiser-mot-de-passe']
 
@@ -23,18 +25,19 @@ const NO_SIDEBAR_PATHS = ['/login', '/inscription', '/mot-de-passe-oublie', '/re
  * (UtilisateurProvider) ; un compte inactif voit l'écran d'attente. Les
  * notifications du compte (compteur, bandeau des admins) et ce qui l'attend
  * (pastille d'« Aujourd'hui ») sont lus une fois aussi (NotificationsProvider,
- * AttenteProvider). La recherche, la saisie d'une tâche et l'ajout de documents
- * s'ouvrent de partout (RechercheProvider, NouvelleTacheProvider,
- * AjoutDocumentsProvider).
+ * AttenteProvider). La recherche, la saisie d'une tâche, l'ajout de documents et
+ * l'écriture d'un mail s'ouvrent de partout (RechercheProvider,
+ * NouvelleTacheProvider, AjoutDocumentsProvider, EcrireMailProvider).
+ * `mails` : comment partent les mails aux clients (lib/serveur/modeMails.ts).
  */
-export default function AppLayout({ children, suiviActif }: { children: React.ReactNode; suiviActif: boolean }) {
+export default function AppLayout({ children, suiviActif, mails }: { children: React.ReactNode; suiviActif: boolean; mails: ModeMails }) {
   const pathname = usePathname()
   const showSidebar = !NO_SIDEBAR_PATHS.includes(pathname)
 
   if (!showSidebar) return <>{children}</>
 
   return (
-    <SuiviProvider actif={suiviActif}>
+    <SuiviProvider actif={suiviActif} mails={mails}>
       <UtilisateurProvider>
         <Application suiviActif={suiviActif}>{children}</Application>
       </UtilisateurProvider>
@@ -53,6 +56,7 @@ function Application({ children, suiviActif }: { children: React.ReactNode; suiv
     <RechercheProvider>
     <NouvelleTacheProvider>
     <AjoutDocumentsProvider>
+    <EcrireMailProvider>
     <div className="flex min-h-screen">
       <a href="#contenu" className="cs-evitement">Aller au contenu</a>
       <Sidebar suiviActif={suiviActif} />
@@ -77,6 +81,7 @@ function Application({ children, suiviActif }: { children: React.ReactNode; suiv
       <SuiviClavier />
       <SuiviNavigation />
     </div>
+    </EcrireMailProvider>
     </AjoutDocumentsProvider>
     </NouvelleTacheProvider>
     </RechercheProvider>

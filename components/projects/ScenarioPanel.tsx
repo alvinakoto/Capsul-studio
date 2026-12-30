@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useMemo, useCallback, useRef } from 'react'
+import { useState, useMemo, useCallback, useRef, type ReactNode } from 'react'
 import { calculerScenario } from '@/lib/calculs/index'
 import { donneesProjet, donneesFinancement, donneesCharges, alerteApport } from '@/lib/calculs/depuisProjet'
 import AlerteApport from './AlerteApport'
+import type { EnvoiFiche } from '@/components/mails/EnvoyerFiche'
 import { updateProjectScenario } from '@/lib/supabase/projects'
 import { euros, eurosSigne, pct } from '@/lib/utils/format'
 import ProjectionChart from './ProjectionChart'
@@ -189,7 +190,7 @@ const SCENARIO_LABELS: Record<TypeScenario, string> = {
   lmnp_meuble: 'LMNP meublé', colocation: 'Colocation', courte_duree: 'Courte durée',
 }
 
-export default function ScenarioPanel({ project, lectureSeule = false }: { project: any; lectureSeule?: boolean }) {
+export default function ScenarioPanel({ project, lectureSeule = false, envoi }: { project: any; lectureSeule?: boolean; envoi?: EnvoiFiche }) {
   const initScenario = (project.scenario_type ?? 'lmnp_meuble') as TypeScenario
 
   const [scenarioType, setScenarioType] = useState<TypeScenario>(initScenario)
@@ -249,7 +250,6 @@ export default function ScenarioPanel({ project, lectureSeule = false }: { proje
   // ─── Rendu ────────────────────────────────────────────────────────────────
 
   return (
-    <fieldset disabled={lectureSeule} className="m-0 min-w-0 border-0 p-0">
     <section className="space-y-5">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <h2 className="cs-h2">Simulation</h2>
@@ -258,7 +258,8 @@ export default function ScenarioPanel({ project, lectureSeule = false }: { proje
 
       <div className="grid grid-cols-1 xl:grid-cols-[5fr_7fr] gap-5 items-start">
 
-        {/* ── Paramètres ── */}
+        {/* ── Paramètres : seuls désactivés en consultation, la fiche s'envoie et se télécharge ── */}
+        <fieldset disabled={lectureSeule} className="m-0 min-w-0 border-0 p-0">
         <div className="cs-card">
           <div className="p-[22px]">
             <h3 className="cs-h3">Scénario principal</h3>
@@ -319,6 +320,7 @@ export default function ScenarioPanel({ project, lectureSeule = false }: { proje
             )}
           </div>
         </div>
+        </fieldset>
 
         {/* ── Résultats ── */}
         <div className="space-y-5 min-w-0">
@@ -331,8 +333,7 @@ export default function ScenarioPanel({ project, lectureSeule = false }: { proje
                   scenarioType={scenarioType}
                   statut={statut}
                   onReessayer={() => { void enregistrerMaintenant() }}
-                  onTelecharger={telecharger}
-                  projectId={project.id}
+                  boutons={<BoutonsDocuments projectId={project.id} onTelecharger={telecharger} envoi={envoi} enregistrer={enregistrerMaintenant} />}
                 />
               </div>
               {result2 && comparaisonType && (
@@ -372,7 +373,6 @@ export default function ScenarioPanel({ project, lectureSeule = false }: { proje
         statut={statut}
       />
     </section>
-    </fieldset>
   )
 }
 
@@ -421,13 +421,13 @@ function ScenarioFieldsInputs({ prefix, type, fields, setField, large = false }:
   )
 }
 
-function ResultCard({ result, scenarioType, statut, onReessayer, onTelecharger, projectId }: {
+function ResultCard({ result, scenarioType, statut, onReessayer, boutons }: {
   result: any
   scenarioType: TypeScenario
   statut: StatutEnregistrement
   onReessayer: () => void
-  onTelecharger: (e: React.MouseEvent<HTMLAnchorElement>) => void
-  projectId: string
+  /** Bas de la carte : envoi au client et téléchargements. */
+  boutons: ReactNode
 }) {
   const s = result.scenario
   const cashflow: number = s.cashflowMensuel
@@ -518,7 +518,7 @@ function ResultCard({ result, scenarioType, statut, onReessayer, onTelecharger, 
         )}
       </div>
 
-      <BoutonsDocuments projectId={projectId} onTelecharger={onTelecharger} />
+      {boutons}
     </div>
   )
 }

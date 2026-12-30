@@ -190,8 +190,21 @@ export function effacerEtatsDuCompte() {
   effacer('onglet', (cle) => cle.startsWith('capsul.'))
 }
 
+/** Compte de cet onglet, tel que lu à l'ouverture de la page. */
+let compteOnglet: string | null = null
+
+/**
+ * Faux : un autre compte s'est connecté depuis, dans un autre onglet. Ce qui est à l'écran ici n'est pas à lui : ne plus rien
+ * garder. Rien d'écrit : le navigateur ne garde rien, on ne sait pas, et l'écran doit pouvoir dire qu'il ne garde rien.
+ */
+export const memeCompte = (): boolean => {
+  const dernier = lireBrut('appareil', CLE_COMPTE)
+  return compteOnglet === null || dernier === undefined || dernier === compteOnglet
+}
+
 /** Compte connecté connu (UtilisateurProvider) : un autre compte que le dernier efface ce qui lui était gardé. */
 export function verifierCompte(idCompte: string) {
+  compteOnglet = idCompte
   const dernier = lireBrut('appareil', CLE_COMPTE)
   if (dernier === idCompte) return
   if (dernier !== undefined) effacerEtatsDuCompte()

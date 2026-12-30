@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { ecritureVerifiee, EcritureRefusee } from '@/lib/supabase/ecriture'
 import type { Compte } from '@/lib/supabase/charge'
+import { adresseNue, erreurAdresse } from '@/lib/data/mails'
 import {
   LIBELLES_STATUT_CLIENT, estClientActif, type Exploitation, type Origine, type OrigineSaisie, type StatutClient, type TypeClient,
 } from '@/lib/data/suivi'
@@ -187,13 +188,12 @@ export interface SaisiePersonne {
 
 export const PERSONNE_VIDE: SaisiePersonne = { prenom: '', nom: '', telephone: '', pays: PAYS_PAR_DEFAUT, email: '' }
 
-/** Même règle que la contrainte de contacts.email, une fois l'adresse en minuscules et sans espaces autour. */
+/** Même règle que la contrainte de contacts.email. Une saisie passe par erreurAdresse, plus stricte : celle d'un envoi. */
 export const EMAIL_VALIDE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
-/** Adresse saisie → telle que la base l'attend (minuscules, sans espaces autour), null si vide. */
+/** Adresse saisie ou collée → telle que la base l'attend (minuscules, sans rien autour), null si vide. */
 export function normaliserEmail(saisie: string | null | undefined): string | null {
-  const email = (saisie ?? '').trim().toLowerCase()
-  return email || null
+  return adresseNue(saisie ?? '') || null
 }
 
 /** Personne enregistrée → saisie : le pays du numéro et le numéro écrit comme dans ce pays (« 06 12 34 56 78 »). */
@@ -217,8 +217,8 @@ export function erreursPersonne(p: SaisiePersonne): Partial<Record<keyof SaisieP
       ? 'Numéro non reconnu : 06 12 34 56 78. À l’étranger, choisissez d’abord le pays.'
       : `Numéro non reconnu (${pays.nom}, +${pays.indicatif}). Exemple : ${exempleTelephone(pays.code)}.`
   }
-  const email = normaliserEmail(p.email)
-  if (email && !EMAIL_VALIDE.test(email)) erreurs.email = 'Adresse invalide (exemple : prenom.nom@exemple.fr).'
+  const mail = normaliserEmail(p.email) ? erreurAdresse(p.email) : null
+  if (mail) erreurs.email = mail
   return erreurs
 }
 
@@ -613,6 +613,11 @@ export async function modifierPersonne(id: string, saisie: SaisiePersonne): Prom
     createClient().from('contacts').update(personneVersColonnes(saisie)).eq('id', id).select('id'),
     REFUS_PERSONNE,
   )
+}
+
+/** Pose l'adresse mail d'une personne, et rien d'autre : ce qu'un collègue vient de corriger sur elle reste. */
+export async function poserMail(id: string, email: string): Promise<void> {
+  await ecritureVerifiee(createClient().from('contacts').update({ email }).eq('id', id).select('id'), REFUS_PERSONNE)
 }
 
 export async function retirerPersonne(id: string): Promise<void> {

@@ -2,7 +2,7 @@
 
 import { useCallback, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { MessageCircleIcon, StarIcon, Trash2Icon } from 'lucide-react'
+import { CheckIcon, MessageCircleIcon, StarIcon, Trash2Icon } from 'lucide-react'
 import ActionsContact from './ActionsContact'
 import ChampsPersonne from './ChampsPersonne'
 import PastilleStatut from './PastilleStatut'
@@ -16,6 +16,7 @@ import { EtatBloc, ErreurBloc } from '@/components/suivi/blocs'
 import { ChampModifiable, EnteteEditeur, SectionPanneau, useEdition } from '@/components/suivi/edition'
 import { Ajouter, BoutonSection, CarteInfos, LienAjout, LigneInfo, PanneauxInfos, SectionInfos, TexteAjout, type DefinitionPanneau } from '@/components/suivi/fiche'
 import { resumeFiche } from '@/components/operations/EquipeOperation'
+import { phraseEnvoi } from '@/lib/data/documents'
 import { rechercheClient } from '@/lib/data/ficheClient'
 import { LIBELLES_ORIGINE, LIBELLES_TYPE_CLIENT } from '@/lib/data/suivi'
 import type { Ville } from '@/lib/data/villes'
@@ -53,6 +54,10 @@ export interface PropsInfosClient {
   onDelierFiche: (ficheId: string) => Promise<boolean>
   /** Première fiche liée à un client Libre : proposer « Sous proposition ». */
   proposition?: ReactNode
+  /** Dernier envoi de chaque fiche au client, par mail. */
+  envois: Map<string, string>
+  /** « Envoyer » une fiche ; absent : les mails partent d'Outlook, ou le client ne m'est pas modifiable. */
+  onEnvoyerFiche?: (ficheId: string) => void
 }
 
 /** Sections qui s'ouvrent en entier dans un panneau. */
@@ -323,20 +328,30 @@ function SectionNotes({ client, lectureSeule, onEnregistre }: PropsSection) {
 
 // ─── Fiches d'analyse ─────────────────────────────────────────────────────────
 
-function SectionFiches({ client, moi, comptes, fiches, mesFiches, retenues, lectureSeule, onLierFiche, onDelierFiche, proposition }: PropsSection) {
+function SectionFiches({ client, moi, comptes, fiches, mesFiches, retenues, lectureSeule, onLierFiche, onDelierFiche, proposition, envois, onEnvoyerFiche }: PropsSection) {
   return (
     <SectionInfos id="fiches" titre="Fiches d’analyse">
       {proposition}
       {fiches.map((f) => {
         const retenue = retenues.has(f.id)
+        const mienne = f.chargeId === moi?.id
+        const libre = !retenue && (!lectureSeule || mienne)
+        // Sans loyer, son PDF aurait des montants vides : on finit d'abord la simulation
+        const envoyer = onEnvoyerFiche && f.simulee ? (envois.has(f.id) ? 'Renvoyer' : 'Envoyer') : null
         return (
           <div key={f.id} className="border-b border-[var(--cs-line-soft)] py-2 last-of-type:border-b-0">
             <Link href={`/projets/${f.id}`} className="text-[13.5px] font-semibold hover:underline underline-offset-2 [overflow-wrap:anywhere]" style={{ color: 'var(--cs-navy)' }}>{f.nom}</Link>
             <p className="cs-hint">{resumeFiche(f, comptes)}{retenue && ' · retenue par une opération'}</p>
-            {!retenue && (!lectureSeule || f.chargeId === moi?.id) && (
+            {envois.has(f.id) && (
+              <p className="flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: 'var(--cs-pos)' }}>
+                <CheckIcon size={13} strokeWidth={2.8} aria-hidden="true" />{phraseEnvoi(envois.get(f.id)!)}
+              </p>
+            )}
+            {(envoyer || libre) && (
               <div className="flex flex-wrap gap-x-5">
-                {!lectureSeule && <Link href={`/operations/nouvelle?fiche=${f.id}`} className="cs-ajout">Créer l’opération</Link>}
-                {f.chargeId === moi?.id && (
+                {envoyer && <button type="button" aria-haspopup="dialog" className="cs-ajout" aria-label={`${envoyer} la fiche ${f.nom}`} onClick={() => onEnvoyerFiche?.(f.id)}>{envoyer}</button>}
+                {libre && !lectureSeule && <Link href={`/operations/nouvelle?fiche=${f.id}`} className="cs-ajout">Créer l’opération</Link>}
+                {libre && mienne && (
                   <button type="button" className="cs-ajout !text-[var(--cs-mist)] hover:!bg-[var(--cs-ivory)] hover:!text-[var(--cs-navy)]" aria-label={`Délier la fiche ${f.nom}`} onClick={() => void onDelierFiche(f.id)}>Délier</button>
                 )}
               </div>

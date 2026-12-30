@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import AppLayout from "@/components/layout/AppLayout";
 import { suiviActif } from "@/lib/drapeauSuivi";
+import { modeMails } from "@/lib/serveur/modeMails";
 
 // Montserrat servie depuis le dépôt (app/fonts/, voir son README) : next/font/google la
 // téléchargeait chez Google à chaque construction, et une construction Vercel a échoué faute
@@ -44,7 +45,7 @@ export default function RootLayout({
   return (
     <html lang="fr" className={`${montserrat.variable} h-full antialiased`} data-suivi={suivi ? "" : undefined}>
       <body className="min-h-full flex flex-col bg-capsul-ivory">
-        <AppLayout suiviActif={suivi}>{children}</AppLayout>
+        <AppLayout suiviActif={suivi} mails={modeMails()}>{children}</AppLayout>
       </body>
     </html>
   );

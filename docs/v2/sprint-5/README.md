@@ -6,7 +6,7 @@ Pour Alvin. Plan validé le 28 décembre 2026, avec ses cinq réponses (section 
 |---|---|
 | **1. Documents** : migration `v2_documents`, écrans, fiche gardée en PDF | écrite et vérifiée le 28 décembre, sur une copie locale aux données inventées, avec le vrai service de stockage de Supabase ; migration sur la recette le même jour ; **recette d'Alvin faite le 29 décembre 2026** ; essais 3, 4 et 7 vérifiés en local seulement (section 7.2) |
 | **2. Les 300 fichiers de Notion**, puis la répétition complète de la bascule sur une base jetable | scripts écrits et répétés en local le 29 décembre 2026, avec des données inventées (section 9) ; restent les vrais fichiers sur la recette, puis la répétition, avec ton accord |
-| **3. Mails Outlook** depuis Studio | à faire ; la bascule n'attend pas cette étape |
+| **3. Mails Outlook** depuis Studio | plan validé le 30 décembre 2026 ; écrite et vérifiée en local, avec un faux Microsoft (section 10) ; migration sur la recette le même jour ; restent ta recette en envoi simulé, puis le réglage chez Microsoft (`reglage-outlook.md`) ; la bascule n'attend pas cette étape |
 
 ## 1. Les cinq choix (validés)
 
@@ -171,7 +171,128 @@ Tests : `test/reprise-fichiers.ts` (72) et `test/reprise-notion.ts` (154).
 4. **Pas de `pg_dump`.** La copie n'écrit que dans des tables vides (et met à jour les modèles de tâches), sans toucher les fiches ni les photos. La sauvegarde quotidienne de Supabase, la recette gardée intacte et la photo du suivi que la copie range sur l'iMac suffisent.
 
 ### 9.5 La suite, pas à pas
-1. Tu signes l'accord de protection des données de Supabase, puis tu colles la clé secrète de la recette sur l'iMac (`docs/v2/bascule.md`, section 6).
+1. Tu colles la clé secrète de la recette sur l'iMac (`docs/v2/bascule.md`, section 6). L'accord de protection des données de Supabase fait partie de leurs conditions : rien à signer.
 2. Je relance la lecture de Notion et l'import sur la recette : nouveaux cas à trancher, simulation, ton accord, écriture.
 3. Même chose pour les fichiers : simulation, ton accord, rangement. Tu ouvres trois documents sur la preview.
 4. Je crée la base jetable, avec ton accord, et je répète la bascule avec les vraies données. Elle est supprimée ensuite.
+
+## 10. Étape 3 : les mails Outlook
+
+### 10.1 Ce que l'équipe voit
+
+**Une seule fenêtre, ouverte de partout** : le bouton « Mail » d'un client, « Écrire un mail » dans le menu d'une opération, « Envoyer » sur une fiche d'analyse du client, « Envoyer à Nora et Hugo » sur la page de la fiche, « Écrire le mail » sur les trois tâches qui en demandent un.
+
+- **Le mail est déjà écrit.** Trois modèles de base : Proposition, Documents à fournir, Satisfaction. Studio remplit les prénoms, le nombre et la liste des biens, la ville, l'adresse. Le texte suit : une fiche retirée, « Deux biens » devient « Un bien ».
+- **Chacun a ses modèles.** « Modifier » change le texte pour ses prochains mails, sans toucher à celui des collègues. « Garder ce texte comme modèle » en ajoute un à sa liste. « Revenir au texte de base » reste possible.
+- **Les fiches se joignent toutes seules**, en version allégée : 0,5 à 0,8 Mo au lieu de 6 à 9, même présentation. Avec « Proposition », celles qui n'ont jamais été envoyées sont jointes d'office (trois au plus), si leur simulation est faite. Une fiche corrigée pendant qu'on écrit se refait avant de partir ; une fiche que le client a déjà reçue le dit.
+- **Un passage entre crochets oublié** arrête l'envoi, et le curseur s'y place. « Envoyer tel quel » les cite tous avant de laisser partir.
+- **La signature** : chacun met son image (PNG). En attendant, ses coordonnées partent en texte.
+- **Rien ne part à moitié.** Ce qui ne peut pas partir reste dans le mail, en rouge, avec sa raison : un document retiré du dossier, une fiche dont la simulation est à terminer, une personne sans adresse, ou dont l'adresse est mal écrite. L'envoi attend que la personne tranche. Réglé entre-temps, tout redevient normal ; Studio ne retire jamais rien tout seul.
+- **Le dossier est relu juste avant l'envoi.** Une adresse corrigée par un collègue est la bonne, un prénom corrigé suit dans le texte, et Studio le dit avant de laisser partir.
+- **Rien ne se perd.** Fenêtre fermée, page rechargée, envoi refusé : le texte attend 7 jours sur l'appareil, avec ce qui était tapé sans être posé. Ouverte autrement sur le même dossier, la fenêtre propose de le reprendre. Un mail effacé d'un appui de trop se remet.
+
+**Après l'envoi** : le mail est dans les éléments envoyés d'Outlook, dans le fil du client et de l'opération, et se relit en entier. Chaque fiche dit « Envoyée le 12 déc. ». Les PDF envoyés sont dans les documents, sous « Fiches envoyées par mail ». Un client Libre est proposé en Sous proposition. La tâche se coche ; en recette, où rien ne part, à toi de la cocher.
+
+### 10.2 Qui lit quoi
+
+| | Le mail en entier | « Mail envoyé au client », sans objet ni adresse |
+|---|---|---|
+| Son auteur, le chargé du client, les référents de ses opérations, les admins | oui | |
+| Le reste de l'équipe | | oui |
+
+Les fiches envoyées restent des documents ordinaires du dossier : toute l'équipe les ouvre. Un modèle et une signature ne sont lus que par leur propriétaire.
+
+### 10.3 Un mail ne part jamais deux fois
+
+- Chaque fenêtre a sa clé. Un double clic, une page rechargée ou une demande répétée après une coupure retrouvent le premier envoi, sans en faire un second.
+- Studio ne recommence de lui-même que si Microsoft répond qu'il n'a rien fait.
+- Réseau coupé pendant l'envoi : dès qu'il revient, Studio va voir de lui-même si le mail est parti, et le dit.
+- Sans réponse sûre, le mail est **incertain**. Studio ne le renvoie pas : la personne regarde ses éléments envoyés, puis dit « il est parti » ou « le reprendre ». « Le reprendre » attend deux minutes, le temps que Microsoft range le mail. Tant que ce n'est pas tranché, un bandeau le rappelle sur le dossier ; dit trop vite, il se corrige pendant une heure.
+- Texte retouché après une réponse perdue : Studio compare avec ce qui est parti. Il ne dit jamais « envoyé » d'une correction que le client n'a pas reçue.
+- Page ouverte avant un changement de réglage (essai, puis vrai envoi) : le serveur refuse et demande de la recharger. Studio n'annonce jamais un essai pour un mail qui partirait.
+- Un mail accepté par Microsoft n'est pas toujours remis : une adresse fausse revient dans la boîte de la personne, comme pour un mail tapé dans Outlook.
+
+### 10.4 La base : `v2_mails`
+
+- `emails` : pièces, envoi simulé, référence de Microsoft, statut « incertain ». La base pose l'expéditeur et l'auteur ; elle refuse un destinataire qui n'est pas une personne du client, une pièce d'un autre client ou illisible, et plus de 30 mails par heure.
+- `documents` : `email_id` (parti avec ce mail), `fiche_id` (fiche d'analyse d'origine) et `fiche_version` (ce que la fiche était alors : c'est elle qui empêche de dire « envoyé » d'une fiche corrigée après coup). Une fiche préparée puis abandonnée disparaît dans la nuit.
+- `modeles_mails` et `signatures_mails` : une personne, ses lignes.
+- `noter_envoi_mail` (serveur seulement) et `trancher_envoi_mail` (auteur seulement).
+- Le mail du lundi des admins compte les mails non partis ; la page Notifications en donne la raison.
+
+Annulation : `annulation_mails`, la première de toutes (`supabase/retour_arriere/README.md`, section 21).
+
+### 10.5 Côté code (importer, ne jamais recopier)
+
+- **Règles sans écran** : `lib/data/mails.ts` (modèles, champs, poids, HTML, phrases), `lib/data/signature.ts`, `lib/data/societe.ts` (coordonnées de Capsul France, aussi pour la fiche PDF).
+- **La fenêtre** : `useEcrireMail()` (`components/mails/EcrireMail.tsx`), comme `useAjoutDocuments()`. `null` : l'envoi est éteint, les boutons ouvrent Outlook.
+- **Son état, en un seul endroit** : `components/mails/redaction.ts`, sans écran ni réseau, donc testable. Tout ce que la personne a écrit, choisi ou tapé y est, et tout ce qui le change passe par ses règles : modèle enregistré, fichier rangé, dossier relu (`confronter()`). Il dit ce qu'elle veut envoyer ; ce qui ne peut pas partir s'en déduit (`indisponible()`, `sansAdresse()`) et retient l'envoi (`obstacle()`). `useRedaction.ts` le fait vivre (brouillon, préparation des fiches, envoi), `Redaction.tsx` l'affiche. Une réponse qui arrive tard s'ajoute à l'état du moment, jamais à celui d'avant.
+- **Le clavier** : `components/mails/clavier.ts`. Studio ne le pose jamais sur une croix, mais sur sa pastille : sinon, une phrase tapée après un envoi refusé retire une pièce à chaque espace. Entrée tenue, ou pressée deux fois, n'agit pas sur ce qui vient de le prendre.
+- **Une seule règle d'adresse** : `adresseNue()` (collée avec un nom, des chevrons ou un point-virgule) et `erreurAdresse()`, pour une personne comme pour une copie, dans la fenêtre comme sur une fiche client. Deux adresses collées pour une personne sont refusées : rien ne dit laquelle est la bonne.
+- **Fiche prête à partir** : `FicheResume.simulee`, la même réponse que le simulateur (`immeubleChiffre()` pour un immeuble).
+- **Lectures et écritures** : `lib/supabase/mails.ts`. `envoyerEtSuivre()` sait toujours quoi répondre, même quand la réponse du serveur se perd.
+- **Serveur** : `lib/serveur/envoyerMail.ts`, `lib/microsoft/graph.ts`, `lib/serveur/allegerFiche.ts`, `lib/serveur/imageSignature.ts`. Routes sous `app/api/mails/`, qui refusent si un autre compte s'est connecté dans le navigateur (`lib/serveur/sessionMail.ts`).
+- **Allumer ou éteindre** : `MAILS_OUTLOOK` (`lib/serveur/modeMails.ts`). Absente : rien ne part de Studio. `simulation` : tout sauf l'envoi. `essai` : un vrai mail, d'une boîte vers elle-même. `reel` : en production seulement, simulé partout ailleurs. Un changement demande un redéploiement, et les pages déjà ouvertes demandent à être rechargées.
+- **Essayer sans Microsoft** : `npx tsx test/faux-microsoft.ts 4020`, puis Studio avec `MICROSOFT_ESSAI_URL` (ignorée sur Vercel).
+
+### 10.6 Ce que j'ai choisi, à valider
+
+1. **L'auteur relit aussi ses mails**, en plus du chargé, des référents et des admins. Sans ça, quelqu'un qui écrit pour un collègue ne retrouverait pas son propre mail.
+2. **Les fiches envoyées s'ouvrent pour toute l'équipe**, comme tout document ordinaire. Le mail qui les portait, non.
+3. **Les modèles sont personnels.** Chacun part de mes textes et en fait ce qu'il veut ; changer un texte de base pour tout le monde passe par moi.
+4. **La liste des documents demandés est ma proposition** : trois bulletins de salaire, deux avis d'imposition, trois relevés de compte, les tableaux d'amortissement. Pas de pièce d'identité : elles ne se gardent pas dans Studio.
+5. **2,7 Mo de pièces par mail**, au lieu des 3 Mo de la spécification : le texte et la signature comptent aussi dans la limite de Microsoft.
+6. **« Passer en Sous proposition » se propose après l'envoi**, pour un client Libre. Jamais tout seul.
+7. **Un mail non parti se dit aux admins** : sur la page Notifications, avec sa raison, et dans le mail du lundi.
+8. **30 mails par heure et par personne**, au plus : un garde-fou, pas une gêne.
+
+### 10.7 Les vérifications
+
+```bash
+bash test/rls/lancer.sh               # banc complet : 1168 tests, 0 échec (23_mails : 137)
+bash test/rls/essai_sur_existant.sh   # 81 vérifications, 0 échec
+npx tsx test/mails.ts                 # 190 : modèles, champs, adresses, poids, HTML, la fenêtre, le clavier, réponses perdues
+npx tsx test/mails-serveur.ts         # 54 : l'envoi, avec un faux Microsoft
+# Le réglage chez Microsoft, avec un faux Exchange : 22
+docker run --rm -v "$PWD":/depot mcr.microsoft.com/powershell:lts-ubuntu-22.04 pwsh -NoLogo -File /depot/test/regler-outlook.ps1
+```
+
+- **Relectures indépendantes**, reprises jusqu'à ce qu'il ne reste rien qui gêne l'équipe : 33 constats (base et droits, serveur et Microsoft, écrans), puis 18, 17 et 12 sur la fenêtre. Tous corrigés et rejoués ; les derniers ont chacun un scénario, qui échoue sur la version d'avant. Les plus gros : un mail pouvait partir sans une pièce encore en préparation, une phrase écrite à la main changeait en joignant une fiche, un texte corrigé après une coupure était dit envoyé sans l'être, une phrase tapée après un refus retirait les pièces une à une, deux adresses collées d'un coup n'en gardaient qu'une au hasard.
+- **Les autres tests**, tous au vert : opérations 167, reprise Notion 155 et fichiers 72 (avec leurs bases), suivi 144, documents 118, Gantt 78, fil 68, « Aujourd'hui » 52, notifications 38, surfaces 37, partenaires 36, mail du matin 36, tâches 35, moteur de calcul.
+- **Pannes d'envoi**, dans le navigateur, avec un faux Microsoft : boîte refusée, trop de demandes, panne, coupure en plein envoi, réponse perdue, réseau coupé, double clic, page rechargée pendant l'envoi, session expirée, deux comptes dans un même navigateur. Jamais deux mails, jamais un texte perdu.
+- **Navigateur**, ordinateur et téléphone, base locale aux données inventées et vrais droits : 405 contrôles. De 320 à 1 280 px, aucun débordement. Accessibilité (axe-core, WCAG 2.2 AA) : 40 états, aucun défaut.
+- **Drapeau éteint** : 33 captures comparées au pixel près, aucune différence. **Suivi allumé, mails éteints** : 36 captures, aucune différence visible, avec la migration comme sans. **Mails allumés, base sans la migration** : tout s'ouvre, et l'envoi dit qu'il n'est pas parti.
+- **Pas vérifiable en local** : la vraie boîte Outlook, et l'apparence du mail chez Gmail et sur iPhone. C'est l'étape 5 du réglage.
+
+### 10.8 Mise en place sur la recette, puis ta recette
+
+Fait le 30 décembre 2026, avec ton accord, dans cet ordre :
+1. la migration `v2_mails` sur la recette (version `20261230191052`, texte identique au fichier) ;
+2. un client d'essai inventé, « ESSAI Mails » (Camille et Sacha, deux fiches d'analyse) : la recette n'a aucune fiche, elles vivent en production ;
+3. la variable `MAILS_OUTLOOK` à `simulation`, sur la preview de la branche ; et deux adresses de clients finissant par un point, corrigées ;
+4. le code.
+
+**Rien ne part de Studio** : tout se passe comme pour de vrai, sauf l'envoi.
+
+| | Ce que tu fais | Ce que tu dois voir |
+|---|---|---|
+| 1 | Fiche « 12 rue de l'Essai » : ajoute deux photos. Puis, sur sa page, « Envoyer à Camille et Sacha » | Le mail est déjà écrit, la fiche jointe avec son poids. Touche-la : c'est ce que le client recevra, photos nettes |
+| 2 | Ferme. Sur le client « ESSAI Mails », « Mail », puis « Proposition » | Deux biens, deux fiches. Retire une fiche : le texte dit « Un bien » |
+| 3 | « Modifier » à côté des modèles : change une phrase, « Enregistrer ». Ouvre un mail pour un autre client | Ta phrase y est. « Revenir au texte de base » l'enlève de tes prochains mails ; pour celui qui est ouvert, Studio te demande |
+| 4 | Écris ton propre texte, puis « Garder ce texte comme modèle » et donne-lui un nom | Il s'ajoute à ta liste, les prénoms redevenus un passage que Studio remplit |
+| 5 | « Ma signature », puis ton image | Au bas du texte, lisible |
+| 6 | Modèle « Documents à fournir », « Envoyer » sans rien changer | L'envoi s'arrête sur « [lien de la fiche de renseignements] » |
+| 7 | Ferme en pleine écriture, rouvre | Ton texte t'attend |
+| 8 | « À faire » du client, tâche « Envoyer une première sélection de biens par mail », « Écrire le mail ». Coche « Marquer la tâche comme faite », puis envoie | « Mail simulé à Camille et Sacha : rien n'est parti. » La tâche est faite, « Passer en Sous proposition » est proposé. Dans le fil, le mail se relit. Les fiches disent « Envoyée … », leurs PDF sont sous « Fiches envoyées par mail » |
+| 9 | Le même client avec le compte d'Enzo | « Mail simulé au client », sans objet ni texte |
+| 10 | Sur l'iPhone, le même client, « Mail » | Tout se lit et s'écrit sans zoomer ; « Envoyer » reste au-dessus du clavier |
+
+Le client d'essai et ses mails s'effacent ensuite, avec ton accord.
+
+### 10.9 Pour de vrai
+
+1. **Le réglage chez Microsoft**, une fois ta recette faite : `reglage-outlook.md`. D'abord avec ta boîte seulement, d'elle vers elle-même.
+2. **En production** : `v2_mails` après `v2_documents`, comme les autres migrations. Sans la variable `MAILS_OUTLOOK`, rien ne change pour l'équipe : les boutons « Mail » ouvrent Outlook.
+3. **Après la bascule**, l'envoi réel s'allume (étape 6 du réglage), puis chacun met sa signature.
+
+Il te reste à donner, quand tu les as : **les signatures en PNG** (une par personne) et **le lien de la fiche de renseignements**, que j'écrirai dans le modèle.

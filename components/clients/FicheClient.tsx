@@ -13,6 +13,9 @@ import PastilleStatut from './PastilleStatut'
 import { Alerte } from './champs'
 import CarteDocuments from '@/components/documents/CarteDocuments'
 import ZoneDepot from '@/components/documents/ZoneDepot'
+import { useEcrireMail } from '@/components/mails/EcrireMail'
+import { MailsIncertains } from '@/components/mails/EnvoiIncertain'
+import type { AmorceMail } from '@/components/mails/redaction'
 import FilActivite from '@/components/operations/FilActivite'
 import { BoutonAppel, BoutonWhatsapp, personneAAppeler } from '@/components/suivi/contact'
 import { ChampModifiable } from '@/components/suivi/edition'
@@ -21,8 +24,9 @@ import { useNouvelleTache } from '@/components/taches/NouvelleTache'
 import TachesOperation from '@/components/taches/TachesOperation'
 import { ElementMenu, LienMenu, MenuActions, SeparateurMenu } from '@/components/ui/menu'
 import type { ContexteFil } from '@/lib/data/activites'
-import { rangerDocuments, type DocumentDossier } from '@/lib/data/documents'
+import { envoisDesFiches, rangerDocuments, type DocumentDossier } from '@/lib/data/documents'
 import { LIBELLES_MANQUE, manquesClient, rechercheClient, resumeOperations, trierOperationsClient, type ManqueClient } from '@/lib/data/ficheClient'
+import { destinatairesLisibles } from '@/lib/data/mails'
 import { nomMention } from '@/lib/data/mentions'
 import { LIBELLES_ORIGINE, LIBELLES_TYPE_CLIENT } from '@/lib/data/suivi'
 import type { Tache } from '@/lib/data/taches'
@@ -35,6 +39,7 @@ import {
   delierFiche, fichesRetenues, lierFiche, liensEcrire, listerFichesClient, listerMesFichesLibres, listerOperationsClient, messageErreurOperation,
   type Evenement, type FicheResume, type LigneTableau,
 } from '@/lib/supabase/operations'
+import type { MailDossier } from '@/lib/supabase/mails'
 import type { Partenaire } from '@/lib/supabase/partenaires'
 import { surTachesModifiees } from '@/lib/supabase/taches'
 import { dateLongue } from '@/lib/utils/dates'
@@ -42,6 +47,7 @@ import { euros } from '@/lib/utils/format'
 import { afficherTelephone, lienTel } from '@/lib/utils/telephone'
 import { useDocumentsDossier } from '@/lib/hooks/documentsDossier'
 import { parmi, useEtatGarde } from '@/lib/hooks/etatGarde'
+import { useMailsDossier } from '@/lib/hooks/mailsDossier'
 import { useTachesDossier } from '@/lib/hooks/tachesDossier'
 import { Nom } from '@/components/ui/nom'
 
@@ -76,6 +82,8 @@ interface Props {
   tachesInitiales: Tache[]
   /** Ses documents et ceux de ses opérations ; null : leur lecture a échoué. */
   documentsInitiaux: DocumentDossier[] | null
+  /** Mails qu'on a le droit de lire, opérations comprises. */
+  mailsInitiaux: MailDossier[]
   /** Commentaire à montrer, ou tâche à ouvrir, à l'arrivée (lien d'une notification). */
   activiteCiblee?: number | null
   tacheCiblee?: string | null
@@ -89,7 +97,7 @@ const validerOnglet = parmi<OngletFiche>(ONGLETS)
 
 export default function FicheClient({
   clientInitial, moi, comptes, villes, partenaires: partenairesInitiaux, parrains, cree, statutInitial, intervient, operations: operationsInitiales,
-  fiches: fichesInitiales, mesFiches: mesFichesInitiales, retenues: retenuesInitiales, filInitial, tachesInitiales, documentsInitiaux, activiteCiblee = null, tacheCiblee = null,
+  fiches: fichesInitiales, mesFiches: mesFichesInitiales, retenues: retenuesInitiales, filInitial, tachesInitiales, documentsInitiaux, mailsInitiaux, activiteCiblee = null, tacheCiblee = null,
   onTitre,
 }: Props) {
   const [client, setClient] = useState(clientInitial)
@@ -108,6 +116,9 @@ export default function FicheClient({
   const { taches, relire: relireTaches, remplacer: remplacerTaches } = useTachesDossier({ clientId: clientInitial.id }, tachesInitiales)
   const { documents, relire: relireDocuments, remplacer: remplacerDocument } = useDocumentsDossier({ clientId: clientInitial.id, operationId: null }, documentsInitiaux)
   const nomsDocuments = useMemo(() => rangerDocuments(documents ?? [], null).dossier.map((d) => d.nom), [documents])
+  const envois = useMemo(() => envoisDesFiches(documents ?? []), [documents])
+  const { mails, relire: relireMails } = useMailsDossier({ clientId: clientInitial.id, operationId: null }, mailsInitiaux)
+  const ouvrirMail = useEcrireMail()
   const ouvrirNouvelleTache = useNouvelleTache()
   const [tacheOuverte, setTacheOuverte] = useState<string | null>(tacheCiblee)
   const [cibleVue, setCibleVue] = useState(tacheCiblee)
@@ -189,7 +200,8 @@ export default function FicheClient({
     nomFiche: (id) => fiches.liees.find((f) => f.id === id)?.nom ?? null,
     nomClient: (id) => (id === client.id ? client.nom : null),
     document: (id) => documents?.find((d) => d.id === id) ?? null,
-  }), [comptes, partenaires, villes, fiches.liees, client.id, client.nom, documents])
+    mail: (id) => { const m = mails.find((x) => x.id === id); return m ? { ...m, a: destinatairesLisibles(m.destinataires, client.personnes) } : null },
+  }), [comptes, partenaires, villes, fiches.liees, client.id, client.nom, client.personnes, documents, mails])
   const nomOperation = useCallback((id: string) => operations.find((o) => o.id === id)?.adresse ?? null, [operations])
   const nomDossier = useCallback((id: string | null) => {
     const adresse = id && nomOperation(id)
@@ -223,24 +235,26 @@ export default function FicheClient({
 
   const appel = personneAAppeler(client.personnes)
   const autresAppels = client.personnes.filter((p) => p.telephone && p.id !== appel?.id)
-  const mails = liensEcrire(client.personnes.map((p) => p.email ?? ''), '')
+  const liensMail = liensEcrire(client.personnes.map((p) => p.email ?? ''), '')
   const resume = resumeOperations(operations)
   const cherche = rechercheClient(client, villes)
   const apporteur = apporteurDuClient(client, partenaires, parrains)
 
-  const boutonMail = (icone: boolean) => mails && (
-    <a href={mails.mailto} className={`cs-btn shrink-0 ${icone ? 'w-[52px] px-0' : ''}`} aria-label={`Écrire un mail à ${client.nom}`}>
-      <MailIcon size={icone ? 19 : 15} strokeWidth={2} aria-hidden="true" />
-      {!icone && 'Mail'}
-    </a>
-  )
+  // Depuis Studio si l'envoi est allumé et que je peux modifier le client ; sinon dans Outlook, comme avant
+  const mail: Pick<AmorceMail, 'client' | 'onClient'> | undefined = ouvrirMail && peutModifier ? { client: { id: client.id, nom: client.nom }, onClient: onEnregistre } : undefined
+  const boutonMail = (icone: boolean) => {
+    const classe = `cs-btn shrink-0 ${icone ? 'w-[52px] px-0' : ''}`
+    const contenu = <><MailIcon size={icone ? 19 : 15} strokeWidth={2} aria-hidden="true" />{!icone && 'Mail'}</>
+    if (mail && ouvrirMail) return <button type="button" aria-haspopup="dialog" className={classe} aria-label={`Écrire un mail à ${client.nom}`} onClick={() => ouvrirMail(mail)}>{contenu}</button>
+    return liensMail && <a href={liensMail.mailto} className={classe} aria-label={`Écrire un mail à ${client.nom}`}>{contenu}</a>
+  }
   const menu = (
     <MenuActions libelle="Autres actions">
       {autresAppels.map((p) => (
         <LienMenu key={p.id} icone={PhoneIcon} href={lienTel(p.telephone!)} detail={afficherTelephone(p.telephone!)}>Appeler {nomPersonne(p) || 'l’autre personne'}</LienMenu>
       ))}
-      {mails && <LienMenu icone={MailIcon} href={mails.outlook} externe>Écrire depuis Outlook sur le web</LienMenu>}
-      {(autresAppels.length > 0 || mails) && (peutModifier || moi?.actif) && <SeparateurMenu />}
+      {liensMail && <LienMenu icone={MailIcon} href={liensMail.outlook} externe>Écrire depuis Outlook sur le web</LienMenu>}
+      {(autresAppels.length > 0 || liensMail) && (peutModifier || moi?.actif) && <SeparateurMenu />}
       {ouvrirNouvelleTache && <ElementMenu icone={ListTodoIcon} onChoisir={() => ouvrirNouvelleTache({ dossier })}>Nouvelle tâche</ElementMenu>}
       {peutModifier && <LienMenu icone={HousePlusIcon} href={`/operations/nouvelle?client=${client.id}`}>Nouvelle opération</LienMenu>}
       {moi?.actif && <LienMenu icone={FilePlusIcon} href={`/projets/nouveau?client=${client.id}`}>Nouvelle fiche d’analyse</LienMenu>}
@@ -311,6 +325,7 @@ export default function FicheClient({
       <div className="mt-4 space-y-3 empty:hidden">
         {cree && <Alerte ton="succes">Client créé. Un clic sur une info la complète : critères, notes, autres personnes. Tout s’enregistre au fil de la saisie.</Alerte>}
         {erreur && <Alerte ton="erreur">{erreur}</Alerte>}
+        <MailsIncertains mails={mails} moi={moi?.id ?? null} onTranche={() => void relireMails()} />
         {lectureSeule && (
           <Alerte ton="attention">
             {moi && !moi.actif
@@ -352,7 +367,7 @@ export default function FicheClient({
               <TachesOperation
                 taches={taches} etape={null} moi={moi} comptes={comptes} peutModifier={peutModifier} dossier={dossier} nomsDocuments={nomsDocuments}
                 onEcrites={remplacerTaches} onRelire={() => void relireTaches()} ouverte={tacheOuverte} onOuverte={ouvrirTache}
-                onVoirCommentaire={(id) => setCommentaire({ id })}
+                onVoirCommentaire={(id) => setCommentaire({ id })} mail={mail}
               />
             )}
             <FilActivite
@@ -376,7 +391,8 @@ export default function FicheClient({
               panneau={panneau} ouvrir={setPanneau}
               client={client} statutAffiche={statutAffiche} moi={moi} comptes={comptes} villes={villes} partenaires={partenaires} onPartenaireCree={ajouterPartenaire}
               parrains={parrains} fiches={fiches.liees} mesFiches={fiches.libres} retenues={fiches.retenues} lectureSeule={lectureSeule} peutReattribuer={peutReattribuer}
-              onEnregistre={onEnregistre} onLierFiche={lier} onDelierFiche={(id) => agirSurFiches(() => delierFiche(id))}
+              onEnregistre={onEnregistre} onLierFiche={lier} onDelierFiche={(id) => agirSurFiches(() => delierFiche(id))} envois={envois}
+              onEnvoyerFiche={mail && ouvrirMail ? (ficheId) => ouvrirMail({ ...mail, modele: 'proposition', ficheId }) : undefined}
               proposition={proposerSousProposition && (
                 <Alerte ton="succes" className="my-2">
                   <span className="block">Première fiche liée : passer le client en Sous proposition ?</span>

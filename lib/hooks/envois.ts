@@ -13,6 +13,9 @@ export interface Envoi {
   id: string
   /** Nom du fichier choisi, puis de celui qui part (« IMG_1234.HEIC » devient « IMG_1234.jpg »). */
   fichier: string
+  /** Type et poids du fichier qui part, une fois arrivé. */
+  mime: string | null
+  taille: number
   image: boolean
   /** null : à choisir. */
   categorie: CategorieDocument | null
@@ -68,7 +71,7 @@ export class FileEnvois {
       const image = this.acces.estPhoto(f)
       const refus = this.refus(f, image)
       if (!refus) this.fichiers.set(id, f)
-      return { id, fichier: f.name, image, categorie: categorie ?? devinerCategorie(f.name), etat: refus ? 'refuse' : 'attente', part: 0, erreur: refus }
+      return { id, fichier: f.name, mime: null, taille: f.size, image, categorie: categorie ?? devinerCategorie(f.name), etat: refus ? 'refuse' : 'attente', part: 0, erreur: refus }
     })
     this.poser([...this.liste, ...nouveaux])
     this.avancer()
@@ -139,7 +142,7 @@ export class FileEnvois {
         if (arret.signal.aborted) return finir({})
         try {
           await this.acces.envoyer({ id, fichier, ...format }, { signal: arret.signal, onAvancement: (part) => { if (!arret.signal.aborted) this.changer(id, { part }) } })
-          return finir({ etat: 'pret', part: 1 })
+          return finir({ etat: 'pret', part: 1, mime: format.mime, taille: fichier.size })
         } catch (err) {
           if (essai > 1 || !this.acces.estCoupure(err)) throw err
           await this.acces.attendre(PAUSE)

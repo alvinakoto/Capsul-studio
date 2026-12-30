@@ -37,7 +37,8 @@ class Annulation extends Error {}
 /** Des dépendants vers ce dont ils dépendent ; les modèles de tâches restent, ils étaient là avant. */
 const ORDRE = [
   'public.taches', 'public.documents', 'public.activites', 'public.operation_partenaires', 'public.operation_membres', 'public.operations',
-  'public.client_villes', 'public.contacts', 'public.clients', 'public.partenaires', 'reprise.anomalies', 'reprise.correspondances', 'reprise.notion_brut',
+  'public.client_villes', 'public.contacts', 'public.clients', 'public.partenaires', 'public.modeles_mails', 'public.signatures_mails',
+  'reprise.anomalies', 'reprise.correspondances', 'reprise.notion_brut',
 ] as const
 
 export async function retirerCopie(cible: string, { photo, stockage, appliquer }: { photo: PhotoCopie; stockage: Stockage; appliquer: boolean }): Promise<BilanRetraitCopie> {

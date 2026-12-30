@@ -10,9 +10,10 @@ import OrigineClient from './OrigineClient'
 import { Alerte, Champ, Puce, Section, Selecteur, decritPar, styleErreur } from './champs'
 import { peutEtreCharge, type Compte } from '@/lib/supabase/charge'
 import type { Partenaire } from '@/lib/supabase/partenaires'
+import { adresseValide } from '@/lib/data/mails'
 import type { Ville } from '@/lib/data/villes'
 import {
-  CRITERES_VIDES, EMAIL_VALIDE, LIMITES_CLIENT, ORIGINE_VIDE, PERSONNE_VIDE,
+  CRITERES_VIDES, LIMITES_CLIENT, ORIGINE_VIDE, PERSONNE_VIDE,
   clientsSimilaires, creerClient, erreurBudget, erreursOrigine, erreursPersonne, messageErreurClient,
   nomClientSuggere, normaliserEmail, personneVide,
   type ClientSimilaire, type SaisieCriteres, type SaisieOrigine, type SaisiePersonne,
@@ -165,7 +166,7 @@ export default function FormulaireNouveauClient({ moi, comptes, villes, partenai
   // Clé faite des valeurs normalisées : remettre un numéro en forme ne relance rien.
   const requeteDoublons = JSON.stringify({
     nom: nomEffectif,
-    emails: saisies.map((p) => normaliserEmail(p.email)).filter((e): e is string => !!e && EMAIL_VALIDE.test(e)),
+    emails: saisies.map((p) => normaliserEmail(p.email)).filter((e): e is string => !!e && adresseValide(e)),
     telephones: saisies.map((p) => telephoneE164(p.telephone, p.pays)).filter((t): t is string => !!t),
   })
   useEffect(() => {
@@ -453,7 +454,7 @@ function erreursNouveauClient({ nomEffectif, personnes, dateSignature, aujourdhu
       liste.push({ id: `personne-${cle}-${champ}`, message: `Personne ${i + 1} : ${message}` })
     }
     const email = normaliserEmail(saisie.email)
-    if (email && EMAIL_VALIDE.test(email)) {
+    if (email && adresseValide(email)) {
       if (emailsVus.has(email)) {
         liste.push({ id: `personne-${cle}-email`, message: `Personne ${i + 1} : même mail que la personne ${emailsVus.get(email)}.` })
       } else emailsVus.set(email, i + 1)

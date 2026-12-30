@@ -6,7 +6,8 @@ import { createClient } from '@/lib/supabase/server'
 // section 5). Session obligatoire (proxy.ts) ; la ligne puis le fichier sont lus avec les droits de la personne,
 // confidentialité comprise, à chaque ouverture : l'adresse copiée ne sert à rien à qui n'a pas de compte ni de droit. Le
 // fichier traverse la fonction en flux, morceau par morceau (Range : un long PDF s'affiche sans être chargé en entier),
-// donc sans la limite de 4,5 Mo des réponses de Vercel. Rien n'est gardé en cache.
+// donc sans la limite de 4,5 Mo des réponses de Vercel. Rien n'est gardé en cache. Un fichier encore en attente (fiche
+// préparée pour un mail) ne s'ouvre que pour la personne qui l'a préparé : la base ne le montre à personne d'autre.
 
 export const dynamic = 'force-dynamic'
 
@@ -21,7 +22,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const supabase = await createClient()
   const { data: { session } } = await supabase.auth.getSession()
   if (!session) return introuvable()
-  const { data: d, error } = await supabase.from('documents').select('nom, type_mime, storage_path').eq('id', id).eq('statut', 'disponible').maybeSingle()
+  const { data: d, error } = await supabase.from('documents').select('nom, type_mime, storage_path').eq('id', id).maybeSingle()
   if (error) return indisponible(error)
   if (!d) return introuvable()
 

@@ -4,11 +4,11 @@
 // rapports, la recette est figée, puis ce script copie :
 //   partenaires, clients, personnes, villes recherchées, opérations, intervenants, partenaires d'opération, fil
 //   (commentaires et événements), documents (lignes et fichiers), tâches (sprint 4 : ce que l'équipe a préparé et coché),
-//   et le schéma reprise (pages lues, correspondances, anomalies). Les 46 modèles de tâches ont les mêmes identifiants des
-//   deux côtés (migration v2_taches) : ceux de la recette, modifiés ou ajoutés par un admin, remplacent ceux de la
-//   production.
-// Pas les notifications (décision du 22 décembre 2026), ni les mails, simulés sur la recette, avec leurs événements du fil
-// (plan du 28 décembre 2026), ni un envoi de document jamais terminé.
+//   modèles de mails et signatures de chacun, et le schéma reprise (pages lues, correspondances, anomalies). Les 46 modèles
+//   de tâches ont les mêmes identifiants des deux côtés (migration v2_taches) : ceux de la recette, modifiés ou ajoutés par
+//   un admin, remplacent ceux de la production.
+// Pas les notifications (décision du 22 décembre 2026), ni les mails, simulés sur la recette, avec leurs événements du fil et
+// les fiches parties avec eux (plan du 28 décembre 2026), ni un envoi de document jamais terminé.
 //
 //   npx tsx scripts/reprise-notion/copier-vers-production.ts               simulation : rien ne reste en production
 //   npx tsx scripts/reprise-notion/copier-vers-production.ts --appliquer   écrit pour de vrai
@@ -56,18 +56,23 @@ import { PROJETS, type ControleImport } from './importer'
 /** Tables copiées, dans l'ordre des clés étrangères. */
 export const TABLES_COPIEES = [
   'public.partenaires', 'public.clients', 'public.contacts', 'public.client_villes', 'public.operations', 'public.operation_membres',
-  'public.operation_partenaires', 'public.activites', 'public.documents', 'public.modeles_taches', 'public.taches', 'reprise.notion_brut',
-  'reprise.correspondances', 'reprise.anomalies',
+  'public.operation_partenaires', 'public.activites', 'public.documents', 'public.modeles_taches', 'public.taches', 'public.modeles_mails',
+  'public.signatures_mails', 'reprise.notion_brut', 'reprise.correspondances', 'reprise.anomalies',
 ] as const
 export type TableCopiee = typeof TABLES_COPIEES[number]
 
 /**
- * Lignes de la recette laissées de côté : événements des mails simulés, envois de documents jamais terminés, documents dont
- * les 30 jours de corbeille sont passés (le ménage de la nuit les efface, fichier d'abord).
+ * Lignes de la recette laissées de côté : mails simulés (événements, fiches parties avec eux et ce qu'elles sont devenues),
+ * envois de documents jamais terminés, documents dont les 30 jours de corbeille sont passés (le ménage de la nuit les efface,
+ * fichier d'abord).
  */
 const FILTRES: Partial<Record<TableCopiee, string>> = {
-  'public.activites': `where evenement is distinct from 'email_envoye'`,
-  'public.documents': `where statut = 'disponible' and (supprime_le is null or supprime_le > now() - interval '30 days')`,
+  'public.activites': `where evenement is distinct from 'email_envoye'
+                         and not exists (select 1 from public.documents d where d.email_id is not null and d.id::text = t.donnees->>'document_id')
+                         -- … y compris effacée depuis par le ménage : il n'en reste que son identifiant dans le mail
+                         and not exists (select 1 from public.emails e where t.donnees->>'document_id' = any (e.pieces_jointes::text[])
+                                                                         and not exists (select 1 from public.documents d where d.id::text = t.donnees->>'document_id'))`,
+  'public.documents': `where statut = 'disponible' and email_id is null and (supprime_le is null or supprime_le > now() - interval '30 days')`,
 }
 /** Déjà remplie en production par la migration, avec les mêmes identifiants : la copie la met à jour. */
 export const MODELES: TableCopiee = 'public.modeles_taches'
@@ -178,7 +183,7 @@ async function lireRecette(src: postgres.Sql): Promise<Recette> {
     const villes = await lireVilles(tx)
     const [n] = await tx<{ mails: number; envois: number; perimes: number; fiches: number; liees: number }[]>`
       select (select count(*) from public.emails)::int as mails, (select count(*) from public.documents where statut <> 'disponible')::int as envois,
-             (select count(*) from public.documents where statut = 'disponible' and supprime_le <= now() - interval '30 days')::int as perimes,
+             (select count(*) from public.documents where statut = 'disponible' and email_id is null and supprime_le <= now() - interval '30 days')::int as perimes,
              (select count(*) from public.projects)::int as fiches,
              (select count(*) from public.projects p where p.client_id is not null or exists (select 1 from public.operations o where o.fiche_id = p.id))::int as liees`
     return { lignes, colonnes, comptes: [...comptes], villes: [...villes], mails: n.mails, envoisInacheves: n.envois, perimes: n.perimes, fiches: n.fiches, fichesLiees: n.liees }
@@ -222,7 +227,7 @@ export async function copierVersProduction(source: string, cible: string, { appl
     const sansValeurs = lu.lignes['reprise.correspondances'].filter((c) => !c.valeurs).length
     if (sansValeurs) bilan.refus.push(`${sansValeurs} correspondance(s) sans valeurs importées : faire d'abord l'import final avec la fusion à trois`)
     if (documents.length && !stockages) bilan.refus.push(`${documents.length} document(s) sur la recette, sans la clé des deux stockages`)
-    if (lu.mails) bilan.avertissements.push(`${lu.mails} mail(s) de la recette, simulés : non copiés, ni leurs événements`)
+    if (lu.mails) bilan.avertissements.push(`${lu.mails} mail(s) de la recette, simulés : non copiés, ni leurs événements, ni les fiches parties avec eux`)
     if (lu.envoisInacheves) bilan.avertissements.push(`${lu.envoisInacheves} envoi(s) de document jamais terminé(s) sur la recette : non copiés`)
     if (lu.perimes) bilan.avertissements.push(`${lu.perimes} document(s) à la corbeille depuis plus de 30 jours : non copiés`)
     await ecrireLignes(dst, lu, bilan, { shaDesFichiers, sansFichier }, false)
@@ -378,7 +383,8 @@ async function ecrireLignes(dst: postgres.Sql, lu: Recette, bilan: BilanCopie, {
         return { ...c, valeurs, empreinte: sha256(canonique(valeurs)) }
       })
       // Un document ajouté depuis l'application n'a pas d'empreinte : celle de son fichier, relevée au passage
-      copie['public.documents'] = copie['public.documents'].filter((d) => !sansFichier.has(String(d.id))).map((d) => ({ ...d, sha256: d.sha256 ?? shaDesFichiers.get(String(d.id)) ?? null }))
+      // (fiche_id : les fiches d'analyse vivent en production, une copie de PDF n'a pas la sienne)
+      copie['public.documents'] = copie['public.documents'].filter((d) => !sansFichier.has(String(d.id))).map((d) => ({ ...d, fiche_id: null, fiche_version: null, sha256: d.sha256 ?? shaDesFichiers.get(String(d.id)) ?? null }))
 
       // Écriture, dans l'ordre des clés étrangères
       const compterEffets = async () => (await tx<{ taches: number; notifications: number; emails: number }[]>`
@@ -410,6 +416,8 @@ async function ecrireLignes(dst: postgres.Sql, lu: Recette, bilan: BilanCopie, {
       await inserer('public.documents')
       await inserer(MODELES)
       await inserer('public.taches')   // après le fil : une tâche peut venir d'un commentaire
+      await inserer('public.modeles_mails')
+      await inserer('public.signatures_mails')
       await inserer('reprise.notion_brut')
       await inserer('reprise.correspondances')
       await inserer('reprise.anomalies')
@@ -461,6 +469,8 @@ async function ecrireLignes(dst: postgres.Sql, lu: Recette, bilan: BilanCopie, {
             or exists (select 1 from public.taches t where t.assigne_id::text = e.id or t.traitee_par::text = e.id or t.created_by::text = e.id)
             or exists (select 1 from public.client_villes v where v.ville_id::text = e.id)
             or exists (select 1 from public.documents d where d.ajoute_par::text = e.id or d.supprime_par::text = e.id)
+            or exists (select 1 from public.modeles_mails m where m.user_id::text = e.id)
+            or exists (select 1 from public.signatures_mails s where s.user_id::text = e.id)
             or exists (select 1 from reprise.correspondances r where r.valeurs::text like '%' || e.id || '%')`)[0].n
       controle('Identifiants de comptes ou de villes de la recette restés en production', 0, restes)
       const [doc] = await tx<{ octets: string; corbeille: number; visibles: number; sans_empreinte: number; sans_fichier: number }[]>`

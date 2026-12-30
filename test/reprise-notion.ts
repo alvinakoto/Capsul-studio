@@ -715,6 +715,7 @@ async function viderSuivi(sql: postgres.Sql) {
     await tx`set local capsul.reprise = 'on'`
     await tx`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
     await tx`delete from public.documents`
+    await tx`delete from public.emails`
     await tx`delete from public.taches`
     await tx`delete from public.activites`
     await tx`delete from public.operation_partenaires`
@@ -1172,16 +1173,18 @@ async function testsCopieBase(source: string, cible: string) {
       await tx`update public.modeles_taches set echeance_jours = 5 where ordre = 24`
     })
     // Documents : un repris de Notion, un ajouté par Florian (sans empreinte), un à la corbeille de Jules, un envoi jamais
-    // terminé, et la correspondance d'un document effacé pour de bon ; un mail simulé et son événement
+    // terminé, et la correspondance d'un document effacé pour de bon. Un mail simulé, son événement, les deux fiches parties
+    // avec lui et leur suppression, l'une déjà effacée par le ménage ; un modèle de mail et une signature de Florian
     const DOC = (n: number) => `00000000-0000-4000-8000-0000000007${String(n).padStart(2, '0')}`
     const CORBEILLE = `${new Date(Date.now() - 9 * 86400e3).toISOString().slice(0, 10)}T12:00:00Z`   // relative : la corbeille dure 30 jours
     const contenus = [1, 2, 3].map((n) => Buffer.from(`%PDF-1.4 document ${n}`))
+    const SIGNATURE = Buffer.from('Une image de signature, pour de faux.').toString('base64')
     const recette = fauxStockage(src)
     const production = fauxStockage(dst)
     await dst`delete from storage.objects where bucket_id = 'documents'`
     await src.begin(async (tx) => {
       await tx`set local capsul.reprise = 'on'`
-      await tx`delete from public.documents`
+      for (const t of ['public.documents', 'public.emails', 'public.modeles_mails', 'public.signatures_mails']) await tx.unsafe(`delete from ${t}`)
       const doc = (n: number, plus: Record<string, unknown>) => tx`insert into public.documents ${tx({
         id: DOC(n), client_id: op21.client_id, operation_id: op21.id, categorie: 'devis', nom: `Document ${n}.pdf`, storage_path: `${DOC(n)}/document.pdf`, type_mime: 'application/pdf',
         taille_octets: contenus[n - 1]?.length ?? 10, statut: 'disponible', ...plus,
@@ -1194,14 +1197,22 @@ async function testsCopieBase(source: string, cible: string) {
         const valeurs = { propriete: 'Devis validés', nom: 'devis.pdf', rang }
         await tx`insert into reprise.correspondances (base, page_id, rang, table_cible, cible_id, empreinte, valeurs) values ('suivi_projets', ${PAGE(21)}, ${rang}, 'documents', ${id}, ${sha256(canonique(valeurs))}, ${tx.json(valeurs)})`
       }
-      await tx`insert into public.activites (client_id, operation_id, type, evenement, donnees) values (${op21.client_id}::uuid, ${op21.id}::uuid, 'evenement', 'email_envoye', '{"objet":"Essai"}')`
+      const [mail] = await tx`insert into public.emails (cle_idempotence, client_id, operation_id, utilisateur_id, expediteur, destinataires, objet, corps, pieces_jointes, pieces_noms, statut, simule)
+                              values (gen_random_uuid(), ${op21.client_id}::uuid, ${op21.id}::uuid, ${COMPTES.florian}::uuid, 'florian.test@capsul-france.com', '{client@example.com}', 'Essai', 'Bonjour', array[${DOC(5)}, ${DOC(6)}]::uuid[], '{Document 5.pdf,Document 6.pdf}', 'envoye', true) returning id::text`
+      await doc(5, { ajoute_par: COMPTES.florian, categorie: 'fiche_projet', email_id: mail.id })
+      await tx`insert into public.activites (client_id, operation_id, type, evenement, donnees) values
+        (${op21.client_id}::uuid, ${op21.id}::uuid, 'evenement', 'email_envoye', ${tx.json({ email_id: mail.id, simule: true })}),
+        (${op21.client_id}::uuid, ${op21.id}::uuid, 'evenement', 'document_supprime', ${tx.json({ document_id: DOC(5), categorie: 'fiche_projet' })}),
+        (${op21.client_id}::uuid, ${op21.id}::uuid, 'evenement', 'document_supprime', ${tx.json({ document_id: DOC(6), categorie: 'fiche_projet' })})`
+      await tx`insert into public.modeles_mails (user_id, base, nom, objet, corps) values (${COMPTES.florian}::uuid, 'proposition', 'Proposition', 'Un bien pour vous', 'Bonjour [prénoms],')`
+      await tx`insert into public.signatures_mails (user_id, type_mime, contenu, largeur, hauteur) values (${COMPTES.florian}::uuid, 'image/png', ${SIGNATURE}, 320, 90)`
     })
     for (const n of [1, 2, 3]) await recette.stockage.deposer(`${DOC(n)}/document.pdf`, contenus[n - 1], 'application/pdf')
     const stockages = { recette: recette.stockage, production: production.stockage }
     // Production : vide, mêmes comptes (nom complet et rôle) et mêmes villes (slug), sous d'autres identifiants
     await dst.begin(async (tx) => {
       await tx`set local capsul.reprise = 'on'`
-      for (const t of ['public.documents', 'public.taches', 'public.activites', 'public.operation_partenaires', 'public.operation_membres', 'public.operations', 'public.client_villes', 'public.contacts', 'public.clients', 'public.partenaires']) await tx.unsafe(`delete from ${t}`)
+      for (const t of ['public.modeles_mails', 'public.signatures_mails', 'public.documents', 'public.taches', 'public.activites', 'public.operation_partenaires', 'public.operation_membres', 'public.operations', 'public.client_villes', 'public.contacts', 'public.clients', 'public.partenaires']) await tx.unsafe(`delete from ${t}`)
       await tx`truncate reprise.anomalies, reprise.correspondances, reprise.notion_brut restart identity`
     })
     const comptes = await src<{ id: string; email: string; nom: string; role: string; actif: boolean; fonctions: string[] }[]>`
@@ -1245,7 +1256,7 @@ async function testsCopieBase(source: string, cible: string) {
     const ficheLiee = await copierVersProduction(source, cible, { appliquer: false, stockages })
     await src`delete from public.projects where id = ${fiche.id}::uuid`
     verifier('Fiche d\'analyse créée sur la recette : annoncée comme non copiée ; liée à un dossier, copie refusée', [
-      avecFiche.arrete, avecFiche.avertissements.filter((a) => /fiche/.test(a)), ficheLiee.arrete, ficheLiee.refus.map((r) => r.startsWith('1 fiche(s) d\'analyse de la recette liée(s)')),
+      avecFiche.arrete, avecFiche.avertissements.filter((a) => /^\d+ fiche/.test(a)), ficheLiee.arrete, ficheLiee.refus.map((r) => r.startsWith('1 fiche(s) d\'analyse de la recette liée(s)')),
     ], [false, ['1 fiche(s) d\'analyse créée(s) sur la recette : non copiées, les fiches vivent en production'], true, [true]])
 
     const simulation = await copierVersProduction(source, cible, { appliquer: false, stockages })
@@ -1263,7 +1274,7 @@ async function testsCopieBase(source: string, cible: string) {
     await src`update public.villes set prix_m2_min = null where slug = 'reims'`
     await src`update public.users set fonctions = '{charge}' where id = ${COMPTES.florian}::uuid`
     await src.begin(async (tx) => { await tx`set local capsul.reprise = 'on'`; await tx`update public.documents set supprime_le = ${CORBEILLE} where id = ${DOC(3)}::uuid` })
-    verifier('Copie : ville ajoutée ou changée sur la recette, fonction différente, corbeille de plus de 30 jours : annoncées, sans arrêter', [ecarts.arrete, ecarts.avertissements.filter((a) => !/jamais terminé/.test(a))], [false, [
+    verifier('Copie : ville ajoutée ou changée sur la recette, fonction différente, corbeille de plus de 30 jours : annoncées, sans arrêter', [ecarts.arrete, ecarts.avertissements.filter((a) => !/jamais terminé|mail\(s\)/.test(a))], [false, [
       '1 document(s) à la corbeille depuis plus de 30 jours : non copiés', 'Fonction différente en production, qui fait foi : florian TEST (charge ; sur la recette : charge, travaux)',
       'Ville(s) ajoutée(s) sur la recette, à créer en production si elles servent : ville-du-banc', 'Ville(s) dont les chiffres ou les textes diffèrent de ceux de la production, qui restent : reims']])
 
@@ -1338,7 +1349,7 @@ async function testsCopieBase(source: string, cible: string) {
     const n = async (sql: postgres.Sql, t: string) => Number((await sql.unsafe(`select count(*)::int as n from ${t}`))[0].n)
     const lignes: [number, number][] = []
     for (const t of ['public.partenaires', 'public.clients', 'public.contacts', 'public.client_villes', 'public.operations', 'public.operation_membres', 'public.operation_partenaires', 'public.activites', 'reprise.notion_brut', 'reprise.correspondances', 'reprise.anomalies', 'public.modeles_taches', 'public.taches']) {
-      lignes.push([await n(src, t) - (t === 'public.activites' ? 1 : 0), await n(dst, t)])   // sauf l'événement du mail simulé
+      lignes.push([await n(src, t) - (t === 'public.activites' ? 3 : 0), await n(dst, t)])   // sauf ce que le mail simulé a laissé
     }
     const o21 = (await dst`select charge_id::text, ville_id::text, (select string_agg(m.user_id::text || ':' || m.role, ',' order by m.role) from public.operation_membres m where m.operation_id = o.id) as membres from public.operations o where o.id = ${op21.id}::uuid`)[0]
     const commentaire = (await dst`select contenu, mentions::text[] as mentions, auteur_id::text from public.activites where type = 'commentaire' and contenu like 'Voir avec%'`)[0]
@@ -1347,7 +1358,7 @@ async function testsCopieBase(source: string, cible: string) {
     const corr = (await dst<{ empreinte: string; valeurs: Record<string, unknown> }[]>`select empreinte, valeurs from reprise.correspondances where table_cible = 'operations' and page_id = ${PAGE(21)}`)[0]
     const villes = (await dst`select count(*)::int as n from public.client_villes cv join public.villes v on v.id = cv.ville_id`)[0].n
     const [nouvelle] = await dst`insert into public.activites (client_id, type, evenement, donnees) values (${op21.client_id}::uuid, 'evenement', 'client_cree', '{}') returning id`
-    const maxSource = (await src`select max(id)::int as m from public.activites where evenement is distinct from 'email_envoye'`)[0].m
+    const maxSource = Number((await dst`select max(id)::int as m from public.activites where id <> ${nouvelle.id}`)[0].m)
     await dst`delete from public.activites where id = ${nouvelle.id}`
     verifier('Copie : lignes identiques, comptes et villes de la production partout, fil et valeurs importées remplacés, empreintes recalculées', [
       copie.applique, copie.arrete, copie.controles.filter((c) => !c.ok), lignes.every(([a, b]) => a === b),
@@ -1358,13 +1369,21 @@ async function testsCopieBase(source: string, cible: string) {
       [idCible(COMPTES.florian), villeCible.get('reims'), `${idCible(COMPTES.florian)}:charge,${idCible(COMPTE_ENZO)}:deco,${idCible(COMPTES.jules)}:suivi`],
       [`Voir avec <@${idCible(COMPTES.jules)}> demain`, [idCible(COMPTES.jules)], idCible(COMPTES.florian)], [idCible(COMPTES.florian), true],
       [idCible(COMPTES.florian), villeCible.get('reims'), true, true], true, true, true,
-      ['1 envoi(s) de document jamais terminé(s) sur la recette : non copiés']])
+      ['1 mail(s) de la recette, simulés : non copiés, ni leurs événements, ni les fiches parties avec eux', '1 envoi(s) de document jamais terminé(s) sur la recette : non copiés']])
     const docs = await dst<{ d: string }[]>`
       select concat_ws(' | ', d.nom, d.categorie, d.confidentiel, d.statut, a.full_name, s.full_name, d.supprime_le::date, d.created_at::date = '2025-05-05', d.sha256 = any(${contenus.map(empreinteFichier)}), d.operation_id = ${op21.id}::uuid) as d
         from public.documents d left join public.users a on a.id = d.ajoute_par left join public.users s on s.id = d.supprime_par order by d.nom`
-    verifier('Copie : documents avec leur auteur, leur corbeille et leur date ; empreinte complétée ; ni l\'envoi inachevé, ni l\'événement du mail', [
-      docs.map((l) => l.d), [1, 2, 3].every((i) => production.fichiers.get(chemin(i))?.equals(contenus[i - 1])), production.fichiers.size, (await dst`select count(*)::int as n from public.activites where evenement = 'email_envoye'`)[0].n,
+    verifier('Copie : documents avec leur auteur, leur corbeille et leur date ; empreinte complétée ; ni l\'envoi inachevé, ni rien du mail simulé', [
+      docs.map((l) => l.d), [1, 2, 3].every((i) => production.fichiers.get(chemin(i))?.equals(contenus[i - 1])), production.fichiers.size,
+      (await dst`select ((select count(*) from public.emails) + (select count(*) from public.activites where evenement in ('email_envoye', 'document_supprime')))::int as n`)[0].n,
     ], [['Document 1.pdf | devis | f | disponible | t | t | t', 'Document 2.pdf | financement | t | disponible | florian TEST | f | t | t', `Document 3.pdf | devis | f | disponible | florian TEST | jules TEST | ${CORBEILLE.slice(0, 10)} | f | t | t`], true, 3, 0])
+
+    verifier('Copie : modèle de mail et signature gardés par leur auteur, sous son compte de production', [
+      ...await dst`select user_id::text, base, objet, corps from public.modeles_mails`, ...await dst`select user_id::text, type_mime, contenu, largeur, hauteur from public.signatures_mails`,
+    ], [
+      { user_id: idCible(COMPTES.florian), base: 'proposition', objet: 'Un bien pour vous', corps: 'Bonjour [prénoms],' },
+      { user_id: idCible(COMPTES.florian), type_mime: 'image/png', contenu: SIGNATURE, largeur: 320, hauteur: 90 },
+    ])
 
     const taches = await dst<{ t: string }[]>`
       select concat_ws(' | ', t.titre, t.statut, u.full_name, f.full_name, a.contenu is not null, m.echeance_jours) as t
@@ -1383,7 +1402,7 @@ async function testsCopieBase(source: string, cible: string) {
       select concat_ws(',', (select count(*) from public.users), (select count(*) from public.villes), (select count(*) from public.projects), (select count(*) from public.modeles_taches)) as n`)[0].n
     const suivi = async () => (await dst<{ n: number }[]>`
       select ((select count(*) from public.clients) + (select count(*) from public.operations) + (select count(*) from public.partenaires) + (select count(*) from public.activites) + (select count(*) from public.documents)
-            + (select count(*) from public.taches) + (select count(*) from public.notifications) + (select count(*) from reprise.notion_brut) + (select count(*) from reprise.correspondances) + (select count(*) from reprise.anomalies))::int as n`)[0].n
+            + (select count(*) from public.taches) + (select count(*) from public.modeles_mails) + (select count(*) from public.signatures_mails) + (select count(*) from public.notifications) + (select count(*) from reprise.notion_brut) + (select count(*) from reprise.correspondances) + (select count(*) from reprise.anomalies))::int as n`)[0].n
     await dst`select private.notifier(array[${idCible(COMPTES.florian)}::uuid], 'taches_du_jour', null, null, null, null, '{"nb":1,"retard":1,"jour":"2026-12-29"}'::jsonb, '/aujourdhui', 'resume', 'taches_du_jour:essai')`
     const [horsSuivi, plein] = [await dehors(), await suivi()]
     const essaiRetrait = await retirerCopie(cible, { photo, stockage: production.stockage, appliquer: false })
