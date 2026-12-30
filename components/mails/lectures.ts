@@ -1,5 +1,6 @@
 import type { AmorceMail, DonneesMail, DossierMail } from './redaction'
 import { envoisDesFiches } from '@/lib/data/documents'
+import { TACHE_PREMIERE_SELECTION } from '@/lib/data/mails'
 import { memeCompte } from '@/lib/hooks/etatGarde'
 import { listerComptes } from '@/lib/supabase/charge'
 import { createClient } from '@/lib/supabase/client'
@@ -7,6 +8,7 @@ import { chargerClient, peutModifierClient, statutAfficheDe } from '@/lib/supaba
 import { listerDocuments } from '@/lib/supabase/documents'
 import { lireSignature, listerModeles } from '@/lib/supabase/mails'
 import { intervientSurClient, lireVilleOperation, listerFichesAEnvoyer } from '@/lib/supabase/operations'
+import { listerTachesClient } from '@/lib/supabase/taches'
 import { listerVilles } from '@/lib/supabase/villes'
 
 /** Le client, ses fiches d'analyse et ses documents, tels qu'ils sont maintenant : lus à l'ouverture, puis avant chaque envoi. */
@@ -44,15 +46,17 @@ export function relireAvantEnvoi(amorce: AmorceMail): Promise<DossierMail> {
 /** Tout ce qu'il faut pour écrire ce mail. */
 export async function lireDonnees(amorce: AmorceMail, moi: string): Promise<DonneesMail> {
   const { client: { id }, operation } = amorce
-  const [dossier, catalogue, miens, { signataire, image }, comptes, intervient, ville] = await Promise.all([
+  const [dossier, catalogue, miens, { signataire, image }, comptes, intervient, ville, taches] = await Promise.all([
     lireDossier(amorce), listerVilles(), listerModeles(), lireSignature(moi), listerComptes(createClient()), intervientSurClient(id, moi),
-    operation && operation.ville === undefined ? lireVilleOperation(operation.id) : operation?.ville ?? null,
+    operation && operation.ville === undefined ? lireVilleOperation(operation.id) : operation?.ville ?? null, operation ? [] : listerTachesClient(id),
   ])
   const { client } = dossier
   const recherchees = client.villeIndifferente ? [] : [...catalogue.filter((v) => client.villeIds.includes(v.id)).map((v) => v.nom), ...client.villesHorsCatalogue]
+  const selection = taches.find((t) => t.modeleId === TACHE_PREMIERE_SELECTION && t.statut === 'a_faire')
   return {
     ...dossier, miens, signataire, image, villes: ville ? [ville] : recherchees,
-    peutEcrire: peutModifierClient(client.chargeId, comptes.find((c) => c.id === moi) ?? null, comptes, intervient),
+    peutEcrire: peutModifierClient(client.chargeId, comptes.find((c) => c.id === moi) ?? null, comptes, intervient),   // qui peut écrire au client peut cocher ses tâches
+    premiereSelection: selection ? { id: selection.id, titre: selection.titre } : null,
     equipe: comptes.filter((c) => c.actif && c.id !== moi && c.email).map((c) => ({ nom: c.nom, email: c.email.toLowerCase() })),
   }
 }

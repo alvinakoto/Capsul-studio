@@ -191,7 +191,7 @@ Tests : `test/reprise-fichiers.ts` (72) et `test/reprise-notion.ts` (154).
 - **Le dossier est relu juste avant l'envoi.** Une adresse corrigée par un collègue est la bonne, un prénom corrigé suit dans le texte, et Studio le dit avant de laisser partir.
 - **Rien ne se perd.** Fenêtre fermée, page rechargée, envoi refusé : le texte attend 7 jours sur l'appareil, avec ce qui était tapé sans être posé. Ouverte autrement sur le même dossier, la fenêtre propose de le reprendre. Un mail effacé d'un appui de trop se remet.
 
-**Après l'envoi** : le mail est dans les éléments envoyés d'Outlook, dans le fil du client et de l'opération, et se relit en entier. Chaque fiche dit « Envoyée le 12 déc. ». Les PDF envoyés sont dans les documents, sous « Fiches envoyées par mail ». Un client Libre est proposé en Sous proposition. La tâche se coche ; en recette, où rien ne part, à toi de la cocher.
+**Après l'envoi** : le mail est dans les éléments envoyés d'Outlook, dans le fil du client et de l'opération, et se relit en entier. Chaque fiche dit « Envoyée le 12 déc. ». Les PDF envoyés sont dans les documents, sous « Fiches envoyées par mail ». Un client Libre est proposé en Sous proposition. La tâche « Envoyer une première sélection » se coche dès qu'une fiche part, d'où que le mail soit écrit ; la case est dans la fenêtre, on peut l'enlever.
 
 ### 10.2 Qui lit quoi
 
@@ -251,7 +251,7 @@ Annulation : `annulation_mails`, la première de toutes (`supabase/retour_arrier
 ```bash
 bash test/rls/lancer.sh               # banc complet : 1168 tests, 0 échec (23_mails : 137)
 bash test/rls/essai_sur_existant.sh   # 81 vérifications, 0 échec
-npx tsx test/mails.ts                 # 190 : modèles, champs, adresses, poids, HTML, la fenêtre, le clavier, réponses perdues
+npx tsx test/mails.ts                 # 191 : modèles, champs, adresses, poids, HTML, la fenêtre, le clavier, réponses perdues
 npx tsx test/mails-serveur.ts         # 54 : l'envoi, avec un faux Microsoft
 # Le réglage chez Microsoft, avec un faux Exchange : 22
 docker run --rm -v "$PWD":/depot mcr.microsoft.com/powershell:lts-ubuntu-22.04 pwsh -NoLogo -File /depot/test/regler-outlook.ps1
@@ -283,7 +283,7 @@ Fait le 30 décembre 2026, avec ton accord, dans cet ordre :
 | 5 | « Ma signature », puis ton image | Au bas du texte, lisible |
 | 6 | Modèle « Documents à fournir », « Envoyer » sans rien changer | L'envoi s'arrête sur « [lien de la fiche de renseignements] » |
 | 7 | Ferme en pleine écriture, rouvre | Ton texte t'attend |
-| 8 | « À faire » du client, tâche « Envoyer une première sélection de biens par mail », « Écrire le mail ». Coche « Marquer la tâche comme faite », puis envoie | « Mail simulé à Camille et Sacha : rien n'est parti. » La tâche est faite, « Passer en Sous proposition » est proposé. Dans le fil, le mail se relit. Les fiches disent « Envoyée … », leurs PDF sont sous « Fiches envoyées par mail » |
+| 8 | « À faire » du client, tâche « Envoyer une première sélection de biens par mail », « Écrire le mail ». « Marquer la tâche comme faite » est déjà coché : envoie | « Mail simulé à Camille et Sacha : rien n'est parti. » La tâche est faite, « Passer en Sous proposition » est proposé. Dans le fil, le mail se relit. Les fiches disent « Envoyée … », leurs PDF sont sous « Fiches envoyées par mail » |
 | 9 | Le même client avec le compte d'Enzo | « Mail simulé au client », sans objet ni texte |
 | 10 | Sur l'iPhone, le même client, « Mail » | Tout se lit et s'écrit sans zoomer ; « Envoyer » reste au-dessus du clavier |
 

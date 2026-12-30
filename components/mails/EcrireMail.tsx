@@ -20,6 +20,7 @@ import { MessageFlottant } from '@/components/ui/message'
 import { cleModele, destinatairesLisibles, versModele } from '@/lib/data/mails'
 import type { ModeMails } from '@/lib/serveur/modeMails'
 import { messageErreurClient, modifierClient, type Client } from '@/lib/supabase/clients'
+import { messageErreurTache, modifierTaches } from '@/lib/supabase/taches'
 
 // Écrire un mail à un client sans quitter Studio (v2, sprint 5, étape 3, docs/v2/sprint-5/README.md, section 10) : la même
 // fenêtre depuis la fiche d'un client, une opération, une fiche d'analyse ou une tâche. Le mail part de la boîte Outlook de la
@@ -69,12 +70,14 @@ export function EcrireMailProvider({ children }: { children: ReactNode }) {
     setMessage({ texte, ...(proposer ? { action: { libelle: 'Passer en Sous proposition', faire: () => void passer() } } : {}) })
   }
 
+  const terminer = (id: string) => { modifierTaches([id], { statut: 'faite' }).catch((err) => setMessage({ texte: `Le mail est traité, mais la tâche n’a pas été cochée. ${messageErreurTache(err)}`, erreur: true })) }
+
   return (
     <Contexte.Provider value={permis ? ouvrir : null}>
       {children}
       {permis && (
         <Feuille open={!!ouverte} onOpenChange={(o) => { if (!o) fermer() }}>
-          {ouverte && <Fenetre amorce={ouverte} mode={mode} moi={id} onFermer={fermer} onOccupee={occuper} onEnvoye={(client, texte, proposer) => envoye(ouverte, client, texte, proposer)} />}
+          {ouverte && <Fenetre amorce={ouverte} mode={mode} moi={id} onFermer={fermer} onOccupee={occuper} onTache={terminer} onEnvoye={(client, texte, proposer) => envoye(ouverte, client, texte, proposer)} />}
         </Feuille>
       )}
       {message && (
@@ -97,6 +100,7 @@ interface PropsFenetre {
   moi: string
   onFermer: () => void
   onOccupee: (o: boolean) => void
+  onTache: (id: string) => void
   /** `proposer` : le client passerait bien en Sous proposition. */
   onEnvoye: (client: Client, texte: string, proposer: boolean) => void
 }
@@ -146,8 +150,8 @@ function Fenetre(props: PropsFenetre) {
 }
 
 /** Le mail et ses vues : tout ce qu'elles changent passe par useRedaction. */
-function Mail({ amorce, mode, moi, donnees: lues, vue, onVue, onFermer, onOccupee, onEnvoye }: PropsFenetre & { donnees: DonneesMail; vue: Vue; onVue: (v: Vue) => void }) {
-  const m = useRedaction({ amorce, mode, moi, donnees: lues, enVue: vue.type === 'mail', onOccupee, onEnvoye })
+function Mail({ amorce, mode, moi, donnees: lues, vue, onVue, onFermer, onOccupee, onTache, onEnvoye }: PropsFenetre & { donnees: DonneesMail; vue: Vue; onVue: (v: Vue) => void }) {
+  const m = useRedaction({ amorce, mode, moi, donnees: lues, enVue: vue.type === 'mail', onOccupee, onTache, onEnvoye })
   const { donnees, etat, r } = m
   const { client } = donnees
   const { operation } = amorce

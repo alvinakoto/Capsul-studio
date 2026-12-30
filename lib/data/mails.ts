@@ -120,6 +120,8 @@ const MAILS_ATTENDUS: Record<string, { modele: CodeModele; suffit: boolean }> = 
   '7ac4e000-0000-4000-8000-000000000043': { modele: 'satisfaction', suffit: false },   // envoyer puis analyser
 }
 export const mailAttendu = (modeleId: string | null) => (modeleId ? MAILS_ATTENDUS[modeleId] ?? null : null)
+/** « Envoyer une première sélection » : faite dès qu'une fiche d'analyse part au client, d'où que le mail soit écrit. */
+export const TACHE_PREMIERE_SELECTION = '7ac4e000-0000-4000-8000-000000000002'
 /** Modèles attendus, pour test/mails.ts. */
 export const TACHES_AVEC_MAIL = Object.keys(MAILS_ATTENDUS)
 

@@ -24,7 +24,7 @@ export interface AmorceMail {
   modele?: CodeModele
   /** Fiche d'analyse à joindre d'office. */
   ficheId?: string
-  /** Tâche que ce mail fait avancer : la fenêtre propose de la cocher (`suffit` : d'office). */
+  /** Tâche d'où la fenêtre s'est ouverte : elle propose de la cocher (`suffit` : d'office). */
   tache?: { titre: string; suffit: boolean; cocher: () => void }
   /** Client modifié depuis la fenêtre (adresse ajoutée, statut) : la page suit. */
   onClient?: (modifie: Partial<Client>) => void
@@ -54,6 +54,8 @@ export interface DonneesMail extends DossierMail {
   miens: ModeleMail[]
   /** Adresses de l'équipe, proposées en copie. */
   equipe: { nom: string; email: string }[]
+  /** Tâche « Envoyer une première sélection » encore à faire : un mail qui porte une fiche la fait. */
+  premiereSelection: { id: string; titre: string } | null
 }
 
 /** Une personne à qui écrire, comme on la nommait en dernier ; son adresse, elle, se lit toujours sur la fiche du client. */

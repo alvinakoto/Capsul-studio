@@ -14,7 +14,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   ADRESSES_MAX, CHAMPS, CODES_ERREUR_MAIL, CODES_MODELE, CORPS_MAX, CORPS_MODELE_MAX, MODELES_BASE, NOM_MODELE_MAX, NOMS_CHAMP, OBJET_MAX, PIECES_MAX,
-  TACHES_AVEC_MAIL, TAILLE_MAX_AFFICHEE, TAILLE_MAX_MAIL, adresseNue, adresseValide, cleModele, corpsHtml, enumerer, erreurAdresse, lireAdresses, mailAttendu, mailTropLourd, mesModeles,
+  TACHES_AVEC_MAIL, TACHE_PREMIERE_SELECTION, TAILLE_MAX_AFFICHEE, TAILLE_MAX_MAIL, adresseNue, adresseValide, cleModele, corpsHtml, enumerer, erreurAdresse, lireAdresses, mailAttendu, mailTropLourd, mesModeles,
   ligneVersEtat, memeContenu, messageErreurMail, nomBien, passagesACompleter, phraseEnvoye, pieceDeFiche, remplirChamps, restesDuClient, sansModele, suivreChamps, suivrePlace, texteVersHtml, versModele, versionFiche,
   type ContenuMail, type ContexteMail, type EtatEnvoi, type ModeleMail,
 } from '../lib/data/mails'
@@ -222,6 +222,7 @@ verifier('Les textes de base tiennent dans un modèle personnel', CODES_MODELE.f
   verifier('Adresses : même expression', essais.filter((a) => base.test(a) !== adresseValide(a)), [])
 }
 verifier('Tâches : identifiants présents dans la liste', TACHES_AVEC_MAIL.filter((id) => !taches.includes(`('${id}'`)), [])
+verifier('Tâche faite dès qu’une fiche part : la première sélection', [mailAttendu(TACHE_PREMIERE_SELECTION), taches.includes(`('${TACHE_PREMIERE_SELECTION}'`)], [{ modele: 'proposition', suffit: true }, true])
 {
   const refus = [...new Set([...mails.slice(mails.indexOf('function private.emails_avant'), mails.indexOf('-- 2. Pièces préparées')).matchAll(/raise exception '(\w+)'/g)].map((m) => m[1]))]
   verifier('Chaque refus de la base a sa phrase', refus.filter((r) => !CODES_ERREUR_MAIL.includes(r)), [])
@@ -242,7 +243,7 @@ const [NORA, HUGO, LEA] = [personne('p1', 'Nora', 'Lambert', 'nora@example.com')
 const client = (...personnes: Personne[]) => ({ id: 'c1', nom: 'Nora Lambert et Hugo Petit', personnes }) as unknown as Client
 const donnees: DonneesMail = {
   client: client(NORA, HUGO, LEA), statutAffiche: 'libre', peutEcrire: true, fiches: [F1, F2], envois: new Map(), documents: [document('d1'), document('d2', { supprimeLe: '2026-12-28T10:00:00Z' })], villes: ['Reims'],
-  signataire: { nom: 'Quentin LEGRAND', email: 'quentin@capsul-france.com', telephone: null }, image: null, miens: [], equipe: [],
+  signataire: { nom: 'Quentin LEGRAND', email: 'quentin@capsul-france.com', telephone: null }, image: null, miens: [], equipe: [], premiereSelection: null,
 }
 const AMORCE: AmorceMail = { client: { id: 'c1', nom: 'Nora Lambert et Hugo Petit' } }
 const redacteur = (amorce: Partial<AmorceMail> = {}, d: Partial<DonneesMail> = {}) => new Redacteur({ ...AMORCE, ...amorce }, { ...donnees, ...d })

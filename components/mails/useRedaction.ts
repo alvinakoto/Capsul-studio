@@ -24,7 +24,7 @@ import { ReponsePerdue, envoyerEtSuivre, prevenirMails, suiteEnvoi } from '@/lib
 
 type Phase = 'saisie' | 'verification' | 'envoi' | 'incertain'
 /** Un mail commencé, gardé sur l'appareil. `tacheFaite` : ce que la personne a choisi pour sa tâche, s'il n'a pas quitté la fenêtre. */
-export type MailEnAttente = Brouillon<MailGarde> & { cle: string; tacheFaite?: boolean }
+export type MailEnAttente = Brouillon<MailGarde> & { cle: string; tacheFaite?: boolean | null }
 
 /** Où en est ce mail : son brouillon, et son envoi. */
 interface Suivi {
@@ -40,8 +40,8 @@ interface Suivi {
   enPassant: boolean
   /** Le mail qu'on écrivait quand on a demandé si celui-ci était parti : il revient ensuite. */
   avant: MailEnAttente | null
-  /** Une fois parti, il coche la tâche d'où la fenêtre s'est ouverte. */
-  tacheFaite: boolean
+  /** Une fois parti, il coche la tâche qui l'attend ; null : la personne n'a rien choisi, Studio propose (parDefaut). */
+  tacheFaite: boolean | null
 }
 
 /** Un message arrivé de lui-même, au retour sur la fenêtre, juste avant un clic déjà lancé : le temps qu'il faut pour l'avoir lu. */
@@ -50,7 +50,7 @@ const TEMPS_DE_LIRE = 1000
 /** Dernier mail ouvert dans cet onglet, par endroit d'où l'on écrit : rouverte, la fenêtre le retrouve, même si un autre onglet en a commencé un depuis. */
 const derniers = new Map<string, string>()
 
-export function useRedaction({ amorce, mode, moi, donnees: lues, enVue, onOccupee, onEnvoye }: {
+export function useRedaction({ amorce, mode, moi, donnees: lues, enVue, onOccupee, onTache, onEnvoye }: {
   amorce: AmorceMail
   mode: ModeMails
   moi: string
@@ -59,10 +59,12 @@ export function useRedaction({ amorce, mode, moi, donnees: lues, enVue, onOccupe
   enVue: boolean
   /** Le mail part : la fenêtre ne se ferme pas. */
   onOccupee: (o: boolean) => void
+  /** Cette tâche est faite : à enregistrer. */
+  onTache: (id: string) => void
   /** `proposer` : le client passerait bien en Sous proposition. */
   onEnvoye: (client: Client, texte: string, proposer: boolean) => void
 }) {
-  const { operation, tache } = amorce
+  const { operation } = amorce
   const debut = `mail.${amorce.client.id}.${operation?.id ?? ''}.`
   const ici = origineDe(amorce)
   /** Un mail neuf, ou celui-ci repris. `vide` : celui pour lequel la fenêtre s'est ouverte est parti. */
@@ -73,8 +75,7 @@ export function useRedaction({ amorce, mode, moi, donnees: lues, enVue, onOccupe
       etat,
       suivi: {
         garde: { cle: b?.cle ?? debut + crypto.randomUUID(), origine, reprise: b, note }, cle, tente, phase: tente ? 'verification' : 'saisie', incertain: null, enPassant: tente, avant,
-        // Rien n'est parti au client (envoi simulé, boîte d'essai), ou ce n'est pas le mail que la tâche attend : à la personne de le dire
-        tacheFaite: b?.tacheFaite ?? (mode === 'reel' && !!tache?.suffit && origine === ici && !vide),
+        tacheFaite: b?.tacheFaite ?? null,
       },
     }
   }
@@ -112,6 +113,18 @@ export function useRedaction({ amorce, mode, moi, donnees: lues, enVue, onOccupe
   const modifie = tente || empreinte(etat) !== vierge
   const aGarder = r.garder(etat, { origine: garde.origine, cle: suivi.cle, tente })
   const { garde: gardePossible, effacer } = useBrouillon(garde.cle, aGarder, { modifie })
+
+  /**
+   * La tâche que ce mail peut cocher, et ce que Studio propose : celle d'où la fenêtre s'est ouverte, d'office si le mail suffit et si
+   * c'est bien celui qu'elle attend ; sinon « Envoyer une première sélection », dès qu'une fiche est jointe. Jamais d'office pour un
+   * mail envoyé à la boîte d'essai.
+   */
+  const tacheDe = ({ donnees: d, etat: e }: Pick<EtatFenetre, 'donnees' | 'etat'>, origine: string) => {
+    const { tache } = amorce
+    if (tache) return { ...tache, parDefaut: mode !== 'essai' && tache.suffit && origine === ici && !parti }
+    const t = d.premiereSelection
+    return t && e.pieces.some((p) => p.type === 'fiche') ? { titre: t.titre, cocher: () => onTache(t.id), parDefaut: mode !== 'essai' } : null
+  }
 
   /** Un geste de la personne : ce qu'on lui disait ne vaut plus. */
   const modifier = (f: (r: Redacteur, e: Etat) => Etat) => setFenetre(({ donnees: d, etat: e }) => ({ donnees: d, etat: f(new Redacteur(amorce, d), e), retour: null }))
@@ -170,7 +183,8 @@ export function useRedaction({ amorce, mode, moi, donnees: lues, enVue, onOccupe
     if (e.statut === 'envoye' && (!e.inscrit || memeContenu(e.inscrit, x.contenu(f.etat)))) {
       const { enPassant, avant, tacheFaite } = courant.current.suivi
       effacer()
-      if (tache && tacheFaite && !tacheCochee) { tache.cocher(); setTacheCochee(true) }
+      const tache = tacheDe(f, garde.origine)
+      if (tache && (tacheFaite ?? tache.parDefaut) && !tacheCochee) { tache.cocher(); setTacheCochee(true) }
       const phrase = mode === 'essai' && e.simule ? 'Mail d’essai envoyé à la boîte d’essai, rien au client.' : phraseEnvoye(x.noms(f.etat.a), e.simule, enPassant ? f.etat.objet : undefined)
       if (!enPassant) return onEnvoye(f.donnees.client, phrase, f.donnees.statutAffiche === 'libre' && f.etat.pieces.some((p) => p.type === 'fiche'))
       const vide = parti || garde.origine === ici
@@ -269,6 +283,8 @@ export function useRedaction({ amorce, mode, moi, donnees: lues, enVue, onOccupe
   // ─── Modèles ────────────────────────────────────────────────────────────────
 
   const retouche = r.retouche(etat)
+  const tache = tacheCochee ? null : tacheDe(fenetre, garde.origine)
+  const tacheFaite = suivi.tacheFaite ?? tache?.parDefaut ?? false
   const appliquer = (modele: string) => { setRemplacement(null); modifier((x, e) => x.appliquer(e, modele)) }
 
   return {
@@ -307,7 +323,7 @@ export function useRedaction({ amorce, mode, moi, donnees: lues, enVue, onOccupe
     },
 
     /** La tâche que ce mail peut cocher ; null : aucune, ou c'est fait. */
-    tache: tacheCochee ? null : tache ?? null, tacheFaite: suivi.tacheFaite, basculerTache: () => setSuivi((s) => ({ ...s, tacheFaite: !s.tacheFaite })),
+    tache, tacheFaite, basculerTache: () => passerA({ tacheFaite: !tacheFaite }),
   }
 }
 export type RedactionMail = ReturnType<typeof useRedaction>
