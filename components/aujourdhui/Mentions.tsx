@@ -47,7 +47,7 @@ function Mention({ n, comptes, moi, ouverte, onOuverte, onLue }: {
   const [erreur, setErreur] = useState<string | null>(null)
   const auteur = comptes.find((c) => c.id === n.donnees.auteur) ?? null
   const prenom = auteur ? nomMention(auteur, comptes) : null
-  const extrait = extraitCommentaire(n.contenu, comptes, 220)
+  const extrait = extraitCommentaire(n.contenu, comptes)
   const dossier = n.operationAdresse ?? n.clientNom
 
   const repondre = async (texte: string): Promise<boolean> => {
@@ -71,7 +71,7 @@ function Mention({ n, comptes, moi, ouverte, onOuverte, onLue }: {
         <Link href={n.lien} onClick={() => onLue(false)} className="group min-w-0 flex-1 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cs-navy)]">
           <span className="block text-[14.5px] font-bold leading-snug group-hover:underline underline-offset-2" style={{ color: 'var(--cs-navy)' }}>{prenom ?? 'Un ancien compte'} vous a mentionné</span>
           {extrait
-            ? <span className="mt-0.5 block text-[14px] leading-snug [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>« {extrait} »</span>
+            ? <span className="mt-0.5 block text-[14px] leading-snug [overflow-wrap:anywhere]" style={{ color: 'var(--cs-ink)' }}>{`«\u00a0${extrait}\u00a0»`}</span>
             : <span className="cs-hint mt-0.5 block">Son message a été retiré depuis.</span>}
           <span className="cs-hint mt-1 block [overflow-wrap:anywhere]">{dossier && `${dossier} · `}<Quand iso={n.creeLe} /></span>
         </Link>

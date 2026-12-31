@@ -59,6 +59,8 @@ export interface LigneMail {
   titre: string
   /** Sous le titre, en gris : le dossier. */
   detail?: string | null
+  /** Puis une ligne chacun : « À faire pour le vendredi 8 janvier », les tâches annoncées. */
+  suite?: string[]
   /** À droite : « hier », « dans 3 j ». */
   quand?: string | null
   /** En rouge. */
@@ -71,7 +73,7 @@ export function lignesMail(lignes: LigneMail[]): string {
   const c = COULEURS_MAIL
   const cellule = `border-top:1px solid ${c.trait};vertical-align:top`
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-${lignes.map((l) => `<tr><td style="${cellule};padding:11px 12px 11px 0"><a href="${echapper(l.url)}" style="color:${c.marine};font-weight:600;text-decoration:none">${echapper(l.titre)}</a>${l.detail ? `<br><span style="color:${c.gris};font-size:13px">${echapper(l.detail)}</span>` : ''}</td><td align="right" style="${cellule};padding:11px 0;white-space:nowrap;font-size:14px;font-weight:600;color:${l.alerte ? c.rouge : c.encre}">${l.quand ? echapper(l.quand) : ''}</td></tr>`).join('\n')}
+${lignes.map((l) => `<tr><td style="${cellule};padding:11px 12px 11px 0"><a href="${echapper(l.url)}" style="color:${c.marine};font-weight:600;text-decoration:none">${echapper(l.titre)}</a>${l.detail ? `<br><span style="color:${c.gris};font-size:13px">${echapper(l.detail)}</span>` : ''}${(l.suite ?? []).map((t) => `<br><span style="font-size:14px">${echapper(t)}</span>`).join('')}</td><td align="right" style="${cellule};padding:11px 0;white-space:nowrap;font-size:14px;font-weight:600;color:${l.alerte ? c.rouge : c.encre}">${l.quand ? echapper(l.quand) : ''}</td></tr>`).join('\n')}
 </table>`
 }
 

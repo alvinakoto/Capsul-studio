@@ -93,23 +93,36 @@ export async function listerTachesClient(clientId: string): Promise<Tache[]> {
   return (data as unknown as LigneTache[]).map(ligneVersTache)
 }
 
+type LigneTacheDossier = LigneTache & { clients: { nom: string } | null; operations: { adresse: string; statut: string } | null }
+
+const COLONNES_DOSSIER = `${COLONNES}, clients(nom), operations(adresse, statut)`
+
+const ligneVersTacheDossier = (l: LigneTacheDossier): TacheDossier => ({
+  ...ligneVersTache(l), clientNom: l.clients?.nom ?? '', adresse: l.operations?.adresse ?? null,
+  operationStatut: (l.operations?.statut ?? null) as StatutOperation | null,
+})
+
 const PAGE = 1000
 
 /** Tâches à faire, avec leur dossier : celles d'une personne, ou de toute l'équipe (`null`). */
 export async function listerTachesAFaire(assigneId: string | null, supabase: SupabaseClient = createClient()): Promise<TacheDossier[]> {
-  const lignes: (LigneTache & { clients: { nom: string } | null; operations: { adresse: string; statut: string } | null })[] = []
+  const lignes: LigneTacheDossier[] = []
   for (let page = 0; ; page++) {
-    let requete = supabase.from('taches').select(`${COLONNES}, clients(nom), operations(adresse, statut)`).eq('statut', 'a_faire')
+    let requete = supabase.from('taches').select(COLONNES_DOSSIER).eq('statut', 'a_faire')
     if (assigneId) requete = requete.eq('assigne_id', assigneId)
     const { data, error } = await requete.order('echeance', { ascending: true, nullsFirst: false }).order('id').range(page * PAGE, page * PAGE + PAGE - 1)
     if (error) throw error
-    lignes.push(...(data as unknown as typeof lignes))
+    lignes.push(...(data as unknown as LigneTacheDossier[]))
     if (data.length < PAGE) break
   }
-  return lignes.map((l) => ({
-    ...ligneVersTache(l), clientNom: l.clients?.nom ?? '', adresse: l.operations?.adresse ?? null,
-    operationStatut: (l.operations?.statut ?? null) as StatutOperation | null,
-  }))
+  return lignes.map(ligneVersTacheDossier)
+}
+
+/** Des tâches précises, faites comprises, avec leur dossier : celles dont parlent des notifications. */
+export async function listerTachesParId(ids: string[], supabase: SupabaseClient = createClient()): Promise<TacheDossier[]> {
+  const { data, error } = await supabase.from('taches').select(COLONNES_DOSSIER).in('id', ids)
+  if (error) throw error
+  return (data as unknown as LigneTacheDossier[]).map(ligneVersTacheDossier)
 }
 
 /** Une tâche que l'étape en cours créerait (préparation d'un dossier déjà ouvert). */

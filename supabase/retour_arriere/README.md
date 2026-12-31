@@ -931,3 +931,17 @@ Avant la bascule, rien à effacer : la copie laisse déjà de côté les mails s
 Mail sans réponse dont l'auteur n'est plus là : `select public.noter_envoi_mail('<identifiant>', 'echec', 'non_parti', false, null);`.
 
 Essais sur le banc local, le 30 décembre 2026 : refus des quatre annulations jouées avant elle, refus sur 8 objets inattendus, sur des modèles et des signatures, sur un mail simulé, sur un mail sans réponse (schéma inchangé à chaque fois) ; annulation avec un mail parti et sa fiche (gardés) ; schéma identique, à la ligne près, à la même base sans la migration ; refus la seconde fois ; réapplication à l'identique ; les douze annulations dans l'ordre. 0 échec.
+
+## 22. Annulation des alertes complètes (31 décembre 2026)
+
+| Script de ce dossier | Nom pour `apply_migration` | Ce qu'il annule | Place dans l'ordre |
+|---|---|---|---|
+| `*_v2_alertes.sql` | `annulation_alertes` | « Marquer comme non lue », et la liste des tâches dans leurs notifications | avant `annulation_rappels`, `annulation_taches` et `annulation_fil_notifications` ; sans lien avec les autres |
+
+Mêmes étapes que les autres (sections 2 à 5), même renommage par `git mv`.
+
+- **Ce qui est perdu** : rien. Les notifications déjà écrites gardent la liste de leurs tâches ; les suivantes n'en donnent que le nombre. Une notification remise en non lue le reste jusqu'à ce qu'on l'ouvre. L'application n'a rien à changer d'abord.
+- **Garde-fous** : refus, sans rien changer, si elle est jouée une seconde fois, si l'une des trois annulations citées est déjà passée, ou si une autre fonction de `public` ou de `private` se sert du lot de tâches (`capsul.taches_lot`). `annulation_rappels` refuse de passer avant elle.
+- **Verrous** : aucun sur une table ; quatre fonctions remplacées.
+
+Essais sur le banc local, le 31 décembre 2026 : refus d'`annulation_rappels` jouée avant elle, refus sur une fonction inattendue (schéma inchangé) ; schéma identique, à la ligne près, à la même base sans la migration ; refus la seconde fois ; réapplication à l'identique ; les onze annulations dans l'ordre. 0 échec.

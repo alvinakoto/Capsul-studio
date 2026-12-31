@@ -4,8 +4,12 @@ import { createContext, useCallback, useContext, useEffect, useEffectEvent, useI
 import Link from 'next/link'
 import { TriangleAlertIcon, XIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { texteNotification } from '@/lib/data/notifications'
-import { compterMentions, compterNonLues, etatPlanification, incidentsRecents, type Incident } from '@/lib/supabase/notifications'
+import { extraitCommentaire } from '@/lib/data/mentions'
+import { contenuNotification, lignesDeSuite } from '@/lib/data/notifications'
+import { listerComptes } from '@/lib/supabase/charge'
+import { compterMentions, compterNonLues, etatPlanification, incidentsRecents, lireNotification, type Incident } from '@/lib/supabase/notifications'
+import { Nom } from '@/components/ui/nom'
+import { NOTIFICATIONS } from './navigation'
 import { useSuiviActif } from './suivi'
 import { useUtilisateur } from './utilisateur'
 
@@ -13,8 +17,9 @@ import { useUtilisateur } from './utilisateur'
 // l'application (AppLayout) et partagées avec la pastille du menu (components/layout/attente.tsx), « Aujourd'hui » et la
 // page Notifications. Abonnement Realtime aux notifications du compte (RLS : les siennes seulement) ; le compteur
 // est relu à l'abonnement, au retour au premier plan, au retour du réseau et toutes les 5 minutes tant que
-// l'onglet est visible (Safari coupe la connexion en arrière-plan). Un message bref s'affiche pour une mention
-// ou des tâches confiées. Admins : état des tâches planifiées, bandeau rouge pour un incident de moins de 24 h.
+// l'onglet est visible (Safari coupe la connexion en arrière-plan). Un message bref s'affiche pour une mention ou des
+// tâches confiées, avec le dossier et le début du message ou les tâches : de quoi savoir sans l'ouvrir. Admins : état des
+// tâches planifiées, bandeau rouge pour un incident de moins de 24 h.
 // Rien de tout cela tant que le suivi est éteint (SUIVI_ACTIF) ou le compte inactif.
 
 interface EtatNotifications {
@@ -30,12 +35,25 @@ interface EtatNotifications {
 const Contexte = createContext<EtatNotifications>({ nonLues: null, mentions: null, recompter: () => undefined, incidents: [] })
 
 const CINQ_MINUTES = 5 * 60 * 1000
-const DUREE_MESSAGE = 7000
+const DUREE_MESSAGE = 10_000
+/** Notifications annoncées par un message bref. */
+const ANNONCEES = ['mention', 'tache_attribuee', 'taches_etape']
 
-interface LigneRecue {
-  type?: string
-  donnees?: Record<string, unknown> | null
-  lien?: string
+interface MessageBref {
+  titre: string
+  dossier: string | null
+  /** Début du message, date de la tâche ou liste des tâches. */
+  suite: string[]
+  lien: string
+}
+
+/** Ce que dit le message bref d'une notification ; null : retirée entre-temps. */
+async function composerMessage(id: number): Promise<MessageBref | null> {
+  const [n, comptes] = await Promise.all([lireNotification(id), listerComptes(createClient())])
+  if (!n) return null
+  const contenu = contenuNotification(n, (compte) => comptes.find((c) => c.id === compte)?.nom ?? null)
+  const extrait = extraitCommentaire(n.contenu, comptes, 160)
+  return { titre: contenu.titre, dossier: contenu.dossier, suite: extrait ? [`«\u00a0${extrait}\u00a0»`] : lignesDeSuite(contenu, 3), lien: n.lien }
 }
 
 export function NotificationsProvider({ children }: { children: React.ReactNode }) {
@@ -44,7 +62,9 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   const ouvert = suivi && actif === true && !!id
   const [compte, setCompte] = useState<{ nonLues: number; mentions: number } | null>(null)
   const [incidents, setIncidents] = useState<Incident[]>([])
-  const [message, setMessage] = useState<{ texte: string; lien: string } | null>(null)
+  const [message, setMessage] = useState<MessageBref | null>(null)
+  /** Sous la souris ou le clavier, le message attend qu'on ait fini de le lire. */
+  const [tenu, setTenu] = useState(false)
   const instance = useId()
 
   const recompter = useCallback(() => {
@@ -57,18 +77,15 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     if (ouvert && admin) etatPlanification().then((l) => setIncidents(incidentsRecents(l))).catch(() => undefined)
   })
 
-  const surNouvelle = useEffectEvent((ligne: LigneRecue) => {
+  const surNouvelle = useEffectEvent((ligne: { id?: number; type?: string }) => {
     recompter()
-    if (ligne.type !== 'mention' && ligne.type !== 'tache_attribuee' && ligne.type !== 'taches_etape') return
-    const donnees = ligne.donnees ?? {}
-    const afficher = (nom: string | null) => setMessage({
-      texte: texteNotification({ type: ligne.type ?? '', donnees, clientNom: null, operationAdresse: null }, () => nom),
-      lien: ligne.lien ?? '/notifications',
-    })
-    const auteur = typeof donnees.auteur === 'string' ? donnees.auteur : null
-    if (!auteur) return afficher(null)
-    createClient().from('users').select('full_name').eq('id', auteur).maybeSingle()
-      .then(({ data }) => afficher((data as { full_name: string } | null)?.full_name ?? null), () => afficher(null))
+    if (!ligne.id || !ANNONCEES.includes(ligne.type ?? '')) return
+    composerMessage(ligne.id)
+      .then((m) => { if (m) setMessage(m) })
+      .catch((err) => {
+        console.error('Lecture de la notification reçue échouée :', err)
+        setMessage({ titre: 'Nouvelle notification', dossier: null, suite: [], lien: NOTIFICATIONS })
+      })
   })
 
   useEffect(() => {
@@ -78,7 +95,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     const canal = supabase
       .channel(`notifications:${id}:${instance}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: filtre },
-        (p) => surNouvelle(p.new as LigneRecue))
+        (p) => surNouvelle(p.new as { id?: number; type?: string }))
       // Lue depuis un autre onglet ou un autre appareil
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'notifications', filter: filtre },
         () => relireTout())
@@ -103,10 +120,12 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   }, [ouvert, id, instance])
 
   useEffect(() => {
-    if (!message) return
+    if (!message || tenu) return
     const minuterie = window.setTimeout(() => setMessage(null), DUREE_MESSAGE)
     return () => window.clearTimeout(minuterie)
-  }, [message])
+  }, [message, tenu])
+
+  const fermer = () => { setMessage(null); setTenu(false) }
 
   const valeur = useMemo<EtatNotifications>(() => ({
     nonLues: ouvert ? compte?.nonLues ?? null : null,
@@ -125,7 +144,8 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
       {message && (
         <div
           role="status"
-          className="fixed z-50 flex max-w-[420px] items-center gap-3 rounded-xl px-4 py-3 shadow-lg"
+          onPointerEnter={() => setTenu(true)} onPointerLeave={() => setTenu(false)} onFocus={() => setTenu(true)} onBlur={() => setTenu(false)}
+          className="fixed z-50 flex max-w-[420px] items-start gap-3 rounded-xl px-4 py-3 shadow-lg"
           style={{
             backgroundColor: 'var(--cs-navy)',
             color: '#fff',
@@ -135,10 +155,12 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
             marginLeft: 'auto',
           }}
         >
-          <Link href={message.lien} onClick={() => setMessage(null)} className="min-w-0 flex-1 text-[13.5px] font-semibold hover:underline">
-            {message.texte}
+          <Link href={message.lien} onClick={fermer} className="group min-w-0 flex-1 text-[13.5px] leading-snug [overflow-wrap:anywhere]">
+            <span className="block font-semibold group-hover:underline">{message.titre}</span>
+            {message.dossier && <span className="mt-0.5 block text-[13px]" style={{ color: '#c9d7e6' }}><Nom>{message.dossier}</Nom></span>}
+            {message.suite.map((t, i) => <span key={i} className={`block text-[13px] ${i === 0 ? 'mt-1' : ''}`}>{t}</span>)}
           </Link>
-          <button type="button" onClick={() => setMessage(null)} aria-label="Fermer" className="cs-cible shrink-0 rounded-md p-1 hover:bg-white/10">
+          <button type="button" onClick={fermer} aria-label="Fermer" className="cs-cible shrink-0 rounded-md p-1 hover:bg-white/10">
             <XIcon size={16} aria-hidden="true" />
           </button>
         </div>

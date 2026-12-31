@@ -9,7 +9,7 @@
 import { rangEtape, type Etape, type RoleIntervenant } from './suivi'
 import { datesACompleter, estEnRetard, trierParUrgence } from './listeOperations'
 import { prochaineEcheance, type LigneTableau } from '@/lib/supabase/operations'
-import { aujourdhuiParis, premierDuMois } from '@/lib/utils/dates'
+import { aujourdhuiParis, jourComplet } from '@/lib/utils/dates'
 
 /** « Dans les 15 jours », aujourd'hui compris. */
 export const JOURS_A_VENIR = 15
@@ -73,6 +73,6 @@ export function texteAttente(mentions: number, taches: number, retards: number):
 
 /** « Mercredi 23 décembre ». */
 export function jourDeLaSemaine(aujourdhui: string = aujourdhuiParis()): string {
-  const t = premierDuMois(new Date(`${aujourdhui}T12:00:00Z`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Paris' }))
+  const t = jourComplet(aujourdhui, aujourdhui)
   return t.charAt(0).toUpperCase() + t.slice(1)
 }

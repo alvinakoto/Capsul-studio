@@ -39,6 +39,15 @@ export function jourEtMois(iso: string, court = false, aujourdhui: string = aujo
     : complete
 }
 
+const COMPLET = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+const COMPLET_AVEC_ANNEE = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+/** « lundi 4 janvier », avec l'année au-delà de dix mois. */
+export function jourComplet(iso: string, aujourdhui: string = aujourdhuiParis()): string {
+  const loin = iso < decalerJours(aujourdhui, -300) || iso > decalerJours(aujourdhui, 300)
+  return premierDuMois((loin ? COMPLET_AVEC_ANNEE : COMPLET).format(new Date(`${iso}T12:00:00Z`)))
+}
+
 const HEURE = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 /** « 9 h 05 », à l'heure de Paris. */
 export function heure(d: Date): string {

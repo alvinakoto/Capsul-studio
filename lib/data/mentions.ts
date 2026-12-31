@@ -43,11 +43,13 @@ export function texteDeSaisie(contenu: string, comptes: CompteMention[]): string
   })
 }
 
-/** Début d'un commentaire sur une ligne, mentions nommées (« @Enzo »), pour la liste des notifications. */
-export function extraitCommentaire(contenu: string | null | undefined, comptes: CompteMention[], max = 140): string | null {
+/** Début d'un commentaire sur une ligne, mentions nommées (« @Enzo »), coupé entre deux mots, pour les notifications. */
+export function extraitCommentaire(contenu: string | null | undefined, comptes: CompteMention[], max = 280): string | null {
   if (!contenu) return null
   const t = texteDeSaisie(contenu, comptes).replace(JETON, '@ancien compte').replace(/\s+/g, ' ').trim()
-  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t || null
+  if (t.length <= max) return t || null
+  const debut = t.slice(0, max - 1)
+  return `${(t[max - 1] === ' ' ? debut : debut.replace(/\s+\S*$/, '')).trimEnd()}…`
 }
 
 /**

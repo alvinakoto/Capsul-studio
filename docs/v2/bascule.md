@@ -24,7 +24,7 @@ Notion  ──lire, importer, ranger les fichiers──▶  recette  ──une s
 | 4 | Chaque référent prépare ses dossiers ouverts sur la recette | l'équipe | en cours |
 | 5 | Secrets de production dans Vercel et Supabase (`docs/v2/sprint-3/README.md`, section 6), avant les migrations : sans eux, les tâches planifiées notent un incident à chaque appel | Alvin | avant J0 |
 | 6 | Le code sur `main`, drapeau éteint : personne ne voit de différence | Claude | quand tu le décides |
-| 7 | Les 9 migrations en attente appliquées en production : même chose | Claude | quand tu le décides |
+| 7 | Les 10 migrations en attente appliquées en production : même chose | Claude | quand tu le décides |
 | 8 | Date annoncée à l'équipe, trois jours avant au moins ; plus aucun changement de structure dans Notion | Alvin, Lucas | J-3 |
 
 ## 2. La répétition, sur une base jetable
@@ -34,7 +34,7 @@ Une base Supabase temporaire joue la production. On y fait exactement ce qu'on f
 | | Quoi |
 |---|---|
 | 1 | Créer la base jetable, dans l'état de la production d'aujourd'hui |
-| 2 | Lui appliquer les 9 migrations en attente |
+| 2 | Lui appliquer les 10 migrations en attente |
 | 3 | Y mettre les mêmes comptes et les mêmes villes que la production |
 | 4 | Copier la recette : simulation, puis pour de vrai. Tous les contrôles au vert, durée notée |
 | 5 | Couper une copie en plein milieu, puis la relancer |

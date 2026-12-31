@@ -5,7 +5,8 @@
 -- Quand s'en servir : les rappels ou le mail du matin posent un problème (rappels en double, mails en trop) et aucune
 -- migration corrective ne peut passer à temps. Pour un simple arrêt, désactiver les deux tâches suffit
 -- (select cron.alter_job(jobid, active := false) from cron.job where jobname in ('capsul-rappels', 'capsul-resume')).
--- Elle passe après annulation_mails et annulation_regles_echeances, avant annulation_planification et annulation_taches.
+-- Elle passe après annulation_alertes, annulation_mails et annulation_regles_echeances, avant annulation_planification et
+-- annulation_taches.
 --
 -- Prérequis : la migration v2_rappels appliquée. L'application n'a rien à changer d'abord : l'écran Notifications
 -- tolère l'absence de mon_resume et de pannes_du_matin, et la route /api/cron/resume n'est plus appelée.
@@ -17,7 +18,7 @@
 --
 -- Garde-fous : le script s'arrête sur un message clair, sans rien changer :
 --   - s'il est joué une seconde fois, ou sur une base où la migration n'est pas appliquée ;
---   - si v2_mails est encore appliquée (elle a remplacé pannes_du_matin) ;
+--   - si v2_mails est encore appliquée (elle a remplacé pannes_du_matin), ou v2_alertes (elle a remplacé rappeler) ;
 --   - si annulation_planification est déjà passée (etat_planification absente) ;
 --   - si une fonction de public ou de private, autre que celles de la migration, cite dans son corps une fonction qu'il
 --     supprime ;
@@ -45,6 +46,10 @@ begin
     from pg_catalog.pg_attribute a where a.attrelid = v_table and a.attname = 'vide' and not a.attisdropped;
   if pg_catalog.to_regprocedure('private.generer_rappels()') is null or v_attnum is null then
     raise exception 'annulation_rappels refusée : private.generer_rappels ou resumes_envoyes.vide n''existe pas (migration jamais appliquée, ou déjà annulée). Rien n''a été changé.';
+  end if;
+  if exists (select 1 from pg_catalog.pg_proc p where p.oid = pg_catalog.to_regprocedure('private.notifier_taches(uuid, uuid, uuid[])')
+                                                 and p.prosrc ~ 'capsul\.taches_lot') then
+    raise exception 'annulation_rappels refusée : v2_alertes est encore appliquée. Jouer d''abord annulation_alertes. Rien n''a été changé.';
   end if;
   if pg_catalog.to_regprocedure('public.noter_envoi_mail(uuid, text, text, boolean, text)') is not null then
     raise exception 'annulation_rappels refusée : v2_mails est encore appliquée. Jouer d''abord annulation_mails. Rien n''a été changé.';

@@ -60,7 +60,9 @@ verifier('Extrait pour les notifications : noms des mentions, une seule ligne',
   extraitCommentaire(`<@${id(3)}> tu peux\n\nappeler <@${id(4)}> ?`, comptes), '@Eloïse tu peux appeler @Florian DUPONT ?')
 verifier('Extrait : compte inconnu', extraitCommentaire('Ok <@0a000000-0000-4000-8000-0000000000ff>', comptes), 'Ok @ancien compte')
 verifier('Extrait coupé à 140 caractères, jamais au milieu d’un jeton',
-  extraitCommentaire(`${'a '.repeat(66)}<@${id(3)}> et la suite`, comptes), `${'a '.repeat(66)}@Eloïse…`)
+  extraitCommentaire(`${'a '.repeat(66)}<@${id(3)}> et la suite`, comptes, 140), `${'a '.repeat(66)}@Eloïse…`)
+verifier('Extrait coupé entre deux mots', [extraitCommentaire('Le client demande la remise des clés', comptes, 22), extraitCommentaire('Le client demande la remise', comptes, 27), extraitCommentaire('x'.repeat(30), comptes, 10)],
+  ['Le client demande la…', 'Le client demande la remise', `${'x'.repeat(9)}…`])
 verifier('Extrait : rien', [extraitCommentaire(null, comptes), extraitCommentaire('  ', comptes)], [null, null])
 verifier('Identifiants mentionnés, sans doublon, en minuscules',
   idsMentionnes(`<@${id(1)}> <@${id(1).toUpperCase()}> <@${id(2)}>`), [id(1), id(2)])

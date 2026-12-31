@@ -35,7 +35,7 @@ Fichier : `supabase/migrations/20261222160000_v2_fil_notifications.sql` (la vers
   | Quelqu'un rejoint l'opération (ou y est ajouté par un autre) | le référent | non |
 
   Jamais pour ses propres actions, jamais vers un compte inactif, rien pendant la reprise ni pendant la copie vers la production.
-- **Lecture.** Chacun ne lit que ses notifications, et ne fait que les marquer lues : heure posée par la base, une notification lue le reste.
+- **Lecture.** Chacun ne lit que ses notifications, et ne fait que les marquer lues, à l'heure de la base. Depuis le 31 décembre 2026, une notification lue se remet aussi en non lue (section 7).
 - **Temps réel.** Les tables `activites` et `notifications` rejoignent la publication `supabase_realtime` : un commentaire ou une notification arrive sans recharger, sous la RLS de celui qui reçoit.
 - **Mails rapides.** `reserver_notifications_email` (clé de service seulement) réserve pour 10 minutes ce qu'attendent les personnes dont une notification rapide n'est pas lue depuis 5 minutes ; `marquer_notifications_email` note l'envoi ou l'échec (5 essais au plus).
 
@@ -149,3 +149,55 @@ Pas de clé Resend sur la recette : aucun vrai mail n'en part.
 
 ## 6. Production, quand tu le décides
 Même ordre (`v2_fil_notifications`, puis `v2_planification`) ; secrets de Vault `studio_url` (`https://studio.capsul-france.com`) et `cron_secret` (pas de `vercel_bypass`) ; variables Vercel de production `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY` (production) et `RESEND_API_KEY` (clé d'envoi de Resend, domaine `capsul-france.com` déjà vérifié pour les mails de connexion). Les mails partent de `Capsul Studio <studio@capsul-france.com>`.
+
+## 7. Des alertes qui disent tout, et « Marquer comme non lue » (31 décembre 2026)
+
+Demande d'Alvin : une personne qui reçoit une alerte doit savoir ce qui arrive sans l'ouvrir ni chercher ailleurs, pour toutes les alertes ; et elle doit pouvoir la remettre en non lue, même déjà ouverte.
+
+| Étape | État |
+|---|---|
+| Migration `v2_alertes` | éprouvée sur le banc ; **appliquée sur la recette le 31 décembre 2026** (version `20261231160135`, texte identique au fichier, essai annulé concluant, données inchangées) ; pas en production |
+| Textes, page Notifications, message à l'écran, mail rapide | écrits et vérifiés dans un navigateur sur une pile locale |
+
+### 7.1 Ce que dit chaque alerte
+
+| Alerte | Avant | Maintenant |
+|---|---|---|
+| Échéance | « Acte prévu le 4 janvier 2027 » | « Acte prévu le lundi 4 janvier, dans 4 jours ». Une fois passée : « signé depuis », « accord saisi depuis », « nouvelle date : vendredi 22 janvier », « opération abandonnée depuis ». Dossier d'un collègue (admins, déco, travaux) : « Suivi par … » |
+| Tâches d'une étape, ou reçues d'un autre référent | « 3 tâches vous attendent » | « 3 nouvelles tâches à faire (étape Compromis) », puis chaque tâche et sa date |
+| Tâches du jour | « 3 tâches à faire aujourd'hui, dont 1 en retard » | la même phrase, puis les cinq plus pressées, avec leur dossier et leur date. Lue un autre jour, elle dit lequel (« le mercredi 30 décembre ») |
+| Tâche confiée | son titre | son titre et « À faire pour le vendredi 8 janvier, dans 8 jours » ; puis « Faite depuis », « Confiée à … depuis » |
+| Étape changée | « … a passé l'opération en Compromis » | « … a passé l'opération d'Offre validée à Compromis » |
+| Mention, commentaire | 140 premiers caractères | 280, coupés entre deux mots |
+| Message à l'écran | « Eloïse vous a mentionné » | avec le dossier et le début du message, la date de la tâche ou la liste des tâches ; 10 secondes, et tant que la souris est dessus |
+| Mail rapide | le titre et le dossier | avec la date de la tâche, la liste des tâches ou le référent. Des dates seulement, jamais « demain » : un mail se lit parfois le lendemain |
+
+Les titres, les dates et les noms sont lus au moment de l'affichage (`completer`, `lib/supabase/notifications.ts`) : une tâche faite, renommée ou décalée depuis se voit telle qu'elle est. Textes : `lib/data/notifications.ts` (`contenuNotification`), importer, ne jamais recopier.
+
+### 7.2 Lue, non lue
+
+- Chaque ligne de la page Notifications a son bouton, « Marquer comme non lue » ou « Marquer comme lue », qui n'ouvre rien. Le reste de la ligne ouvre le dossier et marque la notification lue, comme avant.
+- Remise en non lue, elle compte de nouveau dans la pastille. Une mention revient dans « On vous attend », ici et sur « Aujourd'hui ».
+- Elle ne fait partir aucun mail rapide : la personne l'a déjà vue.
+- Elle suit ensuite la vie des autres : un rappel qui n'est plus vrai (date passée ou déplacée, tâches d'hier) disparaît, comme avant, et le rappel du jour prend sa place.
+
+### 7.3 La base : `v2_alertes`
+
+Fichier : `supabase/migrations/20261231170000_v2_alertes.sql`. Annulation : `annulation_alertes` (README de `supabase/retour_arriere/`, section 22), avant `annulation_rappels`.
+
+Quatre fonctions complétées ; aucune table, aucun droit, aucune policy. `private.notifications_avant` laisse `lue_le` revenir à vide depuis l'application. Les notifications de tâches portent les identifiants de leurs tâches (`donnees.taches`, 20 au plus, les plus pressées d'abord) : ceux d'un lot sont retenus par `private.taches_apres` le temps de la transaction, puis rangés par personne par `private.notifier_taches` ; `private.rappeler` y met celles du jour.
+
+**Effet sur l'application en service : aucun.** Sur une base sans la migration, l'écran donne le nombre des tâches sans leur liste, et « Marquer comme non lue » dit que ce n'est pas passé.
+
+### 7.4 Vérifications
+
+- Banc : 1 207 tests, 0 échec (`24_alertes.sql` : 38) ; 81 vérifications sur des données comme en production.
+- Annulation : même schéma, à la ligne près, que la base sans la migration ; refus hors de l'ordre, sur une fonction inattendue et la seconde fois ; réapplication à l'identique ; les onze annulations dans l'ordre.
+- `npx tsx test/notifications.ts` : 64 vérifications (textes, dates, ce qui s'est passé depuis, mail, route).
+- Navigateur (ordinateur et téléphone, vrai PostgREST, faux temps réel) : 46 constats, 0 échec, à la souris, au clavier et au doigt ; cinq clics de suite laissent l'écran et la base d'accord ; un mail rapide part pour les autres alertes et pas pour celle remise en non lue.
+
+### 7.5 Choix par défaut, à dire si quelque chose ne va pas
+
+1. **Le mail ne montre toujours pas le texte d'un message** : il peut contenir des informations sur un client, et la spécification l'exclut. Le message à l'écran et la page le montrent.
+2. Le message à l'écran s'affiche toujours pour les mentions et les tâches confiées seulement ; les autres alertes attendent dans la liste.
+3. Cinq tâches au plus par alerte, puis « Et 3 autres tâches ».

@@ -177,10 +177,10 @@ select is(tests.executer($$update public.notifications set lue_le = pg_catalog.n
   'Eloïse ne marque pas lue la notification d''Enzo');
 select tests.se_connecter('enzo');
 select is(tests.executer($$update public.notifications set lue_le = null where destinataire_id = auth.uid()$$), '1',
-  'Enzo tente de remettre sa notification en non lue');
+  'Enzo remet sa notification en non lue');
 select tests.revenir();
-select is(tests.valeur($$select (lue_le is not null)::text from public.notifications where destinataire_id = tests.uid('enzo')$$), 'true',
-  'Une notification lue le reste');
+select is(tests.valeur($$select (lue_le is null)::text from public.notifications where destinataire_id = tests.uid('enzo')$$), 'true',
+  '… elle l''est de nouveau (v2_alertes ; détail : 24_alertes.sql)');
 select tests.se_connecter('attente');
 select matches(tests.compter($$select 1 from public.notifications$$), '^(0$|erreur 42501)', 'Un compte inactif ne lit aucune notification');
 

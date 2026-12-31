@@ -1001,7 +1001,7 @@ Seuls les comptes actifs reçoivent une notification : rien ne part vers la boî
 - `AppLayout` s'abonne aux insertions de `notifications` filtrées sur `destinataire_id = moi` (hook `useNotifications()` dans `components/layout/navigation.ts`, à côté de `useUtilisateur()`).
 - Une pastille sur la cloche (barre latérale) et sur l'onglet Aujourd'hui est annoncée par `aria-live="polite"`. Un message bref s'affiche pour les mentions et les attributions.
 - Le compteur est relu au statut `SUBSCRIBED`, sur `visibilitychange`, sur `online`, et toutes les 5 minutes tant que l'onglet est visible.
-- Ouvrir une notification pose `lue_le`. « Tout marquer comme lu » existe. Les admins ne reçoivent pas chaque changement d'étape en temps réel : ils l'ont dans leur résumé.
+- Ouvrir une notification pose `lue_le`. « Tout marquer comme lu » existe. Depuis le 31 décembre 2026 (demande d'Alvin, `docs/v2/sprint-3/README.md`, section 7) : chaque alerte dit d'elle-même ce qui arrive (quelle échéance et dans combien de jours, quelles tâches et pour quand), et une notification lue se remet en non lue. Les admins ne reçoivent pas chaque changement d'étape en temps réel : ils l'ont dans leur résumé.
 
 **Par mail (Resend, `Capsul Studio <studio@capsul-france.com>`)**
 - **Mail rapide** : pour une notification `rapide` non lue depuis plus de 5 minutes, de 7 h à 20 h (heure de Paris). Un seul mail par personne, qui regroupe tout ce qui est en attente. Si la notification a été lue dans l'application entre-temps, aucun mail ne part.

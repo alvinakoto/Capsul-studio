@@ -1,5 +1,5 @@
 import { createHash } from 'crypto'
-import { mailNotifications } from '@/lib/data/notifications'
+import { mailNotifications, type NotificationATexte } from '@/lib/data/notifications'
 import type { MailAEnvoyer } from './envoi'
 
 // Mails rapides (v2, sprint 3, spécification section 6) : une notification « rapide » (mention, tâche confiée, prêt à
@@ -27,8 +27,13 @@ export interface LigneReservee {
   created_at: string
 }
 
+/** Une notification à dire dans un mail. */
+export type NotificationMail = NotificationATexte & { id: number; destinataireId: string; operationId: string | null; lien: string }
+
 export interface DependancesMails {
   reserver: (limite: number) => Promise<LigneReservee[]>
+  /** Ajoute ce dont elles parlent : leurs tâches, l'opération d'une échéance (lib/supabase/notifications.ts, completer). */
+  completer: (notifications: NotificationMail[]) => Promise<NotificationMail[]>
   marquer: (ids: number[], envoye: boolean) => Promise<void>
   nomsComptes: () => Promise<Map<string, string>>
   /** Lève une erreur si l'envoi échoue. */
@@ -67,7 +72,10 @@ export async function traiterMailsRapides(
   const lignes = await dep.reserver(limite)
   const bilan: BilanMails = { reservees: lignes.length, destinataires: 0, envoyes: 0, echecs: [], simule, objets: [] }
   if (lignes.length === 0) return bilan
-  const noms = await dep.nomsComptes()
+  const [noms, completees] = await Promise.all([dep.nomsComptes(), dep.completer(lignes.map((l) => ({
+    id: l.id, destinataireId: l.destinataire_id, type: l.type, donnees: l.donnees ?? {}, clientNom: l.client_nom,
+    operationId: l.operation_id, operationAdresse: l.operation_adresse, lien: l.lien,
+  })))])
   const parPersonne = new Map<string, LigneReservee[]>()
   for (const l of lignes) parPersonne.set(l.destinataire_id, [...(parPersonne.get(l.destinataire_id) ?? []), l])
   bilan.destinataires = parPersonne.size
@@ -76,9 +84,7 @@ export async function traiterMailsRapides(
     const ids = siennes.map((l) => l.id)
     const mail = mailNotifications(
       { nom: siennes[0].nom },
-      siennes.map((l) => ({
-        type: l.type, donnees: l.donnees ?? {}, clientNom: l.client_nom, operationAdresse: l.operation_adresse, lien: l.lien,
-      })),
+      completees.filter((n) => ids.includes(n.id)),
       (id) => noms.get(id) ?? null,
       origine,
     )
